@@ -1,1091 +1,700 @@
 export const about = {
-  name: "八音盒机芯",
-  note: "一只掀开盖子的木八音盒：摇柄转动，歌词印在横过盒前的打孔纸带上，高潮时圆纸屑飞落桌面。",
-  palette: ["#c79a4b", "#4a2a18", "#eee3c6", "#17382c", "#8c1a22"],
+  name: "滚筒与音梳",
+  note: "一支黄铜滚筒，一排钢梳：歌每响一个音，筒上就多一根钢针，唱完时整首歌都立在上面。",
+  palette: ["#c9953b", "#4a2c0e", "#262c33", "#efe6d0"],
 };
 
-export default function ({ THREE, TSL, kit }) {
-  const {
-    vec2, vec3, vec4, float, uniform, texture, attribute, positionLocal, positionGeometry, positionWorld,
-    normalWorld, modelWorldMatrix, mx_noise_float, smoothstep, mix, normalize, reflect,
-    dot, abs, pow, sin, exp, length, fract, select, clamp,
-  } = TSL;
-  const TAU = Math.PI * 2;
-  const song = kit.song;
-  const lines = song.lines || [];
-  const sections = song.sections || [];
-  const dur = song.duration > 1 ? song.duration : 240;
-  const spb = 60 / (song.bpm > 30 ? song.bpm : 88);
+// The movement lives in its own space, 1 unit about 1 stage px: x along the cylinder, y up, z towards us. The
+// cylinder turns about x; the comb lies level in front of it, the tips of its teeth where the pins come down.
+const TAU = Math.PI * 2;
+const R = 130, PIN = 11, TEETH = 30, PITCH = 19.6, TIP = R + PIN - 0.6, FRONT = 372, PUSH = 5.6;
+const toothX = (k) => (k - (TEETH - 1) / 2) * PITCH;
+const rootZ = (k) => TIP + 50 + 62 * (1 - k / (TEETH - 1)) ** 1.2;
+const SCALE = { z: 284, x0: -262, x1: 186 }, KNOB = { x: 244, z: 268, r: 33 };
+const SCREWS = [-246, -90], SCREW_Z = 351;
+const STRIP = { y: -184, h: 88 };
 
-  // ───────── the big moments: choruses, or else the last lines of the song
-  const peaks = sections.filter((s) => s.kind === "chorus").map((s) => ({ a: s.start, b: s.end, w: 0.62 }));
-  if (!peaks.length) {
-    if (lines.length >= 4) {
-      peaks.push({ a: lines[Math.floor(lines.length * 0.75)].start - 0.5, b: lines[lines.length - 1].end + 0.8, w: 1 });
-    } else peaks.push({ a: dur * 0.62, b: dur * 0.88, w: 1 });
-  }
-  peaks[peaks.length - 1].w = 1;
-  // how long the paper dots stay on the desk after each of them
-  peaks.forEach((k, i) => { k.rest = peaks[i + 1] ? kit.clamp(peaks[i + 1].a - k.b - 0.8, 0.1, 5) : 5; });
-  const peakAt = (t) => {
-    let v = 0;
-    for (const k of peaks) {
-      const e = kit.ease.smooth(kit.clamp((t - k.a + 0.8) / 2)) * (1 - kit.ease.smooth(kit.clamp((t - k.b) / 2.5)));
-      v = Math.max(v, e * k.w);
-    }
-    return v;
-  };
-  // the time spent in big moments so far: crank and paper gain speed from it, and seeking stays exact
-  const BSTEP = 0.25, boost = [0];
-  for (let i = 1; i < (dur + 12) / BSTEP; i++) boost.push(boost[i - 1] + peakAt((i - 0.5) * BSTEP) * BSTEP);
-  const boostAt = (t) => {
-    const x = kit.clamp(t / BSTEP, 0, boost.length - 1.001), i = Math.floor(x);
-    return kit.lerp(boost[i], boost[i + 1] ?? boost[i], x - i);
-  };
-  const energyAt = (t) => {
-    for (const s of sections) if (t >= s.start && t < s.end) return s.energy ?? 0.5;
-    return 0.5;
-  };
+const LIGHT = `
+const R: f32 = ${R}.0; const TAU: f32 = 6.2831853;
+fn h11(n: f32) -> f32 { return fract(sin(n * 127.1) * 43758.5453); }
+fn h21(p: vec2f) -> f32 { var q = fract(vec3f(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+fn n1(x: f32) -> f32 { let i = floor(x); let f = x - i; return mix(h11(i), h11(i + 1.0), f * f * (3.0 - 2.0 * f)); }
+fn n2(p: vec2f) -> f32 { let i = floor(p); let f = p - i; let w = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2f(1.0, 0.0)), w.x), mix(h21(i + vec2f(0.0, 1.0)), h21(i + vec2f(1.0, 1.0)), w.x), w.y); }
+fn band(x: f32, a: f32, b: f32, w: f32) -> f32 { return smoothstep(a - w, a + w, x) * (1.0 - smoothstep(b - w, b + w, x)); }
+// What the metal sees: a tall window with four panes above on the left, a paler one further back, a dark room.
+// blur: how rough the metal is along x and along z.
+fn room(pos: vec3f, r: vec3f, blur: vec2f) -> vec3f {
+  let t = (640.0 - pos.y) / max(r.y, 0.03);
+  let h = pos.xz + r.xz * t - u_sun;
+  var w = band(h.y, -170.0, 430.0, blur.y) * band(h.x, -560.0, 60.0, blur.x);
+  w *= 1.0 - 0.72 * band(h.y, 112.0, 140.0, blur.y * 0.7 + 2.0);
+  w *= 1.0 - 0.45 * band(h.x, -262.0, -238.0, blur.x * 0.4 + 2.0);
+  w += 0.55 * band(h.y, -90.0, 300.0, blur.y * 1.6) * band(h.x, 400.0, 560.0, blur.x * 0.8);
+  w *= smoothstep(0.04, 0.22, r.y);
+  let far = band(h.y, -1050.0, -430.0, blur.y * 2.0 + 80.0) * band(h.x, -900.0, 240.0, blur.x + 200.0) * smoothstep(0.08, 0.35, r.y);
+  let rim = smoothstep(0.1, -0.2, r.z) * exp(-pow((r.y - 0.15) / 0.11, 2.0));
+  let walls = mix(0.035, 0.24, smoothstep(-0.45, 0.75, r.y)) * (1.0 + 0.5 * smoothstep(0.35, -0.6, r.x));
+  return vec3f(1.0, 0.955, 0.87) * w * (1.95 + 2.9 * u_flare) + vec3f(1.0, 0.94, 0.84) * far * 0.72 + vec3f(0.92, 0.96, 1.0) * rim * 0.75 + vec3f(1.0, 0.90, 0.76) * walls;
+}
+fn tone(c: vec3f) -> vec4f { return vec4f(1.0 - exp(-c * 1.12), 1.0); }
+const BRASS: vec3f = vec3f(0.94, 0.605, 0.195);
+const DEEP: vec3f = vec3f(0.46, 0.235, 0.06);
+// where little light falls it has gone from groove to groove, and is redder for it
+fn gild(e: vec3f) -> vec3f { return mix(vec3f(0.95, 0.455, 0.090), BRASS, smoothstep(0.08, 0.80, e.y)); }
+fn onDrum(x: f32, f: f32) -> vec2f { return vec2f((x + 320.0) / 640.0, fract(f / TAU)); }
+`;
 
-  // ───────── the world: x right, y to the back, z up from the desk; the camera looks down from the front
-  const PHI = (42 * Math.PI) / 180, SIN = Math.sin(PHI), COS = Math.cos(PHI);
-  const DIST = 270 / Math.tan((9 * Math.PI) / 180), LOOK_Z = 130;
-  const main = kit.layer({ fov: 18, at: [0, -DIST * SIN, LOOK_Z + DIST * COS], look: [0, 0, LOOK_Z] });
-  const cam = main.camera;
-  cam.near = 200;
-  cam.far = 4000;
-  cam.updateProjectionMatrix();
+const DRUM = `
+fn surface(pos: vec3f, nor: vec3f, aux: vec4f, t_pins: texture_2d<f32>, s_pins: sampler, t_map: texture_2d<f32>, s_map: sampler) -> vec4f {
+  let v = normalize(u_eye - pos);
+  let n0 = normalize(nor);
+  let q = atan2(pos.y, pos.z);
+  let f = q + u_spin;                    // the place on the drum itself, which turns
+  let lx = pos.x - u_shift;
+  let id = aux.y;
+  let rad = vec3f(0.0, sin(q), cos(q));
 
-  const BOX = { w: 262, y0: -112, y1: 112, h: 116 };
-  const LID = { h: 178, lean: (6 * Math.PI) / 180, depth: 26 };
-  const STRIP = { y: -156, z: 28.9, h: 60, tilt: (56 * Math.PI) / 180, flat: 372 };
-  const RAIL = { x: 228, y: -102, z: 117 };
-  const BUTTON = { x: 190, z: 70 };
+  // the lathe's lines, and how deep the tool went where
+  let depth = 0.45 + 0.8 * n2(vec2f(cos(f) * 1.7 + lx * 0.21, sin(f) * 1.7 + 4.0));
+  let fine = (n1(lx * 1.9) - 0.5) * smoothstep(1.15, 0.50, fwidth(pos.x)); let mid = n1(lx * 0.57 + 40.0) - 0.5; let slow = n1(lx * 0.10 + 9.0) - 0.5;
+  let cut = (fine * 0.30 + mid * 0.36 + slow * 0.20) * depth;
 
-  // the movement keeps its own measures and is set into the box at a smaller scale
-  const mech = new THREE.Group();
-  mech.position.set(0, -41, 84);
-  mech.scale.setScalar(0.58);
-  main.add(mech);
-  const CYL = { x: 37, y: 55, z: 52, r: 58, len: 450 };
-  const TEETH = 32, PITCH = 13.6, TIP_Y = CYL.y + CYL.r + 6;
-  const BARREL = { x: -318, y: 60 };
-  const trackX = (k) => CYL.x + (k - 15.5) * PITCH;
-  const rootY = (x) => kit.lerp(182, 152, (x + 186) / 446);
-
-  // ───────── surface textures
-  const data = (tex) => {
-    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    tex.colorSpace = THREE.NoColorSpace;
-    tex.needsUpdate = true;
-    return tex;
-  };
-  const brushTex = data(kit.canvas(512, 512, (g, w, h) => {
-    g.fillStyle = "rgb(128,128,128)";
-    g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 2200; i++) {
-      const y = kit.rand(0, h), x = kit.rand(0, w), l = kit.rand(90, 500);
-      g.fillStyle = (kit.rand() < 0.5 ? "rgba(255,255,255," : "rgba(0,0,0,") + kit.rand(0.04, 0.24) + ")";
-      const th = kit.rand(0.5, 1.7);
-      g.fillRect(x, y, l, th);
-      g.fillRect(x - w, y, l, th);
-    }
-  }));
-  const wearTex = data(kit.canvas(512, 512, (g, w, h) => {
-    g.fillStyle = "rgb(128,128,128)";
-    g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 40; i++) {
-      const x = kit.rand(0, w), y = kit.rand(0, h), r = kit.rand(30, 110);
-      const tone = kit.rand() < 0.6 ? "0,0,0" : "255,255,255", a = kit.rand(0.05, 0.16);
-      for (const ox of [-w, 0, w]) for (const oy of [-h, 0, h]) {
-        const gr = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r);
-        gr.addColorStop(0, `rgba(${tone},${a})`);
-        gr.addColorStop(1, `rgba(${tone},0)`);
-        g.fillStyle = gr;
-        g.fillRect(x + ox - r, y + oy - r, r * 2, r * 2);
-      }
-    }
-    for (let i = 0; i < 70; i++) {
-      const x = kit.rand(20, w - 20), y = kit.rand(20, h - 20), a = kit.rand(0, TAU), l = kit.rand(8, 60);
-      g.strokeStyle = (kit.rand() < 0.65 ? "rgba(255,255,255," : "rgba(0,0,0,") + kit.rand(0.12, 0.4) + ")";
-      g.lineWidth = kit.rand(0.5, 1.1);
-      g.beginPath();
-      g.moveTo(x, y);
-      g.quadraticCurveTo(x + Math.cos(a) * l * 0.5 + 3, y + Math.sin(a) * l * 0.5 - 3, x + Math.cos(a) * l, y + Math.sin(a) * l);
-      g.stroke();
-    }
-  }));
-
-  // ───────── what the metal reflects: a warm light, a cool one, dark between them
-  const U = { dawn: uniform(0), sway: uniform(0) };
-  const lin = (hex) => { const c = new THREE.Color(hex); return vec3(c.r, c.g, c.b); };
-  const glints = (r, soft) => {
-    const q = r.xy.div(r.z.max(0.08));
-    const box = (cx, cy, hx, hy) => {
-      const ax = abs(q.x.sub(U.sway).sub(cx)), ay = abs(q.y.sub(cy));
-      return float(1).sub(smoothstep(float(hx - soft), float(hx + soft), ax))
-        .mul(float(1).sub(smoothstep(float(hy - soft), float(hy + soft), ay)));
-    };
-    const d = q.x.mul(0.8).add(q.y.mul(0.6)).sub(U.sway).add(0.08);
-    const band = exp(d.mul(d).mul(-22));
-    return mix(vec3(0.02, 0.014, 0.01), vec3(0.17, 0.12, 0.08), smoothstep(float(-0.1), float(0.9), r.z))
-      .add(vec3(1.45, 1.08, 0.68).mul(box(-0.4, 0.46, 0.62, 0.2)))
-      .add(vec3(0.4, 0.58, 0.82).mul(box(0.5, -0.52, 0.62, 0.12)))
-      .add(vec3(0.34, 0.27, 0.19).mul(band))
-      .mul(mix(vec3(1, 1, 1), vec3(1.16, 0.96, 0.7), U.dawn));
-  };
-
-  // finish: "x" drawn along x, "y" along y, "lathe" turned about local y, "turn" turned disc, "perlage" circular grain
-  // front: the piece sits on the front of the box and faces the viewer instead of the ceiling
-  function metal({ color, rough = 0.38, metalness = 0.6, gain = 0.9, soft = 0.12, finish = "x", grain = 0.12, front = false }) {
-    const mat = new THREE.MeshStandardNodeMaterial({ roughness: rough, metalness });
-    const face = (v) => (front ? vec3(v.x, v.z, v.y.negate()) : v);
-    const base = lin(color);
-    const pl = positionLocal;
-    const rad = length(pl.xy.add(0.001));
-    let at, push;
-    if (finish === "y") at = vec2(pl.y.div(1400), pl.x.div(230));
-    else if (finish === "turn") at = vec2(pl.x.div(900), rad.div(210));
-    else at = vec2(pl.x.div(1400), pl.y.div(230));
-    const b = texture(brushTex, at).x.sub(0.5);
-    const wear = texture(wearTex, pl.xy.div(430)).x.sub(0.5);
-    const rel = face(positionWorld.sub(modelWorldMatrix.mul(vec4(0, 0, 0, 1)).xyz)).xy.add(0.001);
-    const rd = normalize(rel);
-    if (finish === "y" || finish === "lathe") push = vec3(b, 0, 0);
-    else if (finish === "turn") push = vec3(rd.mul(b), 0);
-    else push = vec3(0, b, 0);
-    const nw = face(normalWorld);
-    const n = normalize(nw.add(push.mul(grain * 2)).add(vec3(wear, wear, 0).mul(0.05)));
-    const ray = normalize(face(positionWorld).sub(front ? vec3(0, 40, 1002) : vec3(0, -110, 1002)));
-    let shine = glints(reflect(ray, n), soft);
-    const up = clamp(nw.z, 0, 1);
-    if (finish === "turn") {
-      const s1 = pow(abs(dot(rd, vec2(-0.64, 0.77))), 14), s2 = pow(abs(dot(rd, vec2(0.86, 0.5))), 18);
-      shine = shine.add(vec3(0.62, 0.48, 0.3).mul(s1).add(vec3(0.2, 0.3, 0.42).mul(s2)).mul(up).mul(b.mul(1.4).add(1)));
-    }
-    if (finish === "perlage") {
-      const f = fract(pl.xy.div(13)).sub(0.5).add(0.001);
-      const e = float(1).sub(smoothstep(float(0.36), float(0.5), length(f)));
-      const s = pow(abs(dot(normalize(f), vec2(-0.6, 0.8))), 4);
-      shine = shine.add(vec3(0.3, 0.23, 0.14).mul(s).mul(e).mul(up));
-    }
-    mat.colorNode = base.mul(b.mul(0.55).add(wear.mul(0.9)).add(0.95));
-    mat.emissiveNode = shine.mul(base).mul(b.mul(0.7).add(wear.mul(0.8)).add(1)).mul(gain);
-    return mat;
+  if (id > 1.5 && id < 2.5) {
+    // the turned end: light gathers in fans across the circles
+    let rr = length(pos.yz);
+    let ring = (n1(rr * 1.7) - 0.5) * 0.55 + (n1(rr * 0.4 + 7.0) - 0.5) * 0.5;
+    let a = q - 0.95 + ring * 0.30;
+    var e = 0.10 + 1.25 * exp(-pow(sin(a) / 0.30, 2.0)) * (0.55 + 0.45 * sign(cos(a))) + 0.55 * exp(-pow(sin(a - 1.25) / 0.16, 2.0));
+    e *= 0.72 + 0.5 * n1(rr * 0.9 + 3.0);
+    // two dowels go round with it
+    var hole = 0.0; var lip = 0.0;
+    for (var i = 0; i < 3; i++) { let c = u_spin * -1.0 + f32(i) * TAU / 3.0 + 0.4; let d = pos.yz - 76.0 * vec2f(sin(c), cos(c)); hole = max(hole, 1.0 - smoothstep(8.6, 9.8, length(d))); lip = max(lip, exp(-pow((length(d) - 9.6) / 1.3, 2.0)) * (0.5 - 0.5 * d.x / max(length(d), 0.1))); }
+    let deep = smoothstep(112.0, 96.0, rr) * smoothstep(38.0, 52.0, rr);
+    e = e * (0.45 + 0.55 * deep) * (1.0 - 0.86 * hole) + lip * 0.9;
+    let old = smoothstep(0.42, 0.8, n2(vec2f(cos(f), sin(f)) * rr * 0.045 + 11.0));
+    return tone(mix(BRASS, DEEP, 0.12 + 0.5 * old) * e);
   }
 
-  const brass = metal({ color: "#c99c4e", finish: "x" });
-  const brassTurned = metal({ color: "#cfa155", finish: "turn", gain: 0.8 });
-  const brassPlate = metal({ color: "#8c6a35", finish: "perlage", gain: 0.8, rough: 0.5 });
-  const brassLathe = metal({ color: "#d2a558", finish: "lathe", gain: 1.0, grain: 0.09, rough: 0.34 });
-  const brassFront = metal({ color: "#c99c4e", finish: "x", front: true });
-  const turnedFront = metal({ color: "#cfa155", finish: "turn", gain: 0.8, front: true });
-  const steelFront = metal({ color: "#a9b0b5", finish: "x", gain: 0.85, front: true });
-  const steel = metal({ color: "#a9b0b5", finish: "x", gain: 0.85 });
-  const combSteel = metal({ color: "#7d878e", finish: "x", gain: 0.8, rough: 0.42 });
-  const steelY = metal({ color: "#a9b0b5", finish: "y" });
-  const blued = metal({ color: "#46586f", finish: "turn", gain: 0.95, rough: 0.42 });
-  const enamel = new THREE.MeshStandardMaterial({ color: "#8c1a22", roughness: 0.45, metalness: 0 });
-  const dark = new THREE.MeshStandardMaterial({ color: "#17100b", roughness: 0.9 });
-  const ruby = new THREE.MeshStandardMaterial({ color: "#a01226", roughness: 0.12, emissive: "#3a0208" });
+  let polish = select(1.0, 0.35, id > 0.5);
+  let n = normalize(n0 + vec3f(cut * polish, 0.0, 0.0));
+  let r = reflect(-v, n);
+  let r0 = reflect(-v, n0);
+  var e = room(pos, r, vec2f(64.0, 13.0)) * 0.70 + room(pos, r0, vec2f(300.0, 150.0)) * 0.30;
 
-  // the engraved rings around the cylinder, one per tooth
-  {
-    const f = abs(fract(positionLocal.y.div(PITCH).add(0.5)).sub(0.5));
-    const ring = smoothstep(float(0.0), float(0.07), f).mul(0.3).add(0.7);
-    brassLathe.colorNode = brassLathe.colorNode.mul(ring);
-    brassLathe.emissiveNode = brassLathe.emissiveNode.mul(ring);
+  e *= 1.0 + (fine * 0.30 + mid * 0.42 + slow * 0.30) * depth * polish;
+
+  // below the horizon it sees the comb
+  let t = -pos.y / min(r0.y, -0.05);
+  let hz = pos.z + r0.z * t;
+  let teeth = 1.0 - 0.5 * smoothstep(0.34, 0.47, abs(fract((pos.x + r0.x * t) / ${PITCH} + 0.5) - 0.5)) * smoothstep(300.0, 220.0, hz);
+  e = mix(e, (vec3f(0.125, 0.105, 0.085) * teeth + vec3f(0.34, 0.20, 0.07) * smoothstep(190.0, 138.0, hz)) * (0.9 + 0.5 * fine), smoothstep(0.02, -0.16, r0.y) * smoothstep(-6.0, 2.0, pos.y) * step(0.0, r0.z) * smoothstep(${FRONT + 60}.0, ${FRONT - 60}.0, hz));
+
+  if (id > 2.5) {                        // the steel arbor
+    return tone(vec3f(0.60, 0.59, 0.57) * e * (0.8 + 0.4 * fine));
   }
 
-  const walnut = new THREE.MeshStandardNodeMaterial({ roughness: 0.42, metalness: 0 });
-  {
-    const pl = positionLocal;
-    const across = pl.y.add(pl.z);
-    const side = abs(pl.x).greaterThan(248).and(abs(pl.y).lessThan(98));
-    const p = select(side, vec2(pl.y, pl.x.add(pl.z)), vec2(pl.x, across));
-    const n1 = mx_noise_float(vec3(p.x.mul(0.0045), p.y.mul(0.022), 2.3));
-    const n2 = mx_noise_float(vec3(p.x.mul(0.016), p.y.mul(0.14), 7.1));
-    const rings = sin(p.y.mul(0.21).add(n1.mul(10)).add(n2.mul(1.6))).mul(0.5).add(0.5);
-    const pore = texture(brushTex, vec2(p.x.div(480), p.y.div(200))).x;
-    walnut.colorNode = mix(lin("#33190d"), lin("#84502f"), clamp(rings.mul(0.5).add(pore.mul(0.7)).add(n2.mul(0.25)).sub(0.12), 0, 1));
-    const n = normalize(normalWorld.add(vec3(0, pore.sub(0.5).mul(0.05), 0)));
-    const ray = normalize(positionWorld.sub(vec3(0, -110, 1002)));
-    walnut.emissiveNode = glints(reflect(ray, n), 0.16).mul(vec3(0.075, 0.068, 0.06));
+  let uv = onDrum(lx, f);
+  let map = textureSampleLevel(t_map, s_map, uv, 0.0);
+  var ao = 0.0;
+  if (id < 0.5) {
+    // the shadows of the pins lie away from the window, their reflections come towards us
+    let th = vec3f(0.0, cos(q), -sin(q));
+    let l = normalize(vec3f(u_sun.x - 250.0, 640.0, u_sun.y + 130.0) - pos);
+    let s = vec2f(l.x, dot(l, th) / R) / max(dot(l, n0), 0.42);
+    let m = vec2f(r0.x, dot(r0, th) / R) / max(dot(r0, n0), 0.42);
+    var sh = 0.0; var mi = 0.0;
+    for (var i = 0; i < 9; i++) {
+      let k = (f32(i) + 0.4) / 9.0;
+      sh = max(sh, textureSampleLevel(t_pins, s_pins, onDrum(lx + s.x * k * ${PIN}, f + s.y * k * ${PIN}), 0.0).r * (1.0 - 0.5 * k));
+      mi = max(mi, textureSampleLevel(t_pins, s_pins, onDrum(lx + m.x * k * ${PIN}, f + m.y * k * ${PIN}), 0.0).r * (1.0 - 0.6 * k));
+    }
+    ao = textureSampleLevel(t_pins, s_pins, uv, 0.0).g;
+    e *= 1.0 - 0.80 * sh;
+    e = mix(e, vec3f(0.10, 0.10, 0.10) + 0.25 * e, mi * 0.62);
+    e *= 1.0 - 0.45 * ao;
+    // the marks of the punch where pins will be
+    let below = textureSampleLevel(t_map, s_map, onDrum(lx - 0.5, f + 0.9 / R), 0.0);
+    e = e * (1.0 - 0.72 * map.r) + vec3f(0.55) * clamp(below.r - map.r, 0.0, 1.0) * 0.8;
   }
+  // scratches catch light or lose it; brown stays where no cloth gets
+  let sc = map.g;
+  e = e * (1.0 - 0.45 * sc * step(0.5, fract(f * 3.0 + lx * 0.02))) + sc * vec3f(0.34) * smoothstep(-0.2, 0.9, r0.y);
+  let old = clamp(0.62 * map.b + 0.55 * ao + clamp(-cut * 1.6, 0.0, 0.5) + 0.35 * smoothstep(280.0, 303.0, abs(pos.x)) * (1.0 - id), 0.0, 1.0);
+  let shade = mix(1.0, smoothstep(-0.10, 0.42, q), step(abs(pos.x), 306.0) * step(q, 1.0) * step(0.0, pos.z));
+  let edge = pow(1.0 - clamp(dot(n0, v), 0.0, 1.0), 4.0);
+  return tone(mix(mix(gild(e), DEEP, old), vec3f(0.95, 0.85, 0.66), edge * 0.6) * e * (0.25 + 0.75 * shade));
+}`;
 
-  // ───────── building helpers
-  const add = (mesh, parent = mech, cast = true) => {
-    mesh.castShadow = cast;
-    mesh.receiveShadow = true;
-    parent.add(mesh);
+const PINS = `
+fn surface(pos: vec3f, nor: vec3f, aux: vec4f) -> vec4f {
+  let v = normalize(u_eye - pos);
+  let n = normalize(nor);
+  let r = reflect(-v, n);
+  let out = normalize(vec3f(0.0, pos.y, pos.z));
+  var e = room(pos, r, vec2f(110.0, 70.0)) * 1.1;
+  // near its foot it stands in the brass
+  let low = 1.0 - smoothstep(0.0, 0.8, aux.x);
+  e = mix(e, BRASS * (0.18 + 0.4 * e), smoothstep(0.15, -0.35, dot(r, out)) * 0.85);
+  e *= 1.0 - 0.6 * low;
+  e += vec3f(0.35, 0.33, 0.30) * smoothstep(0.9, 1.0, aux.x) * (0.4 + 0.6 * smoothstep(0.0, 0.9, out.y));
+  return tone(vec3f(0.74, 0.715, 0.67) * e);
+}`;
+
+const STEEL = `
+// ticks, numerals' feet and the long line of the scale: 1 where the graver went
+fn scale(p: vec2f) -> f32 {
+  let x = p.x - ${SCALE.x0}.0; let L = ${SCALE.x1 - SCALE.x0}.0;
+  let on = step(-0.8, x) * step(x, L + 0.8);
+  let k = round(x / u_tick.x); let at = abs(x - k * u_tick.x);
+  let big = step(abs(k / u_tick.y - round(k / u_tick.y)), 0.01);
+  let len = mix(6.0, 11.0, big);
+  let z = ${SCALE.z}.0 - p.y;
+  let ticks = (1.0 - smoothstep(0.35, 0.85, at)) * band(z, 3.0, 3.0 + len, 0.4);
+  let ends = (1.0 - smoothstep(0.5, 1.0, min(abs(x), abs(x - L)))) * band(z, -5.0, 14.0, 0.4);
+  return on * max(max(ticks, ends), 1.0 - smoothstep(1.2, 1.8, abs(z)));
+}
+fn surface(pos: vec3f, nor: vec3f, aux: vec4f, t_pins: texture_2d<f32>, s_pins: sampler) -> vec4f {
+  let v = normalize(u_eye - pos);
+  let n0 = normalize(nor);
+  let top = smoothstep(0.93, 0.99, n0.y);
+  let bed = step(2.5, aux.w);
+  // ground along the teeth, and across the plate they grow from
+  let px = fwidth(pos.xz);
+  let along = (n1(pos.x * 2.3) - 0.5) * smoothstep(1.0, 0.45, px.x) + 0.6 * (n1(pos.x * 0.7 + 30.0) - 0.5);
+  let across = (n2(vec2f(pos.x * 0.025, pos.z * 1.7)) - 0.5) * smoothstep(1.35, 0.65, px.y) + 0.7 * (n2(vec2f(pos.x * 0.011 + 5.0, pos.z * 0.6)) - 0.5);
+  let tooth = smoothstep(0.0, 0.12, aux.y);
+  let n = normalize(n0 + top * mix(vec3f(0.03 * across, 0.0, across * 0.10), vec3f(along * 0.16, 0.0, along * 0.02), tooth));
+  let r = reflect(-v, n);
+  var e = room(pos, r, vec2f(150.0, 120.0)) * 0.8 + room(pos, reflect(-v, n0), vec2f(320.0, 300.0)) * 0.2;
+
+  // the cylinder in the polished steel
+  let rs = reflect(-v, n0);
+  let o = pos.yz; let d = rs.yz; let a = dot(d, d); let b = dot(o, d); let c = dot(o, o) - R * R;
+  let disc = b * b - a * c;
+  let hitT = (-b - sqrt(max(disc, 0.0))) / a;
+  let hit = smoothstep(0.0, 2600.0, disc) * step(0.0, hitT) * top;
+  let h = pos + rs * hitT;
+  let hn = normalize(vec3f((n1((h.x - u_shift) * 0.57 + 40.0) - 0.5) * 0.3, h.y, h.z) * vec3f(R, 1.0, 1.0));
+  let lit = room(h, reflect(rs, hn), vec2f(140.0, 90.0)) * (0.62 + 0.5 * along) + 0.05;
+  let gold = gild(lit) * lit;
+  let pin = textureSampleLevel(t_pins, s_pins, onDrum(h.x - u_shift, atan2(h.y, h.z) + u_spin), 0.0);
+  e = mix(e, gold * (1.0 - 0.55 * pin.g) + vec3f(0.30) * pin.r, hit);
+
+  let worn = 1.0 - top;
+  var f = mix(vec3f(0.215, 0.245, 0.285), vec3f(0.66, 0.665, 0.65), worn * smoothstep(0.12, 0.6, n0.y));
+  f = mix(f, vec3f(0.42, 0.42, 0.41), smoothstep(0.955, 1.0, aux.y) * 0.7);
+  var col = f * e * (1.0 + 0.45 * top * mix(across, along, tooth));
+  // dark between the teeth, and where the cylinder leans over them
+  col *= mix(0.10 + 0.90 * smoothstep(-10.0, -0.5, pos.y), 1.0, top);
+  col *= 1.0 - 0.45 * exp(-max(pos.z - ${TIP.toFixed(2)}, 0.0) / 9.0) * top;
+
+  if (bed > 0.5) {
+    // brass: its front edge sees the light on the desk, the rest is in the dark under the teeth
+    let run = n1(pos.y * 2.1) * 0.5 + 0.35 * n2(vec2f(pos.x * 0.02, pos.y * 1.3)) + 0.25 * n1(pos.x * 0.013 + 3.0);
+    let face = 0.12 + 0.40 * run * smoothstep(300.0, -260.0, pos.x) + 0.75 * smoothstep(-14.4, -13.4, pos.y) + 0.14 * smoothstep(-24.0, -30.0, pos.y);
+    col = mix(BRASS * vec3f(0.05, 0.04, 0.03) * (0.3 + e), gild(vec3f(face)) * face, smoothstep(0.5, 0.9, abs(n0.z)));
+  } else if (top > 0.5 && aux.y < 0.01) {
+    // the graver's work: bright metal at the bottom, one wall in the light and one in the dark
+    let p = pos.xz;
+    let m = scale(p); let up = scale(p + vec2f(-0.7, -0.8)); let dn = scale(p + vec2f(0.7, 0.8));
+    let x = clamp((p.x - ${SCALE.x0}.0) / ${SCALE.x1 - SCALE.x0}.0, 0.0, 1.0);
+    let line = 1.0 - smoothstep(1.2, 1.8, abs(p.y - ${SCALE.z}.0));
+    let done = line * step(x, u_progress) * step(${SCALE.x0}.0, p.x) * step(p.x, ${SCALE.x1}.0);
+    col = mix(col, vec3f(0.30, 0.31, 0.31) * (0.6 + 0.5 * n1(p.x * 1.3)), m * 0.85);
+    col += vec3f(0.22) * clamp(up - m, 0.0, 1.0); col *= 1.0 - 0.7 * clamp(dn - m, 0.0, 1.0);
+    col = mix(col, BRASS * (0.95 + 0.7 * u_flare) * (0.85 + 0.3 * n1(p.x * 0.9)), done);
+    // what stands on it presses a shadow into the shine
+    let k = p - vec2f(${KNOB.x}.0, ${KNOB.z}.0);
+    col *= 1.0 - 0.75 * exp(-max(length(k - vec2f(4.0, 3.0)) - ${KNOB.r}.0, 0.0) / 6.0);
+    let near = min(abs(p.x - 2.5 - (${SCREWS[0]}.0)), abs(p.x - 2.5 - (${SCREWS[1]}.0)));
+    col *= 1.0 - 0.7 * exp(-max(length(vec2f(near, p.y - ${SCREW_Z + 2}.0)) - 14.0, 0.0) / 3.5);
+    let w = p - vec2f(mix(${SCALE.x0}.0, ${SCALE.x1}.0, u_progress), ${SCALE.z + 16}.0);
+    col *= 1.0 - 0.6 * exp(-max(length((w - vec2f(2.0, 1.5)) * vec2f(1.0, 0.7)) - 5.0, 0.0) / 3.0);
+  }
+  return tone(col);
+}`;
+
+const KNOBS = `
+fn sign(p: vec2f) -> f32 {               // the sign, cut into the head and filled with black
+  let bars = max(abs(abs(p.x) - 6.6) - 3.5, abs(p.y) - 11.5);
+  let q = vec2f(p.x + 1.5, abs(p.y));
+  let play = max(-q.x - 7.0, dot(q, vec2f(0.5547, 0.8321)) - 7.8);
+  return mix(play, bars, u_on);
+}
+fn surface(pos: vec3f, nor: vec3f, aux: vec4f) -> vec4f {
+  let v = normalize(u_eye - pos);
+  var n = normalize(nor);
+  let c = pos.xz - vec2f(${KNOB.x}.0, ${KNOB.z}.0);
+  let rr = length(c);
+  let a = atan2(c.y, c.x);
+  if (aux.y > 0.5 && aux.y < 1.5) { n = normalize(n + vec3f(-sin(a), 0.0, cos(a)) * sin(a * 64.0) * 0.55); }
+  var e = room(pos, reflect(-v, n), vec2f(90.0, 60.0)) * 0.8 + 0.05;
+  if (aux.y > 1.5) {
+    // a turned face: fans of light across its circles
+    let ring = (n1(rr * 2.3) - 0.5) * 0.6 + (n1(rr * 0.7) - 0.5) * 0.4;
+    let s = a + 2.2 + ring * 0.35;
+    e = vec3f(0.26 + 0.95 * exp(-pow(sin(s) / 0.42, 2.0)) + 0.35 * exp(-pow(sin(s + 1.3) / 0.25, 2.0))) * (0.82 + 0.36 * n1(rr * 1.4 + 5.0));
+  }
+  var col = BRASS * e * (1.0 + 0.25 * u_hover);
+  if (aux.y > 1.5) {
+    // the head stands so that the sign is upright for us
+    let w = vec2f(dot(c, u_face.xy), dot(c, u_face.zw)) / 1.18;
+    let d = sign(w); let up = sign(w + vec2f(1.0, 1.0));
+    col += vec3f(0.5, 0.42, 0.25) * (1.0 - smoothstep(-0.4, 0.5, up)) * smoothstep(-0.4, 0.5, d);
+    col = mix(col, vec3f(0.010, 0.008, 0.006) + vec3f(0.05, 0.045, 0.04) * smoothstep(-1.2, 0.2, d), 1.0 - smoothstep(-0.45, 0.45, d));
+  }
+  return tone(col);
+}`;
+
+const SCREW = `
+fn surface(pos: vec3f, nor: vec3f, aux: vec4f) -> vec4f {
+  let v = normalize(u_eye - pos); let c = pos.xz - vec2f(aux.z, ${SCREW_Z}.0); let rr = length(c); let turn = aux.w;
+  let across = c.x * sin(turn) - c.y * cos(turn); let s = abs(across); let side = sign(across);
+  let ring = (n1(rr * 2.6) - 0.5) * 0.7;
+  let a = atan2(c.y, c.x) + 2.3 + ring * 0.4;
+  var e = room(pos, reflect(-v, normalize(nor)), vec2f(90.0, 60.0)) * 0.7 + 0.06;
+  if (aux.y > 1.5) { e = vec3f(0.20 + 0.85 * exp(-pow(sin(a) / 0.40, 2.0)) + 0.25 * exp(-pow(sin(a + 1.3) / 0.25, 2.0))); }
+  let slot = 1.0 - smoothstep(1.5, 2.1, s);
+  e = e * (1.0 - 0.93 * slot) + vec3f(0.55) * band(s, 2.0, 2.7, 0.25) * step(0.0, side);
+  return tone(vec3f(0.56, 0.57, 0.575) * e);
+}`;
+
+// The strip: pos and nor in stage px, aux = place along and across it, how far it has turned, 1 on its thick edge.
+const CARD = `
+fn cream(p: vec2f) -> vec3f {
+  let cloud = n2(p * 0.02) * 0.6 + n2(p * 0.07 + 5.0) * 0.4;
+  let tooth = n2(p * vec2f(0.95, 0.80)) * 0.6 + n2(p * vec2f(2.1, 1.7) + 3.0) * 0.4;
+  let c = floor(p / vec2f(23.0, 9.0)); let o = vec2f(h21(c), h21(c + 31.0)); let g = (fract(p / vec2f(23.0, 9.0)) - 0.2 - 0.6 * o) * vec2f(23.0, 9.0);
+  let turn = (h21(c + 77.0) - 0.5) * 2.6; let l = vec2f(g.x * cos(turn) + g.y * sin(turn), g.y * cos(turn) - g.x * sin(turn) + 0.02 * g.x * g.x * (o.x - 0.5));
+  let hair = (1.0 - smoothstep(0.15, 0.55, abs(l.y))) * (1.0 - smoothstep(1.5, 5.0, abs(l.x))) * step(0.45, o.y);
+  var k = vec3f(0.850, 0.772, 0.600) * (0.93 + 0.10 * cloud) * (0.955 + 0.09 * tooth);
+  return mix(k, select(vec3f(0.62, 0.50, 0.33), vec3f(0.96, 0.90, 0.76), o.x > 0.6), hair * 0.38);
+}
+fn dots(p: vec2f) -> f32 {               // the holes: rails along both edges, and the tune beside the words
+  let x = p.x + u_run;
+  let rail = length(vec2f((fract(x / 14.0) - 0.5) * 14.0, abs(p.y) - ${STRIP.h / 2 - 9}.0)) - 2.5;
+  let g = vec2f(x / 14.0, p.y / 9.0 + 0.5); let c = floor(g);
+  let tune = step(h21(c + vec2f(3.0, floor(u_seed * 13.0))), 0.17) * step(abs(c.y), 2.5) * step(u_free, abs((c.x + 0.5) * 14.0 - u_run - u_mid));
+  return min(rail, mix(9.0, length((g - c - 0.5) * vec2f(14.0, 9.0)) - 3.1, tune));
+}
+fn surface(pos: vec3f, nor: vec3f, aux: vec4f) -> vec4f {
+  let p = aux.xy;
+  let torn = p.x - u_ends.x - 9.0 * (n1(p.y * 0.075 + u_seed) - 0.4) - 4.0 * (n1(p.y * 0.31 + u_seed) - 0.5) - 1.6 * (n1(p.y * 1.4) - 0.5);
+  let snip = u_ends.y - p.x - 8.0 - 0.24 * p.y - 0.8 * n1(p.y * 0.2);
+  let side = ${STRIP.h / 2}.0 - abs(p.y) - 0.7 * n1(p.x * 0.23 + sign(p.y) * 9.0) - 0.4 * n1(p.x * 1.1);
+  let d = min(min(torn, snip), side);
+  let hole = dots(p); let wall = dots(p + vec2f(1.0, -1.1));
+  let edge = aux.w;
+  let fd = max(fwidth(d), 0.02); let fh = max(length(vec2f(length(dpdx(p)), length(dpdy(p)))) * 0.7, 0.02);
+  var a = clamp(0.5 + min(torn, snip) / fd, 0.0, 1.0);
+  if (edge < 0.5) { a = min(clamp(0.5 + d / fd, 0.0, 1.0), clamp(0.5 + max(hole, wall) / fh, 0.0, 1.0)); }
+  if (a < 0.02) { discard; }
+
+  let v = normalize(vec3f(0.0, 190.0, 1389.0) - pos);
+  let front = step(0.0, dot(nor, v));
+  let n = normalize(nor) * (front * 2.0 - 1.0);
+  let l = normalize(vec3f(-0.42, 0.60, 0.68));
+  let nl = dot(n, l);
+  var light = 0.52 + 0.50 * max(nl, 0.0) + 0.13 * max(-nl, 0.0);
+  light *= 1.0 - 0.34 * smoothstep(0.6, 4.4, aux.z) * front;
+  light *= 1.0 + 0.035 * sin(p.x * 0.013 + u_seed) + 0.022 * sin(p.x * 0.031 + u_seed * 2.0) + 0.03 * p.y / ${STRIP.h / 2}.0;
+  // the curl shades the strip it rises from
+  light *= 1.0 - 0.26 * u_curl.y * exp(-abs(u_curl.x + 14.0 - p.x) / 22.0);
+  var c = cream(p + vec2f(u_seed * 40.0, front * 60.0));
+  // pale lines the puncher goes by
+  let grid = (1.0 - smoothstep(0.25, 0.75, abs(fract(p.y / 9.0 + 0.5) - 0.5) * 9.0)) * step(abs(p.y), 23.5) * smoothstep(u_free - 30.0, u_free + 20.0, abs(p.x - u_mid));
+  c = mix(c, vec3f(0.50, 0.36, 0.20), grid * 0.22 * front);
+  c = mix(c, vec3f(0.60, 0.46, 0.27), 0.30 * exp(-side / 5.0));
+  c = mix(c, vec3f(0.97, 0.93, 0.83) * (0.86 + 0.2 * n1(p.y * 2.0 + p.x)), 1.0 - smoothstep(1.0, 4.5, torn));
+  c *= 1.0 + 0.10 * (1.0 - smoothstep(0.4, 1.6, side)) * sign(p.y);
+  c = mix(c, vec3f(0.42, 0.31, 0.18), (1.0 - smoothstep(-0.2, 0.3, hole)) * (1.0 - edge));
+  c *= 1.0 - 0.22 * (1.0 - smoothstep(0.0, 1.3, hole)) * (1.0 - edge);
+  if (edge > 0.5) { c = vec3f(0.80, 0.70, 0.50) * (0.85 + 0.25 * n1(p.x * 0.8)); light = mix(light, 0.86, 0.6); }
+  return vec4f(c * light, a);
+}`;
+
+export default function ({ THREE, TSL: T, kit }) {
+  const song = kit.song, lines = song.lines, end = song.duration > 5 ? song.duration : 180, clamp = kit.clamp, lerp = kit.lerp, hash = kit.hash, smooth = kit.ease.smooth;
+
+  // ---- the big moments
+  const parts = song.sections.length ? song.sections : [{ kind: "verse", start: 0, end, energy: 0.6 }];
+  let peaks = parts.filter((s) => s.kind === "chorus").map((s) => ({ a: s.start, b: s.end }));
+  if (!peaks.length) peaks = lines.length > 3 ? [{ a: lines[Math.floor(lines.length * 0.62)].start - 0.4, b: lines[lines.length - 1].end + 0.6 }] : [{ a: end * 0.6, b: end * 0.86 }];
+  const peakAt = (t) => peaks.reduce((v, k, i) => Math.max(v, smooth((t - k.a + 0.3) / 2.4) * (1 - smooth((t - k.b) / 1.6)) * (i === peaks.length - 1 ? 1 : 0.72)), 0);
+  const energyAt = (t) => (parts.find((s) => t >= s.start && t < s.end) ?? parts[0]).energy ?? 0.5;
+
+  // ---- the score: which tooth sounds when. The words lead, a figure in broken chords goes under them.
+  const turns = Math.round(clamp(end / 38, 3, 6)), period = end / turns, omega = TAU / period, LANES = 15;
+  const beat = (() => { let b = 60 / (song.bpm > 30 ? song.bpm : 84); while (b > 0.9) b /= 2; while (b < 0.42) b *= 2; return b; })(), step = beat / 2;
+  const notes = [], used = new Map();
+  const note = (t, k, weight) => {
+    k = Math.round(k); while (k < 0) k += 7; while (k >= TEETH) k -= 7;
+    // a tooth needs time to come back up
+    const key = Math.round(t / (step / 2)) * 64 + k;
+    if (t < 0.1 || t > end - 0.4 || used.has(key)) return;
+    used.set(key, 1); notes.push({ t, k, weight });
+  };
+  lines.forEach((l) => {
+    const h = hash(l.i + 3), big = peakAt(l.start) > 0.3;
+    l.chars.forEach((c, i) => {
+      const k = 15 + Math.round(4.2 * Math.sin(i * (0.55 + h * 0.5) + h * 6) + 2 * Math.sin(i * 1.7 + l.i)) + (big ? 5 : 0);
+      note(c.start, k, 3); if (i % 2 === 0) note(c.start, k - 7, 2); if (big) note(c.start, k + 4, 2);
+    });
+  });
+  const ROOTS = [0, 4, 5, 2, 3, 0, 3, 4], FIGURE = [[0, 4, 7, 9, 11, 9, 7, 4], [0, 7, 4, 9, 7, 11, 9, 14], [0, 2, 4, 7, 9, 11, 14, 16]];
+  for (let j = 0; j * step < end; j++) {
+    const t = j * step, bar = Math.floor(j / 8), at = j % 8, root = ROOTS[bar % 8], loud = energyAt(t), figure = FIGURE[Math.floor(bar / 4) % 3];
+    if (t < step * 7) continue;
+    note(t, root + figure[at] + 2, 1);
+    if (at % 4 === 0) { note(t, root, 2); note(t, root + 7, 1); }
+    if (at % 2 === 0) note(t, root + figure[at] + 11, 1);
+    if (at === 2 || at === 5 || at === 7) note(t, root + (at === 5 ? 4 : 2), 1);
+    if (loud > 0.55) { note(t + step / 2, root + figure[(at + 1) % 8] + 9, 0); note(t, root + figure[at] + 16, 0); }
+    if (bar % 4 === 1 && at > 3) for (let q = 0; q < 2; q++) note(t + q * step / 2, 24 - root - (at - 4) * 4 - q * 2, 0);
+    if (bar % 4 === 3) { note(t, 4 + root + at * 2, 0); note(t + step / 2, 5 + root + at * 2, 0); }
+    if (!lines.length && at % 2 === 0) note(t, 17 + 5 * Math.sin(j * 0.31) + 3 * Math.sin(j * 0.83), 3);
+  }
+  const MOST = 1600, thin = clamp((notes.length - MOST) / Math.max(1, notes.filter((n) => n.weight < 2).length));
+  const score = notes.filter((n, i) => n.weight > 1 || hash(i * 1.7 + 5) >= thin).sort((a, b) => a.t - b.t);
+  const played = Array.from({ length: TEETH }, () => []);
+  for (const n of score) played[n.k].push(n.t);
+
+  // A pin is let go by its tooth a little below the level of the comb. It is driven in just beyond the top of the drum.
+  const LET_GO = -Math.asin(PUSH / (R + PIN)), angleOf = (t) => omega * t + LET_GO, shiftAt = (t) => LANES * (t / end - 0.5);
+  const SET = ((112 * Math.PI) / 180) / omega, GROW = 0.7, placeOf = (n) => toothX(n.k) - shiftAt(n.t);
+  const setBy = (t) => { let lo = 0, hi = score.length; while (lo < hi) { const c = (lo + hi) >> 1; if (score[c].t - SET <= t) lo = c + 1; else hi = c; } return lo; };
+
+  // ---- the space it stands in
+  const front = kit.layer({ fov: 18 }), camera = front.camera, stand = new THREE.Group();
+  front.add(stand);
+  const PITCHED = 0.765, YAW = 0.345, ROLL = -0.195;
+  stand.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), ROLL)
+    .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), PITCHED))
+    .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), YAW));
+  stand.position.set(10, 100, -60); stand.scale.setScalar(0.95);
+  stand.updateMatrixWorld(true); camera.updateMatrixWorld(true);
+  const eye = stand.worldToLocal(camera.position.clone());
+  const onStage = (x, y, z) => { const p = new THREE.Vector3(x, y, z).applyMatrix4(stand.matrixWorld).project(camera); return [p.x * 480, p.y * 270]; };
+
+  // ---- one way to make a metal: WGSL with the light above, uniforms by name, textures as parameters
+  const U = {
+    eye: T.uniform(eye), sun: T.uniform(new THREE.Vector2()), flare: T.uniform(0), spin: T.uniform(0), shift: T.uniform(0), progress: T.uniform(0), tick: T.uniform(new THREE.Vector2(10, 5)), on: T.uniform(0), hover: T.uniform(0), face: T.uniform(new THREE.Vector4()),
+  };
+  const KIND = { face: "vec4f", eye: "vec3f", sun: "vec2f", tick: "vec2f", ends: "vec2f", curl: "vec2f" };
+  const make = (geometry, code, { uniforms = U, textures = {}, place = null, aux = T.attribute("aux", "vec4"), normal = T.attribute("normal", "vec3") } = {}) => {
+    const all = LIGHT + code, names = Object.keys(uniforms).filter((n) => new RegExp(`\\bu_${n}\\b`).test(all)), pics = Object.keys(textures), kind = (n) => KIND[n] ?? "f32";
+    // LIGHT speaks of the window; a shader that has none still needs the name
+    const missing = ["sun", "flare", "eye"].filter((n) => !uniforms[n]);
+    const source = `fn entry(pos: vec3f, nor: vec3f, aux: vec4f${names.map((n) => `, a_${n}: ${kind(n)}`).join("")}${pics.map((n) => `, t_${n}: texture_2d<f32>, s_${n}: sampler`).join("")}) -> vec4f {
+      ${names.map((n) => `u_${n} = a_${n};`).join(" ")}
+      return surface(pos, nor, aux${pics.map((n) => `, t_${n}, s_${n}`).join("")});
+    }
+    ${[...names, ...missing].map((n) => `var<private> u_${n}: ${kind(n)};`).join("\n")}\n${all}`;
+    const where = place ?? T.positionGeometry, args = { pos: T.varying(where), nor: T.varying(normal), aux: T.varying(aux) };
+    for (const n of names) args[`a_${n}`] = uniforms[n];
+    for (const n of pics) { const node = T.texture(textures[n]); args[`t_${n}`] = node; args[`s_${n}`] = T.sampler(node); }
+    const material = kit.keep(new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide }));
+    if (place) material.positionNode = place;
+    material.fragmentNode = T.wgslFn(source)(args);
+    const mesh = new THREE.Mesh(kit.keep(geometry), material);
+    mesh.frustumCulled = false;
     return mesh;
   };
-  const rrect = (x0, y0, x1, y1, r, S = THREE.Shape) => {
-    const s = new S();
-    s.moveTo(x0 + r, y0);
-    s.lineTo(x1 - r, y0); s.quadraticCurveTo(x1, y0, x1, y0 + r);
-    s.lineTo(x1, y1 - r); s.quadraticCurveTo(x1, y1, x1 - r, y1);
-    s.lineTo(x0 + r, y1); s.quadraticCurveTo(x0, y1, x0, y1 - r);
-    s.lineTo(x0, y0 + r); s.quadraticCurveTo(x0, y0, x0 + r, y0);
-    return s;
+  const shape = (pos, nor, aux, index) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute("aux", new THREE.Float32BufferAttribute(aux, 4));
+    if (index) g.setIndex(index);
+    return g;
   };
-  const circle = (r, S = THREE.Shape, x = 0, y = 0) => { const s = new S(); s.absarc(x, y, r, 0, TAU, false); return s; };
-  // an extruded piece whose top lies at z = top
-  const slab = (shape, depth, top, mat, { parent = mech, x = 0, y = 0, bevel = 1.2, seg = 24, cast = true } = {}) => {
-    const geo = new THREE.ExtrudeGeometry(shape, {
-      depth: depth - bevel, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 2, curveSegments: seg,
-    });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(x, y, top - depth);
-    return add(mesh, parent, cast);
-  };
-  const gearShape = (r, teeth, h = 5) => {
-    const s = new THREE.Shape();
-    for (let i = 0; i < teeth; i++) {
-      const a = (i / teeth) * TAU, w = TAU / teeth;
-      for (const [da, rr] of [[-0.3, r - h / 2], [-0.15, r + h / 2], [0.15, r + h / 2], [0.3, r - h / 2]]) {
-        const x = Math.cos(a + da * w) * rr, y = Math.sin(a + da * w) * rr;
-        if (i === 0 && da === -0.3) s.moveTo(x, y); else s.lineTo(x, y);
-      }
+  /** Turned on the lathe: `profile` is a list of [along, radius, what] from one end to the other; what belongs to the piece that starts there. */
+  const lathe = (profile, n, put, more = 0, last = 0) => {
+    const pos = [], nor = [], aux = [], index = [];
+    for (let j = 0; j + 1 < profile.length; j++) {
+      const [x0, r0, id] = profile[j], [x1, r1] = profile[j + 1], l = Math.hypot(x1 - x0, r1 - r0) || 1, nx = -(r1 - r0) / l, nr = (x1 - x0) / l, first = pos.length / 3;
+      for (let i = 0; i <= n; i++) { const a = (i / n) * TAU; for (const [x, r] of [[x0, r0], [x1, r1]]) { pos.push(...put(x, r * Math.sin(a), r * Math.cos(a))); nor.push(...put(nx, nr * Math.sin(a), nr * Math.cos(a), true)); aux.push(r, id, more, last); } }
+      for (let i = 0; i < n; i++) { const k = first + i * 2; index.push(k, k + 1, k + 2, k + 2, k + 1, k + 3); }
     }
-    s.closePath();
-    return s;
+    return shape(pos, nor, aux, index);
   };
-  const spokes = (shape, n, r0, r1, bar) => {
-    for (let i = 0; i < n; i++) {
-      const a0 = (i / n) * TAU, a1 = ((i + 1) / n) * TAU, h = new THREE.Path();
-      const o = bar / r1, k = bar / r0;
-      h.absarc(0, 0, r1, a0 + o, a1 - o, false);
-      h.absarc(0, 0, r0, a1 - k, a0 + k, true);
-      h.closePath();
-      shape.holes.push(h);
-    }
-    return shape;
-  };
-  const rod = (r, len, mat, axis, x, y, z, parent = mech) => {
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 28), mat);
-    if (axis === "x") m.rotation.z = Math.PI / 2;
-    if (axis === "z") m.rotation.x = Math.PI / 2;
-    m.position.set(x, y, z);
-    return add(m, parent);
-  };
-  const between = (a, b, r, mat) => {
-    const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), d = B.clone().sub(A);
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, d.length(), 16), mat);
-    m.position.copy(A).addScaledVector(d, 0.5);
-    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
-    return add(m, main);
-  };
-  const jewel = (x, y, z, r = 4.4) => {
-    slab(circle(r + 2.6), 3, z, brassTurned, { x, y, bevel: 0.7 });
-    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 12), ruby);
-    m.scale.z = 0.45;
-    m.position.set(x, y, z);
-    add(m, mech, false);
-  };
-  const screws = [];
-  const screw = (x, y, z, r, a = kit.rand(0, Math.PI)) => screws.push({ x, y, z, r, a });
 
-  // ───────── light, from the upper left in front
-  const hemi = new THREE.HemisphereLight("#e6eaee", "#4a3220", 0.8);
-  hemi.position.set(0, -300, 700);
-  main.add(hemi);
-  const key = new THREE.DirectionalLight("#fff0d8", 2.4);
-  key.position.set(-420, -620, 900);
-  key.castShadow = true;
-  key.shadow.mapSize.set(2048, 2048);
-  Object.assign(key.shadow.camera, { left: -500, right: 500, top: 420, bottom: -420, near: 300, far: 2200 });
-  key.shadow.camera.updateProjectionMatrix();
-  key.shadow.bias = -0.0006;
-  key.shadow.normalBias = 1;
-  key.shadow.radius = 4;
-  main.add(key);
-  const fill = new THREE.DirectionalLight("#9fbbe0", 0.5);
-  fill.position.set(520, -260, 480);
-  main.add(fill);
-  // a warm light out of the movement, only in the big moments
-  const glow = new THREE.PointLight("#ffb25e", 0, 0, 0);
-  glow.position.set(0, -10, 190);
-  main.add(glow);
-  const warmA = new THREE.Color("#fff0d8"), warmB = new THREE.Color("#ffd9a6");
-
-  // ───────── the box: walnut and felt
-  const feltTex = kit.canvas(512, 512, (g, w, h) => {
-    g.fillStyle = "#2f6b53";
-    g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 9000; i++) {
-      const x = kit.rand(0, w), y = kit.rand(0, h), a = kit.rand(0, TAU), l = kit.rand(2, 9);
-      g.strokeStyle = kit.pick(["rgba(16,46,34,.35)", "rgba(92,150,120,.28)", "rgba(44,100,77,.5)", "rgba(150,190,160,.14)"]);
-      g.lineWidth = kit.rand(0.5, 1.3);
-      g.beginPath();
-      g.moveTo(x, y);
-      g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l);
-      g.stroke();
+  // ---- the cylinder: what is scratched into it, the pins that stand on it so far, its body
+  const map = kit.canvas(640, 804, (g, w, h) => {
+    g.fillStyle = "#000"; g.fillRect(0, 0, w, h);
+    g.globalCompositeOperation = "lighter";
+    for (let i = 0; i < 90; i++) {
+      const x = hash(i + 0.1) * w, y = hash(i + 0.2) * h, r = 14 + 70 * hash(i + 0.3) ** 2;
+      for (const dy of [-h, 0, h]) { const s = g.createRadialGradient(x, y + dy, 0, x, y + dy, r); s.addColorStop(0, `rgba(0,0,255,${0.10 + 0.22 * hash(i + 0.4)})`); s.addColorStop(1, "rgba(0,0,255,0)"); g.fillStyle = s; g.fillRect(x - r, y + dy - r, r * 2, r * 2); }
     }
+    for (let i = 0; i < 260; i++) {
+      const x = hash(i + 10.1) * w, y = hash(i + 10.2) * h, a = (hash(i + 10.3) < 0.7 ? Math.PI / 2 : 0.4) + (hash(i + 10.4) - 0.5) * 1.1, l = 8 + 90 * hash(i + 10.5) ** 3;
+      g.strokeStyle = `rgba(0,255,0,${0.25 + 0.75 * hash(i + 10.6) ** 2})`; g.lineWidth = 0.4 + 0.6 * hash(i + 10.7);
+      g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + Math.cos(a) * l * 0.5 + 3 * (hash(i + 10.8) - 0.5), y + Math.sin(a) * l * 0.5, x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
+    }
+    g.fillStyle = "rgb(255,0,0)";
+    for (const n of score) { const y = h * (1 - (((angleOf(n.t) / TAU) % 1) + 1) % 1); for (const dy of [-h, 0, h]) if (Math.abs(y + dy - h / 2) < h / 2 + 3) { g.beginPath(); g.arc(placeOf(n) + 320, y + dy, 1.25, 0, 7); g.fill(); } }
+  }, 2);
+  map.colorSpace = THREE.NoColorSpace; map.wrapT = THREE.RepeatWrapping;
+  const feet = [], upTo = [0];
+  for (const n of score) {
+    const v = (((angleOf(n.t) / TAU) % 1) + 1) % 1, m = [(placeOf(n) + 320) / 640, v, 0, 22 / 804, 22 / 804 / 1.25, 0.5, 0.5, 0.5];
+    for (const dv of v < 0.02 ? [0, 1] : v > 0.98 ? [0, -1] : [0]) feet.push([m[0], v + dv, ...m.slice(2)]);
+    upTo.push(feet.length);
+  }
+  const sheet = kit.marks(Math.max(1, feet.length), (i) => feet[i] ?? [-1, -1, 0, 0.01, 0.01, 0, 0, 0], {
+    w: 1024, h: 1280,
+    mark: `fn mark(q: vec2f, tone: f32, seed: f32, load: f32) -> vec4f { let d = length(q - 0.5) * 22.0; let foot = 1.0 - smoothstep(2.1, 3.3, d); let near = 0.85 * exp(-pow(max(d - 2.2, 0.0) / 3.2, 2.0)); return vec4f(foot, 1.0, 0.0, max(near, foot) * (1.0 - smoothstep(9.0, 11.0, d))); }`,
   });
-  feltTex.wrapS = feltTex.wrapT = THREE.RepeatWrapping;
-  feltTex.repeat.set(2.8, 1);
-  const feltMat = new THREE.MeshStandardMaterial({ map: feltTex, roughness: 1 });
-  const felt = new THREE.Mesh(new THREE.PlaneGeometry(500, 194), feltMat);
-  felt.position.set(0, 3, 69);
-  add(felt, main, false);
+  sheet.texture.wrapT = THREE.RepeatWrapping;
 
-  {
-    const body = rrect(-BOX.w, BOX.y0, BOX.w, BOX.y1, 9);
-    body.holes.push(rrect(-248, -92, 248, 98, 6, THREE.Path));
-    slab(body, BOX.h, BOX.h, walnut, { parent: main, bevel: 3 });
-    const foot = rrect(-BOX.w - 8, BOX.y0 - 6, BOX.w + 8, BOX.y1 + 4, 11);
-    slab(foot, 13, 13, walnut, { parent: main, bevel: 3 });
-    // a brass line let into the front
-    const line = new THREE.Mesh(new THREE.BoxGeometry(504, 1, 1.8), brassFront);
-    line.position.set(0, BOX.y0 - 0.2, 107);
-    add(line, main, false);
-  }
+  const L = 303, drum = make(lathe([
+    [-L - 70, 0, 3], [-L - 70, 13, 3], [-L - 66, 17, 3], [-L - 24, 17, 2], [-L - 24, 32, 1], [-L - 20, 36, 1], [-L - 12, 37, 2], [-L - 12, 112, 1], [-L - 21, 116, 2], [-L - 23, 118, 2], [-L - 23, 133, 1], [-L - 20, 137, 1], [-L - 9, 137, 1], [-L - 6, 134, 1], [-L - 5, 129, 1], [-L, 129, 1], [-L + 1, R, 0],
+    [L - 1, R, 1], [L, 129, 1], [L + 5, 129, 1], [L + 6, 134, 1], [L + 9, 137, 1], [L + 20, 137, 1], [L + 23, 133, 2], [L + 23, 20, 3], [L + 25, 17, 3], [L + 62, 17, 3], [L + 66, 13, 3], [L + 66, 0, 3],
+  ], 160, (x, y, z) => [x, y, z]), DRUM, { textures: { pins: sheet.texture, map } });
+  stand.add(drum);
 
-  // ───────── the lid, tipped back, with its lining and the tune card
-  const lid = new THREE.Group();
-  lid.position.set(0, BOX.y1, BOX.h);
-  lid.rotation.x = Math.PI / 2 - LID.lean;
-  main.add(lid);
-  const lidPoint = (x, y, z) => [
-    x,
-    BOX.y1 + y * Math.sin(LID.lean) - z * Math.cos(LID.lean),
-    BOX.h + y * Math.cos(LID.lean) + z * Math.sin(LID.lean),
-  ];
-  const CARD = { w: 452, h: 122, y: 89 };
-  {
-    const rim = rrect(-BOX.w, 0, BOX.w, LID.h, 18);
-    rim.holes.push(rrect(-248, 14, 248, LID.h - 14, 9, THREE.Path));
-    slab(rim, LID.depth, 0, walnut, { parent: lid, bevel: 3 });
-    slab(rrect(-BOX.w + 1, 1, BOX.w - 1, LID.h - 1, 17), 7, -LID.depth + 6, walnut, { parent: lid, bevel: 1 });
-    const lining = new THREE.Mesh(new THREE.PlaneGeometry(500, LID.h - 24), feltMat);
-    lining.position.set(0, LID.h / 2, -17);
-    add(lining, lid, false);
+  // one pin, and all of them: each is driven out of the brass at its time
+  const pinShape = (() => {
+    const g = lathe([[-1.5, 2.75, 0], [PIN - 1.3, 2.5, 0], [PIN - 0.3, 1.7, 0], [PIN, 0, 0]], 10, (h, a, b) => [a, h, b]), i = new THREE.InstancedBufferGeometry();
+    for (const n of ["position", "normal", "aux"]) i.setAttribute(n, g.getAttribute(n));
+    i.setIndex(g.getIndex());
+    i.setAttribute("pin", new THREE.InstancedBufferAttribute(Float32Array.from(score.length ? score.flatMap((n) => [placeOf(n), angleOf(n.t), n.t - SET, hash(n.t * 9 + n.k)]) : [0, 0, 1e9, 0]), 4));
+    i.instanceCount = 1;
+    return i;
+  })();
+  const now = T.uniform(0), PLACE = (what) => `fn pin${what}(p: vec3f, pin: vec4f, spin: f32, shift: f32, now: f32) -> vec3f {
+    let a = pin.y - spin; let up = vec3f(0.0, sin(a), cos(a)); let on = vec3f(0.0, cos(a), -sin(a));
+    let grown = smoothstep(0.0, ${GROW}, now - pin.z);
+    ${what === "At" ? `return vec3f(pin.x + shift, 0.0, 0.0) + up * (${R}.0 + p.y - (1.0 - grown) * ${PIN + 1}) + vec3f(1.0, 0.0, 0.0) * p.x + on * p.z;` : "return vec3f(1.0, 0.0, 0.0) * p.x + up * p.y + on * p.z;"}
+  }`;
+  const pinArgs = (p) => ({ p, pin: T.attribute("pin", "vec4"), spin: U.spin, shift: U.shift, now });
+  const pins = make(pinShape, PINS, { place: T.wgslFn(PLACE("At"))(pinArgs(T.positionGeometry)), normal: T.wgslFn(PLACE("Normal"))(pinArgs(T.attribute("normal", "vec3"))), aux: T.vec4(T.positionGeometry.y.div(PIN), 0, 0, 0) });
+  stand.add(pins);
 
-    const cardTex = kit.canvas(CARD.w * 3, CARD.h * 3, (g, w, h) => {
-      g.fillStyle = "#f1e7cd";
-      g.fillRect(0, 0, w, h);
-      for (let i = 0; i < 900; i++) {
-        g.fillStyle = kit.pick(["rgba(150,115,60,.06)", "rgba(255,255,255,.16)", "rgba(120,90,50,.05)"]);
-        g.fillRect(kit.rand(0, w), kit.rand(0, h), kit.rand(6, 60), kit.rand(0.8, 2));
-      }
-      g.strokeStyle = "#8c1a22";
-      g.lineWidth = 5;
-      g.strokeRect(15, 15, w - 30, h - 30);
-      g.lineWidth = 1.8;
-      g.strokeRect(25, 25, w - 50, h - 50);
-      g.fillStyle = "#17382c";
-      for (const x of [25, w - 25]) for (const y of [25, h - 25]) {
-        g.beginPath(); g.arc(x, y, 9, 0, TAU); g.fill();
-      }
-      // a small printed comb of thirty-two teeth
-      const x0 = song.hasCover ? 392 : w / 2 - 31 * 4.5;
-      g.fillStyle = "#a57b35";
-      g.fillRect(x0 - 5, 288, 31 * 9 + 13, 6);
-      for (let i = 0; i < TEETH; i++) g.fillRect(x0 + i * 9 - 1, 294, 4, 32 - i * 0.7);
-    });
-    cardTex.anisotropy = 4;
-    const card = new THREE.Mesh(new THREE.PlaneGeometry(CARD.w, CARD.h), new THREE.MeshStandardMaterial({ map: cardTex, roughness: 0.9 }));
-    card.position.set(0, CARD.y, -14);
-    add(card, lid);
-    if (song.hasCover) {
-      const pic = new THREE.Mesh(new THREE.PlaneGeometry(94, 94), new THREE.MeshStandardMaterial({ map: kit.cover, roughness: 0.7 }));
-      pic.position.set(-164, CARD.y, -13);
-      add(pic, lid);
+  // ---- the comb: one piece of steel, sawn into teeth, each of its own length
+  const bend = T.uniformArray(new Array(TEETH).fill(0), "float");
+  const comb = (() => {
+    const s = new THREE.Shape(), w = 8.1, slot = (k) => (rootZ(clamp(k, 0, TEETH - 1)) + rootZ(clamp(k + 1, 0, TEETH - 1))) / 2, pts = [], left = toothX(0) - w, right = toothX(TEETH - 1) + w;
+    pts.push([left - 5, FRONT - 5], [left, FRONT], [right, FRONT], [right + 5, FRONT - 5]);
+    pts.push([right + 5, rootZ(TEETH - 1) + 2], [right, rootZ(TEETH - 1) - 1]);
+    for (let k = TEETH - 1; k >= 0; k--) {
+      const x = toothX(k), z = slot(k), y = slot(k - 1);
+      if (k < TEETH - 1) pts.push([x + w + 0.9, z + 1.6], [x + w, z]);
+      for (const f of [0.7, 0.4]) pts.push([x + w, lerp(TIP + 25, z, f)]);
+      pts.push([x + w, TIP + 25], [x + 3.4, TIP + 7], [x + 2.5, TIP + 1.5], [x + 1.4, TIP], [x - 1.4, TIP], [x - 2.5, TIP + 1.5], [x - 3.4, TIP + 7], [x - w, TIP + 25]);
+      for (const f of [0.4, 0.7]) pts.push([x - w, lerp(TIP + 25, y, f)]);
+      if (k > 0) pts.push([x - w, y]);
     }
-    for (const x of [-150, 150]) {
-      rod(4, 44, brass, "x", x, BOX.y1 + 1, BOX.h + 2, main);
-      rod(4.8, 12, steel, "x", x, BOX.y1 + 1, BOX.h + 2, main);
-    }
-    for (const s of [-1, 1]) {
-      between([s * 255, 34, BOX.h], lidPoint(s * 255, 96, 1), 1.9, brass);
-      for (const at of [[s * 255, 34, BOX.h + 1], lidPoint(s * 255, 96, 1)]) {
-        const knob = new THREE.Mesh(new THREE.SphereGeometry(4.2, 18, 12), brass);
-        knob.position.set(...at);
-        add(knob, main);
-      }
-    }
-  }
-  const print = (str, opt, y) => {
-    if (!str) return;
-    const t = kit.text(main, str, opt), room = song.hasCover ? 298 : 400;
-    const sc = Math.min(1, room / Math.max(1, t.w));
-    t.scale.set(sc, sc * 1.14, 1);
-    t.rotation.x = Math.PI / 2 - LID.lean;
-    t.position.set(...lidPoint(song.hasCover ? -96 + (t.w * sc) / 2 : 0, y, -12.5));
-  };
-  print(song.title, { font: "mincho", weight: 700, size: 33, spacing: 0.08, color: "#2b1a10" }, 109);
-  print(song.artist, { font: "mincho", weight: 700, size: 18, spacing: 0.12, color: "#8c1a22" }, 75);
-
-  // ───────── bedplate, bearings
-  slab(rrect(-226, -30, 414, 224, 18), 14, 0, brassPlate, { bevel: 2 });
-  for (const [x, y] of [[-210, 208], [-208, -16], [296, 208], [402, 211], [402, -18], [296, -18]]) screw(x, y, 0, 7);
-  for (const x of [-212, 281]) {
-    slab(rrect(x - 8, 14, x + 8, 96, 5), 64, 64, brass, { bevel: 1.6 });
-    screw(x, 27, 64, 5);
-    screw(x, 83, 64, 5);
-  }
-  rod(6, 508, steel, "x", 35, CYL.y, CYL.z);
-
-  // ───────── the cylinder and its pins
-  const drum = new THREE.Group();
-  drum.position.set(CYL.x, CYL.y, CYL.z);
-  mech.add(drum);
-  {
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(CYL.r, CYL.r, CYL.len, 128, 1), brassLathe);
-    body.rotation.z = Math.PI / 2;
-    add(body, drum);
-    const gear = new THREE.ExtrudeGeometry(gearShape(CYL.r + 6, 44, 6), { depth: 8, bevelEnabled: true, bevelSize: 0.6, bevelThickness: 0.6, bevelSegments: 1 });
-    const g = new THREE.Mesh(gear, brass);
-    g.rotation.y = Math.PI / 2;
-    g.position.x = -CYL.len / 2 - 9;
-    add(g, drum);
-    const lip = new THREE.Mesh(new THREE.CylinderGeometry(CYL.r + 2.5, CYL.r + 2.5, 4, 96), steel);
-    lip.rotation.z = Math.PI / 2;
-    lip.position.x = CYL.len / 2;
-    add(lip, drum);
-  }
-
-  // kind 0 = beat, 1 = a sung character, 2 = the start of a line
-  const pins = [];
-  const pin = (t, k, kind) => pins.push({ t, k: Math.round(kit.clamp(k, 0, TEETH - 1)), kind });
-  const h = (a, b = 0) => kit.hash(a * 7.13 + b * 101.7 + 3.1);
-  for (let n = 0, end = Math.min(14000, dur / (spb / 4)); n < end; n++) {
-    const t = n * spb / 4, d = 0.85 + energyAt(t) * 0.5 + peakAt(t) * 0.7, q = n % 4;
-    if (q === 0) {
-      const root = 1 + h(Math.floor(n / 16), 1) * 5;
-      pin(t, root + (h(n, 2) < 0.5 ? 0 : 4), 0);
-      if (n % 16 === 0) { pin(t, root + 7, 0); pin(t, root + 11, 0); }
-      if (h(n, 3) < d * 0.7) pin(t, 9 + h(n, 4) * 12, 0);
-      if (h(n, 13) < d * 0.5) pin(t, 18 + h(n, 14) * 13, 0);
-    } else if (q === 2) {
-      if (h(n, 5) < d * 0.75) pin(t, 8 + h(n, 6) * 14, 0);
-      if (h(n, 7) < d * 0.3) pin(t, 20 + h(n, 8) * 11, 0);
-    } else {
-      if (h(n, 9) < d * 0.55) pin(t, 13 + h(n, 10) * 18, 0);
-      if (h(n, 15) < d * 0.25) pin(t, 2 + h(n, 16) * 12, 0);
-    }
-  }
-  lines.forEach((ln, i) => {
-    let k = 15 + h(i, 11) * 9;
-    const letters = [...(ln.text || "")];
-    const chars = ln.chars?.length ? ln.chars
-      : letters.map((c, j) => ({ c, start: ln.start + ((ln.end - ln.start) * j) / letters.length }));
-    let first = true, last = -9;
-    chars.forEach((ch, j) => {
-      if (!ch.c?.trim() || ch.start - last < 0.09) return;
-      last = ch.start;
-      pin(ch.start, k, first ? 2 : 1);
-      if (first) { pin(ch.start, k - 5, 2); pin(ch.start, k - 9, 2); }
-      first = false;
-      k = kit.clamp(k + (h(i * 50 + j, 12) - 0.5) * 9, 10, 31);
-    });
-  });
-  pins.sort((a, b) => a.t - b.t);
-
-  const OMEGA = kit.clamp(TAU / (16 * spb), 0.3, 0.8);
-  const MAXP = 600;
-  const pinMat = new THREE.MeshStandardMaterial({ color: "#ffffff", metalness: 0.35, roughness: 0.25 });
-  const pinMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(2.3, 3, 10, 10), pinMat, MAXP);
-  pinMesh.frustumCulled = false;
-  const pinColors = [new THREE.Color("#f3e2b4"), new THREE.Color("#ffffff"), new THREE.Color("#a81f2a")];
-  const O = new THREE.Object3D();
-  for (let i = 0; i < MAXP; i++) pinMesh.setColorAt(i, pinColors[0]);
-  add(pinMesh);
-
-  // ───────── the comb
-  {
-    const s = new THREE.Shape();
-    s.moveTo(-186, rootY(-186)); s.lineTo(260, rootY(260)); s.lineTo(260, 218); s.lineTo(256, 222); s.lineTo(-182, 222); s.lineTo(-186, 218);
-    s.closePath();
-    slab(s, 9, 57, combSteel, { bevel: 1.2 });
-    slab(rrect(-180, 186, 254, 220, 3), 48, 48, brass, { bevel: 1 });
-    for (const [x, y] of [[-140, 204], [37, 199], [214, 193]]) {
-      slab(circle(14), 3, 60, brassTurned, { x, y, bevel: 0.8 });
-      screw(x, y, 60, 10.5);
-    }
-  }
-  const toothGeo = new THREE.BoxGeometry(10.8, 1, 5, 1, 8, 1);
-  toothGeo.translate(0, -0.5, 0);
-  {
-    const a = toothGeo.attributes.position;
+    pts.push([left, rootZ(0) - 1], [left - 5, rootZ(0) + 2]);
+    pts.forEach(([x, z], i) => (i ? s.lineTo(x, -z) : s.moveTo(x, -z)));
+    const g = new THREE.ExtrudeGeometry(s, { depth: 7.4, bevelEnabled: true, bevelThickness: 1.3, bevelSize: 1.3, bevelOffset: -1.3, bevelSegments: 1, curveSegments: 1 });
+    const a = g.getAttribute("position"), nn = g.getAttribute("normal"), pos = [], nor = [], aux = [];
     for (let i = 0; i < a.count; i++) {
-      const y = -a.getY(i);
-      a.setX(i, a.getX(i) * (1 - 0.34 * kit.clamp((y - 0.72) / 0.28)));
+      const x = a.getX(i), z = -a.getY(i), y = a.getZ(i) - 8.7, k = clamp(Math.round(x / PITCH + (TEETH - 1) / 2), 0, TEETH - 1), along = clamp((rootZ(k) - 2 - z) / (rootZ(k) - 2 - TIP));
+      pos.push(x, y, z); nor.push(nn.getX(i), nn.getZ(i), -nn.getY(i)); aux.push(k, along, rootZ(k) - TIP, 0);
     }
-  }
-  const glowAttr = new THREE.InstancedBufferAttribute(new Float32Array(TEETH), 1);
-  glowAttr.setUsage(THREE.DynamicDrawUsage);
-  toothGeo.setAttribute("aGlow", glowAttr);
-  const toothMat = metal({ color: "#747f88", finish: "y", gain: 0.85, rough: 0.36 });
-  {
-    const tip = smoothstep(float(0.05), float(1), positionGeometry.y.negate());
-    toothMat.emissiveNode = toothMat.emissiveNode.add(vec3(1.0, 0.72, 0.38).mul(attribute("aGlow", "float")).mul(tip.mul(0.85).add(0.1)));
-  }
-  const comb = new THREE.InstancedMesh(toothGeo, toothMat, TEETH);
-  comb.frustumCulled = false;
-  add(comb);
-  const ages = new Float32Array(TEETH), rise = new Float32Array(TEETH);
+    g.dispose();
+    const args = () => ({ p: T.positionGeometry, n: T.attribute("normal", "vec3"), a: T.attribute("aux", "vec4"), d: bend.element(T.int(T.attribute("aux", "vec4").x.add(0.5))) });
+    return make(shape(pos, nor, aux), STEEL, {
+      textures: { pins: sheet.texture },
+      place: T.wgslFn("fn bent(p: vec3f, n: vec3f, a: vec4f, d: f32) -> vec3f { return p - vec3f(0.0, d * a.y * a.y * (3.0 - a.y) * 0.5, 0.0); }")(args()),
+      normal: T.wgslFn("fn leant(p: vec3f, n: vec3f, a: vec4f, d: f32) -> vec3f { return normalize(n - vec3f(0.0, 0.0, 1.0) * n.y * d * (3.0 * a.y - 1.5 * a.y * a.y) / a.z * 1.6); }")(args()),
+    });
+  })();
+  stand.add(comb);
+  // the bed under it, dark between the teeth
+  const bed = (() => {
+    const g = new THREE.BoxGeometry(toothX(TEETH - 1) * 2 + 22, 18, FRONT - 92).toNonIndexed(), a = g.getAttribute("position"), n = g.getAttribute("normal"), pos = [], nor = [], aux = [];
+    for (let i = 0; i < a.count; i++) { pos.push(a.getX(i), a.getY(i) - 21, a.getZ(i) + (FRONT + 92) / 2 - 3); nor.push(n.getX(i), n.getY(i), n.getZ(i)); aux.push(0, 0, 1, 3); }
+    g.dispose();
+    return make(shape(pos, nor, aux), STEEL, { textures: { pins: sheet.texture } });
+  })();
+  stand.add(bed);
 
-  // ───────── the spring barrel: it runs down with the song
-  const barrel = new THREE.Group();
-  barrel.position.set(BARREL.x, BARREL.y, 0);
-  mech.add(barrel);
-  slab(circle(60), 30, -8, brass, { parent: barrel });
-  const barrelGear = slab(gearShape(91, 73, 6), 14, 10, brassTurned, { parent: barrel, bevel: 0.8 });
-  {
-    const wall = circle(84);
-    wall.holes.push(circle(66, THREE.Path));
-    slab(wall, 40, 48, brassTurned, { parent: barrel, bevel: 1.8, seg: 64 });
-    slab(circle(66), 4, 14, blued, { parent: barrel, bevel: 0, seg: 48 });
-    slab(circle(12), 34, 46, steelY, { parent: barrel, bevel: 1.5 });
-  }
-  {
-    const N = 60, ticks = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1.6), dark, N);
-    for (let i = 0; i < N; i++) {
-      const a = Math.PI / 2 - (i / N) * TAU, long = i % 5 === 0;
-      O.position.set(Math.cos(a) * 75, Math.sin(a) * 75, 48.2);
-      O.rotation.set(0, 0, a);
-      O.scale.set(long ? 14 : 9, long ? 4 : 2.4, 1);
-      O.updateMatrix();
-      ticks.setMatrixAt(i, O.matrix);
-    }
-    add(ticks, barrel, false);
-  }
-  const hand = new THREE.Group();
-  hand.position.z = 56;
-  barrel.add(hand);
-  {
-    const s = new THREE.Shape();
-    s.moveTo(-3.2, -16); s.lineTo(3.2, -16); s.lineTo(1.6, 60); s.lineTo(-1.6, 60);
-    s.closePath();
-    slab(s, 2.4, 0, blued, { parent: hand, bevel: 0.5 });
-    const t = new THREE.Shape();
-    t.moveTo(-5, 58); t.lineTo(5, 58); t.lineTo(0, 80);
-    t.closePath();
-    slab(t, 3, 0.6, enamel, { parent: hand, bevel: 0.6 });
-    slab(circle(7.5), 4, 1.5, brassTurned, { parent: hand, bevel: 1 });
-  }
+  // ---- on the plate: the screw that is the button, the rider on the scale, the maker's note
+  const knob = make(lathe([[0, KNOB.r - 1, 0], [1, KNOB.r, 1], [8, KNOB.r, 0], [10.5, KNOB.r - 3, 2], [10.5, 0.01, 2]], 96, (h, a, b, isN) => (isN ? [-a, h, -b].map((x, i) => (i === 1 ? x : -x)) : [a + KNOB.x, h, b + KNOB.z])), KNOBS);
+  stand.add(knob);
+  { const [o, a, b] = [[0, 0], [10, 0], [0, 10]].map(([x, z]) => onStage(KNOB.x + x, 10.5, KNOB.z + z)); U.face.value.set((a[0] - o[0]) / 9.5, (b[0] - o[0]) / 9.5, (o[1] - a[1]) / 6.7, (o[1] - b[1]) / 6.7); }
+  // it is one of the screws that hold the comb to its bed; the strip hides the others while there are words
+  SCREWS.forEach((x, i) => stand.add(make(lathe([[0, 14, 0], [2.2, 14, 0], [4.6, 11.5, 2], [5.2, 0.01, 2]], 48, (h, a, b, isN) => (isN ? [a, h, b] : [a + x, h, b + SCREW_Z]), x, 0.5 + i * 1.5), SCREW)));
+  const rider = (() => {
+    const s = new THREE.Shape([[0, 13], [4.9, -3], [4.9, -13], [-4.9, -13], [-4.9, -3]].map((p) => new THREE.Vector2(...p))), g = new THREE.ExtrudeGeometry(s, { depth: 5, bevelEnabled: true, bevelThickness: 1.8, bevelSize: 1.8, bevelOffset: -1.8, bevelSegments: 1 });
+    const a = g.getAttribute("position"), n = g.getAttribute("normal"), pos = [], nor = [], aux = [];
+    for (let i = 0; i < a.count; i++) { pos.push(a.getX(i), a.getZ(i) + 1.8, -a.getY(i)); nor.push(n.getX(i), n.getZ(i), -n.getY(i)); aux.push(0, 0, 0, 0); }
+    g.dispose();
+    return make(shape(pos, nor, aux), KNOBS.replace("var col = BRASS * e", "e += vec3f(0.35) * smoothstep(0.9, 1.0, n.y) * (0.7 + 0.6 * n1(pos.x * 2.0));\n  var col = BRASS * e"));
+  })();
+  const riderAt = T.uniform(new THREE.Vector3());
+  rider.material.positionNode = T.positionGeometry.add(riderAt);
+  stand.add(rider);
+  U.tick.value.set((SCALE.x1 - SCALE.x0) / (end / (end < 100 ? 2 : 5)), end < 100 ? 5 : 6);
 
-  // the mainspring: wound tight at the start, resting against the wall at the end
-  const SN = 420;
-  const spring = new THREE.BufferGeometry();
-  const sPos = new Float32Array(SN * 12), sNor = new Float32Array(SN * 12), sIdx = [];
-  for (let i = 0; i < SN - 1; i++) for (let j = 0; j < 3; j++) {
-    const a = i * 4 + j, b = a + 4;
-    sIdx.push(a, a + 1, b, b, a + 1, b + 1);
-  }
-  spring.setAttribute("position", new THREE.BufferAttribute(sPos, 3));
-  spring.setAttribute("normal", new THREE.BufferAttribute(sNor, 3));
-  spring.setIndex(sIdx);
-  const springMat = metal({ color: "#8794a6", finish: "turn", gain: 1.1, rough: 0.28 });
-  springMat.side = THREE.DoubleSide;
-  const springMesh = new THREE.Mesh(spring, springMat);
-  springMesh.frustumCulled = false;
-  add(springMesh, barrel);
-  const section = [[-1.1, 18, -1, 0], [-0.8, 37, -0.5, 0.86], [0.8, 37, 0.5, 0.86], [1.1, 18, 1, 0]];
-  function windSpring(p) {
-    const e = kit.lerp(2.5, 0.55, p), turns = kit.lerp(9, 6, p);
-    for (let i = 0; i < SN; i++) {
-      const u = i / (SN - 1), r = 14 + 50 * Math.pow(u, e), a = 2.2 - (1 - u) * turns * TAU;
-      const cx = Math.cos(a), cy = Math.sin(a);
-      for (let j = 0; j < 4; j++) {
-        const [dr, z, nr, nz] = section[j], o = (i * 4 + j) * 3;
-        sPos[o] = cx * (r + dr); sPos[o + 1] = cy * (r + dr); sPos[o + 2] = z;
-        sNor[o] = cx * nr; sNor[o + 1] = cy * nr; sNor[o + 2] = nz;
+  const plate = new THREE.Group();
+  stand.add(plate);
+  const NOTE = { font: "mincho", weight: 600, color: "#c3c8c4", relief: -1, spacing: 0.06 };
+  const title = kit.text(plate, song.title || " ", { ...NOTE, size: 18 }), artist = kit.text(plate, song.artist || " ", { ...NOTE, size: 12, weight: 500 });
+  if (title.w > 190) title.scale.setScalar(190 / title.w);
+  const noteX = 4;
+  for (const t of [title, artist]) t.rotation.x = -Math.PI / 2;
+  title.position.set(noteX + Math.min(190, title.w) / 2, 0.3, 237);
+  const sign = (s) => { artist.set(s || " "); artist.position.set(noteX + 1 + artist.w / 2, 0.3, 258); };
+  let says = null;
+
+  // ---- the strip of card, and the shadow it throws on the metal
+  const under = kit.layer(), cast = kit.shade(under, `
+    fn paint(p: vec2f, uv: vec2f) -> vec4f {
+      let d = sdBox(p - vec2f((u.flat.x + u.flat.y) * 0.5, 0.0), vec2f((u.flat.y - u.flat.x) * 0.5, ${STRIP.h / 2 - 4}.0), 4.0);
+      return vec4f(0.05, 0.035, 0.03, 0.72 * (1.0 - smoothstep(-13.0, 15.0, d)) * u.on);
+    }`, { w: 960, h: 170, x: 7, y: STRIP.y + 3, blend: "multiply", uniforms: { flat: [-380, 380], on: 0 } });
+  const table = kit.layer({ fov: 22 });
+  const bent = { k: 0, skew: 0 };
+  const card = () => {
+    const LEFT = 150, FLAT = 24, RIGHT = 230, n = LEFT + FLAT + RIGHT + 1, pos = new Float32Array(n * 18), nor = new Float32Array(n * 18), aux = new Float32Array(n * 24), index = [];
+    for (let i = 0; i + 1 < n; i++) for (const k of [0, 2, 4]) { const a = i * 6 + k; index.push(a, a + 1, a + 6, a + 6, a + 1, a + 7); }
+    const g = shape(pos, nor, aux, index), P = g.getAttribute("position"), N = g.getAttribute("normal"), A = g.getAttribute("aux");
+    for (const x of [P, N, A]) x.setUsage(THREE.DynamicDrawUsage);
+    const own = { ends: T.uniform(new THREE.Vector2()), run: T.uniform(0), free: T.uniform(0), mid: T.uniform(0), seed: T.uniform(0), curl: T.uniform(new THREE.Vector2()) };
+    const mesh = make(g, CARD, { uniforms: own });
+    mesh.material.transparent = true;
+    table.add(mesh);
+    const H = STRIP.h / 2, THICK = 0.8;
+    const put = (i, s, p, t, w, m, turn) => {
+      for (let k = 0; k < 6; k++) {
+        const across = k === 0 || k === 2 || k === 3 ? H : -H, off = k < 2 ? 0 : k % 2 ? THICK : -THICK, j = i * 6 + k, sg = k < 2 ? 0 : k < 4 ? 1 : -1;
+        P.array[j * 3] = p[0] + w[0] * across + m[0] * off; P.array[j * 3 + 1] = p[1] + w[1] * across + m[1] * off; P.array[j * 3 + 2] = p[2] + w[2] * across + m[2] * off;
+        for (let q = 0; q < 3; q++) N.array[j * 3 + q] = sg ? w[q] * sg : m[q];
+        A.array[j * 4] = s; A.array[j * 4 + 1] = across; A.array[j * 4 + 2] = turn; A.array[j * 4 + 3] = sg ? 1 : 0;
       }
-    }
-    spring.attributes.position.needsUpdate = true;
-    spring.attributes.normal.needsUpdate = true;
-  }
-  windSpring(0);
-
-  // ───────── gear train and air brake
-  const G1 = { x: 362, y: 125, r: 50, n: 40 }, G2 = { x: 380, y: 47, r: 30, n: 24 }, G3 = { x: 363.5, y: 8, r: 12.5, n: 10 };
-  const wheel = (g, holes) => {
-    const s = gearShape(g.r, g.n, 5);
-    if (holes) spokes(s, holes, g.r * 0.32, g.r * 0.76, 3);
-    rod(4, 26, steel, "z", g.x, g.y, 12);
-    return slab(s, 6, 20, brassTurned, { x: g.x, y: g.y, bevel: 0.7 });
-  };
-  const w1 = wheel(G1, 5), w2 = wheel(G2, 4), w3 = wheel(G3, 0);
-  const meshWith = (A, a, b) => {
-    const phi = Math.atan2(b.y - a.y, b.x - a.x);
-    return phi + Math.PI - Math.PI / b.n + ((phi - A) * a.n) / b.n;
-  };
-  jewel(G1.x, G1.y, 27);
-  slab(rrect(369, 37, 416, 57, 9), 7, 36, brass, { bevel: 1.3 });
-  slab(rrect(400, 38, 415, 56, 4), 30, 30, brass);
-  jewel(G2.x, G2.y, 38, 3.6);
-  screw(406, 47, 36, 6);
-  const fan = new THREE.Group();
-  fan.position.set(G3.x, G3.y, 48);
-  mech.add(fan);
-  for (const side of [-1, 1]) {
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(25, 15, 1.4), brass);
-    blade.position.x = side * 21;
-    blade.rotation.x = side * 0.55;
-    add(blade, fan);
-  }
-  rod(2.4, 24, steel, "x", 0, 0, 0, fan);
-  rod(5.5, 12, brassTurned, "z", 0, 0, 0, fan);
-  rod(2.6, 44, steel, "z", G3.x, G3.y, 34);
-
-  // ───────── the crank on the right side
-  const crank = new THREE.Group();
-  crank.position.set(0, -10, 66);
-  main.add(crank);
-  {
-    rod(13, 5, brass, "x", 264, -10, 66, main);
-    rod(4.5, 38, steel, "x", 277, 0, 0, crank);
-    rod(9, 11, brass, "x", 292, 0, 0, crank);
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(6, 11, 52), brass);
-    arm.position.set(292, 0, 26);
-    add(arm, crank);
-    rod(7.5, 8, brass, "x", 292, 0, 52, crank);
-    const outline = [[0.01, 0], [6, 0], [8.5, 5], [6.5, 13], [9.5, 27], [8, 36], [4, 40], [0.01, 41]];
-    const knob = new THREE.Mesh(new THREE.LatheGeometry(outline.map(([r, y]) => new THREE.Vector2(r, y)), 28), enamel);
-    knob.rotation.z = -Math.PI / 2;
-    knob.position.set(297, 0, 52);
-    add(knob, crank);
-  }
-
-  // ───────── the paper strip in front of the box
-  const TILE = 512;
-  const stripTex = kit.canvas(TILE * 3, STRIP.h * 3, (g, w, hh) => {
-    const gr = g.createLinearGradient(0, 0, 0, hh);
-    gr.addColorStop(0, "#ebdfc0"); gr.addColorStop(0.18, "#f6edd6"); gr.addColorStop(0.8, "#f3e9cf"); gr.addColorStop(1, "#e2d4b0");
-    g.fillStyle = gr;
-    g.fillRect(0, 0, w, hh);
-    for (let i = 0; i < 500; i++) {
-      g.fillStyle = kit.pick(["rgba(150,115,60,.05)", "rgba(255,255,255,.12)", "rgba(120,90,50,.04)"]);
-      g.fillRect(kit.rand(0, w), kit.rand(0, hh), kit.rand(20, 200), kit.rand(0.6, 2));
-    }
-    g.fillStyle = "rgba(140,26,34,.4)";
-    g.fillRect(0, 25, w, 1.6);
-    g.fillRect(0, hh - 26.6, w, 1.6);
-    const hole = (x, y, r, l = 0) => {
-      const cap = (c, rr, dy) => {
-        g.strokeStyle = c; g.lineWidth = rr * 2; g.lineCap = "round";
-        g.beginPath(); g.moveTo(x, y + dy); g.lineTo(x + l + 0.01, y + dy); g.stroke();
-      };
-      cap("rgba(255,252,238,.95)", r + 1.4, 1.2);
-      cap("#22392e", r, 0);
     };
-    for (let i = 0; i < 24; i++) { hole(i * 64 + 32, 13, 5.2); hole(i * 64 + 32, hh - 13, 5.2); }
-    if (!lines.length) {
-      let row = 4;
-      for (let i = 0; i < 30; i++) {
-        row = kit.clamp(row + Math.round((kit.hash(i + 5) - 0.5) * 5), 0, 8);
-        hole(24 + i * 50, 44 + row * 11.5, 5, kit.hash(i + 90) < 0.35 ? 26 : 0);
+    /** A piece that leaves the flat part at `at` and goes on for `length`. how(d, turned) sets `bent`: how tightly it
+     *  turns there, and how much askew. The axis it bends about always lies in the paper, so it stays paper. */
+    const p = [0, 0, 0], t = [0, 0, 0], w = [0, 0, 0], q = [0, 0, 0], frame = [t, w, q], ax = [0, 0, 0];
+    const tail = (count, at, dir, length, how, slot) => {
+      p[0] = at; p[1] = p[2] = 0; t[0] = dir; t[1] = t[2] = 0; w[0] = w[2] = 0; w[1] = 1; q[0] = q[1] = 0; q[2] = 1;
+      const ds = length / count;
+      let turned = 0;
+      for (let i = 1; i <= count; i++) {
+        how((i - 0.5) * ds, turned);
+        const c = Math.cos(bent.skew), s = Math.sin(bent.skew), sub = Math.max(1, Math.ceil((bent.k * ds) / 0.3)), e = ds / sub, a = bent.k * e, ca = Math.cos(a), sa = Math.sin(a);
+        for (let g = 0; g < sub; g++) {
+          for (let j = 0; j < 3; j++) { const x = (j + 1) % 3, y = (j + 2) % 3; ax[j] = (t[x] * q[y] - t[y] * q[x]) * c + t[j] * s; }
+          for (let j = 0; j < 3; j++) p[j] += t[j] * e * 0.5;
+          for (const u of frame) {
+            const u0 = u[0], u1 = u[1], u2 = u[2], d = (ax[0] * u0 + ax[1] * u1 + ax[2] * u2) * (1 - ca);
+            u[0] = u0 * ca + (ax[1] * u2 - ax[2] * u1) * sa + ax[0] * d; u[1] = u1 * ca + (ax[2] * u0 - ax[0] * u2) * sa + ax[1] * d; u[2] = u2 * ca + (ax[0] * u1 - ax[1] * u0) * sa + ax[2] * d;
+          }
+          for (let j = 0; j < 3; j++) p[j] += t[j] * e * 0.5;
+          turned += a;
+        }
+        put(slot(i), at + dir * i * ds, p, t, w, q, turned);
       }
-    }
-  });
-  stripTex.wrapS = THREE.RepeatWrapping;
-  stripTex.anisotropy = 4;
-
-  const strip = new THREE.Group();
-  strip.position.set(0, STRIP.y, STRIP.z);
-  strip.rotation.x = STRIP.tilt;
-  main.add(strip);
-  // flat in the middle; both ends roll up towards the viewer, the inner turns sliding out a little
-  const CN = 72, TURN = 2.2 * TAU, COLS = 2 * (CN + 1);
-  const pPos = new Float32Array(COLS * 6), pNor = new Float32Array(COLS * 6), pUv = new Float32Array(COLS * 4);
-  const paper = new THREE.BufferGeometry();
-  paper.setAttribute("position", new THREE.BufferAttribute(pPos, 3));
-  paper.setAttribute("normal", new THREE.BufferAttribute(pNor, 3));
-  paper.setAttribute("uv", new THREE.BufferAttribute(pUv, 2));
-  {
-    const idx = [];
-    for (let i = 0; i < COLS - 1; i++) { const a = i * 2, b = a + 2; idx.push(a, b, b + 1, a, b + 1, a + 1); }
-    paper.setIndex(idx);
-  }
-  function rollEnd(side, R) {
-    let s = STRIP.flat;
-    for (let j = 0; j <= CN; j++) {
-      const a = (TURN * j) / CN, r = R * (1 - (0.5 * j) / CN);
-      if (j) s += (r * TURN) / CN;
-      const col = side < 0 ? CN - j : CN + 1 + j;
-      for (let w = 0; w < 2; w++) {
-        const v = col * 2 + w, o = v * 3;
-        pPos[o] = side * (STRIP.flat + r * Math.sin(a));
-        pPos[o + 1] = (w ? 0.5 : -0.5) * STRIP.h + a * 1.3;
-        pPos[o + 2] = R - r * Math.cos(a);
-        pNor[o] = -side * Math.sin(a); pNor[o + 1] = 0; pNor[o + 2] = Math.cos(a);
-        pUv[v * 2] = (side * s) / TILE; pUv[v * 2 + 1] = w;
-      }
-    }
-  }
-  function rollPaper(left, right) {
-    rollEnd(-1, left);
-    rollEnd(1, right);
-    paper.attributes.position.needsUpdate = true;
-    paper.attributes.normal.needsUpdate = true;
-    paper.attributes.uv.needsUpdate = true;
-  }
-  rollPaper(13, 25);
-  {
-    const mesh = new THREE.Mesh(paper, new THREE.MeshStandardMaterial({ map: stripTex, roughness: 0.75, side: THREE.DoubleSide }));
-    mesh.frustumCulled = false;
-    add(mesh, strip);
-  }
-  const rollers = [];
-  for (const x of [-246, 246]) {
-    rollers.push(rod(7, 74, brassLathe, "y", x, 0, -8.5, strip));
-    for (const y of [-35, 35]) rod(8.5, 5, steel, "y", x, y, -8.5, strip);
-    rod(3.4, 24, brass, "y", x, -121, 54, main);
-    rod(8, 3, brass, "y", x, -113, 54, main);
-  }
-
-  // where the strip stands at any time, so that each line is in front of the box while it is sung
-  const VIEW = 640, SIZE = 36;
-  const widths = lines.map((l) => {
-    const w = [...(l.text || "")].reduce((s, c) => s + (c.charCodeAt(0) > 0x2e7f ? 1.06 : 0.58), 0) * SIZE;
-    return w * kit.clamp(VIEW / Math.max(1, w), 0.76, 1);
-  });
-  // in the big moments the paper runs further while a line is sung
-  const reachOf = lines.map((l) => 30 + 60 * peakAt(l.start + 1));
-  const drift = (i) => (widths[i] < VIEW ? Math.min(reachOf[i], (VIEW + 20 - widths[i]) / 2) : (widths[i] - VIEW) / 2);
-  const LONG = 6, spots = [];
-  lines.forEach((l, i) => {
-    if (!i) { spots.push(0); return; }
-    const wide = Math.max(widths[i], widths[i - 1]) / 2 + Math.max(drift(i), drift(i - 1));
-    spots.push(spots[i - 1] + 395 + wide + 260 * peakAt(l.start) + (l.start - lines[i - 1].end > LONG ? 760 : 0));
-  });
-  const glide = (a, b, x) => kit.lerp(a, b, kit.ease.inOut(kit.clamp(x)));
-  function scrollAt(t) {
-    if (!lines.length) return t * 46 + boostAt(t) * 60;
-    let i = -1;
-    while (i + 1 < lines.length && lines[i + 1].start <= t) i++;
-    if (i < 0) {
-      const enter = lines[0].start - 1, blank = -400 - widths[0] / 2;
-      return t < enter ? blank - (enter - t) * 8 : glide(blank, -drift(0), t - enter);
-    }
-    const L = lines[i], N = lines[i + 1], a = drift(i), X = spots[i];
-    const run = (x) => X - a + 2 * a * kit.clamp((x - L.start) / Math.max(0.1, L.end - L.start)) + Math.max(0, x - L.end) * 8;
-    if (!N || N.start - L.end > LONG) {
-      const off = L.end + 2.4;
-      if (t < off) return run(t);
-      const enter = N ? N.start - 1 : Infinity, v = N ? Math.min(8, 200 / (enter - off)) : 8;
-      const parked = (x) => glide(run(off), X + 400 + widths[i] / 2, (x - off) / 1.4) + Math.max(0, x - off - 1.4) * v;
-      return t < enter ? parked(t) : glide(parked(enter), spots[i + 1] - drift(i + 1), t - enter);
-    }
-    const go = Math.max(L.start, Math.min(L.end, N.start - 0.45), N.start - 1);
-    return t < go ? run(t) : glide(run(go), spots[i + 1] - drift(i + 1), (t - go) / Math.max(0.05, N.start - go));
-  }
-  let scroll = 0;
-
-  // stretches of strip without words carry a punched melody instead
-  const blanks = [];
-  lines.forEach((l, i) => {
-    if (!i) blanks.push([-Infinity, -400]);
-    const next = lines[i + 1];
-    if (!next) blanks.push([spots[i] + 410, Infinity]);
-    else if (next.start - l.end > LONG) blanks.push([spots[i] + 410, spots[i + 1] - 410]);
-  });
-  const STEP = 19, HOLES = 40;
-  const punched = new THREE.InstancedMesh(new THREE.CircleGeometry(2.7, 20), new THREE.MeshStandardMaterial({ color: "#1f3a2e", roughness: 1 }), HOLES);
-  punched.frustumCulled = false;
-  add(punched, strip, false);
-  function punch() {
-    const j0 = Math.ceil((scroll - 345) / STEP);
-    for (let q = 0; q < HOLES; q++) {
-      const j = j0 + q, X = j * STEP, x = X - scroll;
-      const on = x < 345 && kit.hash(j + 4000) < 0.82 && blanks.some(([a, b]) => X > a && X < b);
-      const row = Math.round(Math.sin(j * 0.43) * 2.2 + Math.sin(j * 1.27 + 1) * 1.6);
-      O.position.set(x, row * 4.2, 0.7);
-      O.rotation.set(0, 0, 0);
-      O.scale.setScalar(on ? 1 : 0);
-      O.updateMatrix();
-      punched.setMatrixAt(q, O.matrix);
-    }
-    punched.instanceMatrix.needsUpdate = true;
-  }
-
-  kit.lyrics(main, {
-    font: "mincho", weight: 700, size: SIZE, spacing: 0.05, max: 6000,
-    color: "#2b1a10", sungColor: "#980f1d", lead: 1, tail: 0.9, hold: 3.4,
-    place(text, line) {
-      const sc = kit.clamp(VIEW / Math.max(1, text.w), 0.76, 1);
-      text.scale.setScalar(sc);
-      text.rotation.x = STRIP.tilt;
-      widths[line.i] = text.w * sc;
-      text.position.set(spots[line.i] - scroll, STRIP.y - Math.sin(STRIP.tilt), STRIP.z + Math.cos(STRIP.tilt));
-    },
-  }, (c, s) => {
-    const x = spots[s.line.i] - scroll;
-    if (s.i === 0) s.text.position.x = x;
-    const at = Math.abs(x + c.home.x * s.text.scale.x);
-    c.x = 0;
-    c.y = Math.sin(Math.PI * s.sung) * 1.6;
-    c.rot = 0;
-    c.scale = 1;
-    c.alpha = kit.clamp((350 - at) / 20) * (1 - s.leave ** 4);
-  });
-
-  // ───────── on the front of the box: clock plate, lock, button (local y = up, local z = towards the viewer)
-  const front = new THREE.Group();
-  front.position.set(0, BOX.y0, 0);
-  front.rotation.x = Math.PI / 2;
-  main.add(front);
-  const PLATE = { x0: -232, x1: -104, y0: 53, y1: 91 };
-  slab(rrect(PLATE.x0, PLATE.y0, PLATE.x1, PLATE.y1, 6), 5, 4, brassFront, { parent: front, bevel: 1.2 });
-  const clock = [["#fff0c4", 0.7, -0.9, 0.55], ["#24140a", 0, 0, 1]].map(([color, dx, dy, alpha]) => {
-    const t = kit.text(main, "0:00", { font: "didot", weight: 600, size: 23, spacing: 0.04, color });
-    t.alpha = alpha;
-    t.rotation.x = Math.PI / 2;
-    t.position.set((PLATE.x0 + PLATE.x1) / 2 + dx, BOX.y0 - 4.6, 72 + dy);
-    return t;
-  });
-  let clockText = "";
-
-  slab(circle(13), 4, 3, turnedFront, { parent: front, x: 0, y: 76, bevel: 1.2, seg: 40 });
-  slab(circle(3.4), 1, 3.6, dark, { parent: front, x: 0, y: 79, bevel: 0, cast: false });
-  slab(rrect(-1.5, 69, 1.5, 79, 0.6), 1, 3.6, dark, { parent: front, bevel: 0, cast: false });
-
-  slab(circle(31), 5, 2.5, steelFront, { parent: front, x: BUTTON.x, y: BUTTON.z, bevel: 1.4, seg: 48 });
-  slab(circle(27.5), 1, 3, dark, { parent: front, x: BUTTON.x, y: BUTTON.z, bevel: 0, seg: 48, cast: false });
-  const button = new THREE.Group();
-  button.position.set(BUTTON.x, BUTTON.z, 12);
-  front.add(button);
-  slab(gearShape(25, 60, 1.8), 12, 0, brassFront, { parent: button, bevel: 0.8 });
-  slab(circle(22.5), 4, 2, turnedFront, { parent: button, bevel: 1.6, seg: 48 });
-  const tri = new THREE.Shape();
-  tri.moveTo(-7.5, 12.5); tri.lineTo(-7.5, -12.5); tri.lineTo(12.5, 0); tri.closePath();
-  const signPlay = slab(tri, 2, 3, enamel, { parent: button, bevel: 0.5, cast: false });
-  const signPause = new THREE.Group();
-  button.add(signPause);
-  for (const x of [-9.5, 3]) slab(rrect(x, -12, x + 6.5, 12, 1), 2, 3, enamel, { parent: signPause, bevel: 0.5, cast: false });
-
-  // ───────── the progress scale let into the front rim, with a slider
-  slab(rrect(-RAIL.x - 9, RAIL.y - 5.5, RAIL.x + 9, RAIL.y + 5.5, 5), 4, RAIL.z, brass, { parent: main, bevel: 0.8 });
-  {
-    const slot = new THREE.Mesh(new THREE.BoxGeometry(RAIL.x * 2 + 4, 4, 0.8), dark);
-    slot.position.set(0, RAIL.y, RAIL.z + 0.1);
-    add(slot, main, false);
-    const N = 41, ticks = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 0.8), dark, N);
-    for (let i = 0; i < N; i++) {
-      O.position.set(-RAIL.x + (i / (N - 1)) * RAIL.x * 2, RAIL.y + 3.4, RAIL.z + 0.1);
-      O.rotation.set(0, 0, 0);
-      O.scale.set(i % 5 ? 0.9 : 1.8, 2.6, 1);
-      O.updateMatrix();
-      ticks.setMatrixAt(i, O.matrix);
-    }
-    add(ticks, main, false);
-  }
-  const doneMat = new THREE.MeshStandardMaterial({ color: "#c01826", roughness: 0.4, emissive: "#4a0208" });
-  const done = new THREE.Mesh(new THREE.BoxGeometry(1, 4, 1.6), doneMat);
-  add(done, main, false);
-  const slider = new THREE.Group();
-  main.add(slider);
-  slab(rrect(-6, -8.5, 6, 8.5, 2.5), 9, 9, brass, { parent: slider, bevel: 1.4 });
-  slab(rrect(-1.3, -7, 1.3, 7, 0.6), 1.5, 10, enamel, { parent: slider, bevel: 0.2, cast: false });
-
-  // ───────── all screws of the movement at once
-  {
-    const headGeo = new THREE.CylinderGeometry(0.9, 1, 1, 28);
-    headGeo.rotateX(Math.PI / 2);
-    const heads = new THREE.InstancedMesh(headGeo, steel, screws.length);
-    const slots = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), dark, screws.length);
-    screws.forEach((s, i) => {
-      const d = 2 + s.r * 0.25;
-      O.position.set(s.x, s.y, s.z + d / 2);
-      O.rotation.set(0, 0, s.a);
-      O.scale.set(s.r, s.r, d);
-      O.updateMatrix();
-      heads.setMatrixAt(i, O.matrix);
-      O.position.z = s.z + d - 0.2;
-      O.scale.set(s.r * 1.74, s.r * 0.24, 0.8);
-      O.updateMatrix();
-      slots.setMatrixAt(i, O.matrix);
-    });
-    heads.frustumCulled = slots.frustumCulled = false;
-    add(heads);
-    add(slots, mech, false);
-  }
-
-  // ───────── the punched-out dots: thrown up on the beat, they land on the desk on both sides of the box
-  const BITS = 340;
-  const bitGeo = new THREE.CylinderGeometry(1, 1, 0.14, 18);
-  bitGeo.rotateX(Math.PI / 2);
-  const bitMesh = new THREE.InstancedMesh(bitGeo, new THREE.MeshStandardMaterial({ roughness: 0.85 }), BITS);
-  bitMesh.frustumCulled = false;
-  add(bitMesh, main);
-  // the point of the desk that is seen at a place of the stage
-  const onDesk = (sx, sy) => {
-    const y = (sy * (DIST + LOOK_Z * COS) + DIST * LOOK_Z * SIN) / (DIST * COS - sy * SIN);
-    return [(sx * (DIST + y * SIN + LOOK_Z * COS)) / DIST, y];
+    };
+    return {
+      mesh, own,
+      /** a…b lies flat; the paper goes on to `ends` on both sides */
+      lay(a, b, ends, left, right) {
+        for (let i = 0; i <= FLAT; i++) put(LEFT + i, lerp(a, b, i / FLAT), [lerp(a, b, i / FLAT), 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], 0);
+        tail(LEFT, a, -1, Math.max(1, a - ends[0]), left, (i) => LEFT - i);
+        tail(RIGHT, b, 1, Math.max(1, ends[1] - b), right, (i) => LEFT + FLAT + i);
+        P.needsUpdate = N.needsUpdate = A.needsUpdate = true;
+        own.ends.value.set(...ends);
+      },
+    };
   };
-  const bitColors = ["#f3e8cc", "#f3e8cc", "#e3cf9f", "#a81f2a", "#2f6b53", "#d2a558"].map((c) => new THREE.Color(c));
-  const bits = [];
-  for (let i = 0; i < BITS; i++) {
-    const r = (k) => kit.hash(i * 3.71 + k * 57.3 + 11);
-    const side = i % 2 ? 1 : -1;
-    const [x, y] = onDesk(side * (300 + 152 * r(1)), -212 + 430 * r(2));
-    bits.push({
-      x, y, x0: side * r(3) * 150, h: 90 + 105 * r(4), T: 1.3 + 1.1 * r(5), size: 4.2 + 3.4 * r(6),
-      sx: (r(7) - 0.5) * 26, sy: (r(8) - 0.5) * 26, sway: r(9) * TAU, z: 0.7 + r(10) * 1.6,
-      when: (i + r(11)) / BITS, late: r(12) * 0.2, stay: 0.3 + 0.7 * r(13), rank: r(14),
-    });
-    bitMesh.setColorAt(i, bitColors[Math.floor(r(15) * bitColors.length) % bitColors.length]);
-  }
-  function throwBits(t, off) {
-    let k = null;
-    for (const q of peaks) if (t >= q.a - 0.3 && t < q.b + q.rest + 1) k = q;
-    bitMesh.visible = !!k;
-    if (!k) return;
-    for (let i = 0; i < BITS; i++) {
-      const b = bits[i];
-      const birth = Math.round((k.a + b.when * (k.b - k.a)) / spb) * spb + b.late + off;
-      const age = t - birth;
-      let size = 0;
-      if (age > 0 && b.rank < k.w) {
-        const u = Math.min(1, age / b.T), air = 1 - u;
-        O.position.set(
-          kit.lerp(b.x0, b.x, 1 - Math.pow(air, 1.6)) + Math.sin(age * 5 + b.sway) * 7 * air * u,
-          kit.lerp(-9, b.y, u * u),
-          kit.lerp(140, b.z, u) + 4 * b.h * u * air,
-        );
-        O.rotation.set(b.sx * air, b.sy * air, 0);
-        const gone = kit.clamp((t - k.b - k.rest * b.stay) / 0.9);
-        size = b.size * Math.min(1, age / 0.12) * (1 - kit.ease.smooth(gone));
-      }
-      O.scale.setScalar(size);
-      O.updateMatrix();
-      bitMesh.setMatrixAt(i, O.matrix);
-    }
-    bitMesh.instanceMatrix.needsUpdate = true;
-  }
+  const cards = [card(), card()];
 
-  kit.post({ bloom: [0.08, 0.3, 0.96], grain: 0.06, shadow: 0.5 });
+  // ---- the words, pressed into it
+  const letters = kit.layer(), LEAD = 0.5, HOLD = 1.6, SIZE = 47, MAX = 636;
+  const words = { l: null, x: 0, a: 0, b: 0 }, going = { l: null, x: 0, a: 0, b: 0 };
+  const wide = (l) => Math.min(MAX, [...l.text].reduce((a, c) => a + (c.charCodeAt(0) < 256 ? 0.55 : 1.03) * SIZE, 0)) / 2;
+  const rest = (i) => [-370 - 8 * hash(i + 0.5), 374 + 8 * hash(i + 0.7)];
+  const drift = (l, t) => 9 - 18 * clamp((t - l.start + 0.4) / (l.end - l.start + 1.4));
+  const next = (l) => lines[l.i + 1], alone = (l) => !next(l) || next(l).start - l.end > HOLD + 0.8;
+  // twice: the lower rim of the dent, which catches the light, and the ink in it
+  for (const ink of [false, true]) kit.lyrics(letters, {
+    font: "headline", weight: 700, size: SIZE, spacing: 0.03, color: ink ? "#93826a" : "#fffaf0", sungColor: ink ? "#120e0b" : "#fffaf0", rough: 0.5, relief: ink ? -0.12 : 0, lead: LEAD, hold: HOLD, tail: 0.6,
+    place(text) { if (text.w > MAX) text.scale.setScalar(MAX / text.w); text.position.y = STRIP.y - (ink ? 0 : 1.1); },
+  }, (c, s) => {
+    const w = s.line === words.l ? words : s.line === going.l ? going : null, x = c.home.x * s.text.scale.x;
+    if (!c.i) s.text.position.x = (w ? w.x : 0) + (ink ? 0 : 0.9);
+    c.alpha = w ? (ink ? 1 : 0.8) * clamp((x + w.x - w.a) / 9) * clamp((w.b - x - w.x) / 9) : 0;
+    c.rot = (s.seed - 0.5) * 0.018; c.y = (hash(s.seed * 91) - 0.5) * 1.2;
+  });
 
-  // ───────── player parts, found through the camera
-  const V = new THREE.Vector3();
-  const project = (x, y, z) => { V.set(x, y, z).project(cam); return [V.x * 480, V.y * 270]; };
-  let placed = "";
-  function placeControls() {
-    cam.updateMatrixWorld();
-    const [bx, by] = project(BUTTON.x, BOX.y0 - 11, BUTTON.z);
-    const a = project(-RAIL.x, RAIL.y, RAIL.z), b = project(RAIL.x, RAIL.y, RAIL.z);
-    const id = [bx, by, ...a, ...b].map((v) => Math.round(v)).join();
-    if (id === placed) return;
-    placed = id;
-    kit.controls({ play: { x: bx, y: by, r: 30 }, seek: { from: a, to: b, reach: 14 } });
-  }
+  // ---- hands
+  const seek = [onStage(SCALE.x0, 0, SCALE.z), onStage(SCALE.x1, 0, SCALE.z)], button = onStage(KNOB.x, 10, KNOB.z);
+  kit.controls({ play: { x: button[0], y: button[1], r: 31 }, seek: { from: seek[0], to: seek[1], reach: 15 } });
+  kit.post({ shadow: 0.5 });
 
-  let beatOff = 0, lastBeat = -1, springAt = -1, hoverPlay = 0, hoverSeek = 0, press = 0;
-
+  const look = [0, 0], deflect = bend.array;
+  let hover = 0, on = 0, loud = 0;
   return {
     frame(m) {
-      const t = m.t || 0, p = kit.clamp(m.p || 0), dawn = peakAt(t);
-
-      // light
-      placeControls();
-      U.dawn.value = dawn;
-      U.sway.value = Math.sin(m.now * 0.35) * 0.035 + (p - 0.5) * 0.12;
-      key.intensity = 2.3 + 0.15 * m.energy + 0.2 * dawn;
-      key.color.lerpColors(warmA, warmB, dawn);
-      fill.intensity = kit.lerp(0.55, 0.35, dawn);
-      glow.intensity = dawn * (0.55 + 0.25 * m.beat * m.play);
-
-      // keep the beat pins in phase with the beat we hear
-      if (m.beats !== lastBeat) {
-        if (m.playing && m.beats === lastBeat + 1) {
-          let d = (t - beatOff) % spb;
-          if (d > spb / 2) d -= spb;
-          if (d < -spb / 2) d += spb;
-          beatOff = kit.clamp(beatOff + d * 0.25, -spb, spb);
-        }
-        lastBeat = m.beats;
-      }
-
-      // pins over the drum, and the teeth they lift
-      drum.rotation.x = -OMEGA * t;
-      ages.fill(9);
-      rise.fill(0);
-      let lo = 0, hi = pins.length;
-      const begin = t - 1.4 - spb, stop = t + 3.3 / OMEGA;
-      while (lo < hi) { const mid = (lo + hi) >> 1; if (pins[mid].t < begin) lo = mid + 1; else hi = mid; }
-      let n = 0;
-      for (let i = lo; i < pins.length && pins[i].t < stop + spb; i++) {
-        const e = pins[i], d = e.t + (e.kind === 0 ? beatOff : 0) - t, a = OMEGA * d;
-        if (d <= 0) ages[e.k] = Math.min(ages[e.k], -d);
-        else if (d < 0.16) rise[e.k] = Math.max(rise[e.k], 1 - d / 0.16);
-        if (a > -0.6 && a < 3.3 && n < MAXP) {
-          O.position.set(trackX(e.k), CYL.y + Math.cos(a) * (CYL.r + 1.5), CYL.z + Math.sin(a) * (CYL.r + 1.5));
-          O.rotation.set(a, 0, 0);
-          O.scale.setScalar(e.kind === 0 ? 1 : 1.25);
-          O.updateMatrix();
-          pinMesh.setMatrixAt(n, O.matrix);
-          pinMesh.setColorAt(n, pinColors[e.kind]);
-          n++;
-        }
-      }
-      pinMesh.count = Math.max(1, n);
-      if (!n) { O.scale.setScalar(0); O.updateMatrix(); pinMesh.setMatrixAt(0, O.matrix); }
-      pinMesh.instanceMatrix.needsUpdate = true;
-      pinMesh.instanceColor.needsUpdate = true;
-
+      const t = m.t, big = peakAt(t);
+      // ---- the cylinder has turned this far; the comb answers
+      U.spin.value = (omega * t) % TAU; U.shift.value = shiftAt(t); U.progress.value = m.p; now.value = t;
+      const set = setBy(t);
+      pinShape.instanceCount = Math.max(1, set); pins.visible = set > 0; sheet.show(upTo[setBy(t - GROW * 0.5)]);
+      const push = PUSH / (omega * (R + PIN));
       for (let k = 0; k < TEETH; k++) {
-        const band = (m.spectrum?.[k] || 0) * m.play, age = ages[k];
-        const ring = Math.exp(-age * 5.5);
-        const bend = 0.13 * rise[k] ** 2 + 0.13 * ring * Math.cos(age * 40) + 0.012 * band * Math.sin(m.now * 46 + k * 1.7);
-        const x = trackX(k), y = rootY(x) + 3;
-        O.position.set(x, y, 52);
-        O.rotation.set(-bend, 0, 0);
-        O.scale.set(1, y - TIP_Y, 1);
-        O.updateMatrix();
-        comb.setMatrixAt(k, O.matrix);
-        glowAttr.array[k] = ring * (0.5 + 0.4 * band + 0.25 * dawn + 0.15 * m.hit) + band * 0.1;
+        const list = played[k];
+        let lo = 0, hi = list.length;
+        while (lo < hi) { const c = (lo + hi) >> 1; if (list[c] <= t) lo = c + 1; else hi = c; }
+        const since = lo ? t - list[lo - 1] : 9, until = lo < list.length ? list[lo] - t : 9, pitch = 7 + 7 * (k / TEETH);
+        deflect[k] = PUSH * (clamp(1 - until / push) + m.play * Math.cos(since * pitch * TAU) * Math.exp(-since / 0.2) * (since < 1.5 ? 1 : 0));
       }
-      comb.instanceMatrix.needsUpdate = true;
-      glowAttr.needsUpdate = true;
 
-      // wheels and crank
-      const A1 = -t * 1.15, A2 = meshWith(A1, G1, G2), A3 = meshWith(A2, G2, G3);
-      w1.rotation.z = A1;
-      w2.rotation.z = A2;
-      w3.rotation.z = A3;
-      fan.rotation.z = A3;
-      barrelGear.rotation.z = t * 0.12;
-      crank.rotation.x = 0.7 - (TAU / (4 * spb)) * (t + boostAt(t));
+      // ---- the light: it wanders a little, leans to the hand, and flares with the low notes
+      look[0] = kit.follow(look[0], m.pointer.inside ? m.pointer.x : 0, 0.3, m.dt); look[1] = kit.follow(look[1], m.pointer.inside ? m.pointer.y : 0, 0.3, m.dt);
+      loud = kit.follow(loud, m.bass, 0.05, m.dt);
+      U.sun.value.set(look[0] * 0.55 + 70 * Math.sin(m.now * 0.23) + 24 * Math.sin(m.now * 0.61), -look[1] * 0.35 + 16 * Math.sin(m.now * 0.31 + 1));
+      U.flare.value = loud * (0.22 + 0.78 * big) + 0.05 + 0.05 * Math.sin(m.now * 0.37 + 2);
 
-      // strip: one roll gives, the other takes
-      scroll = scrollAt(t);
-      punch();
-      stripTex.offset.x = (((scroll % TILE) + TILE) % TILE) / TILE;
-      for (const r of rollers) r.rotation.y = -scroll / 7;
-      const breath = Math.sin(m.now * 1.3) * 0.7, kick = m.beat * m.play * dawn * 1.4;
-      rollPaper(kit.lerp(14, 24, p) + breath + kick, kit.lerp(24, 14, p) - breath + kick);
-
-      throwBits(t, beatOff);
-
-      // progress
-      hoverSeek = kit.follow(hoverSeek, m.hover === "seek" ? 1 : 0, 0.12, m.dt);
-      hand.rotation.z = -p * TAU;
-      const run = Math.max(0.5, p * RAIL.x * 2);
-      done.scale.x = run;
-      done.position.set(-RAIL.x + run / 2, RAIL.y, RAIL.z + 0.3);
-      slider.position.set(-RAIL.x + p * RAIL.x * 2, RAIL.y, RAIL.z + hoverSeek * 3);
-      slider.scale.setScalar(1 + hoverSeek * 0.15);
-      if (Math.abs(p - springAt) > 0.0015) { springAt = p; windSpring(p); }
-
-      // clock and button
-      const now = `${kit.time(t)} / ${kit.time(m.duration || dur)}`;
-      if (now !== clockText) {
-        clockText = now;
-        for (const c of clock) {
-          c.set(now);
-          const sc = Math.min(1, 112 / Math.max(1, c.w));
-          c.scale.set(sc, sc * 1.15, 1);
+      // ---- the strip: a new one rolls out behind the old one, which rolls up before it
+      let l = null;
+      for (const x of lines) { if (x.start - LEAD > t) break; l = x; }
+      const sway = Math.sin(m.now * 0.9) * 0.5 + Math.sin(m.now * 1.7 + 1) * 0.3, pull = m.bass * big;
+      const lay = (c, state, i, mid, half, x, wave, leaving) => {
+        // wave: where the roll is that runs along the strip, from left to right
+        const [r0, r1] = rest(i), ends = [r0 - 128 - big * (520 - 130 * hash(i + 0.9)), r1 + 134 + big * (505 - 150 * hash(i + 1.1))];
+        const a = leaving ? Math.max(r0, wave) : r0, b = leaving ? r1 : Math.min(r1, wave), roll = leaving ? 0 : smooth((r1 - wave) / 60), rollLeft = leaving ? smooth((wave - r0) / 40) : 0;
+        // Rolled up it is a tight roll. Let go, it springs up in a corkscrew: it bends about a line that leans, and once
+        // half round, about one that stands.
+        const way = (side, rolled) => (d, turn) => {
+          const tight = 1 / (12 + d * 0.012), r = lerp(side < 0 ? 38 : 33, (side < 0 ? 38 : 33) + 6 * Math.sin(d * 0.011 + i), big) + 2 * sway, lean = lerp(0.10, 0.30, big) + 0.03 * sway + 0.05 * pull * Math.sin(m.now * 3 - d * 0.01);
+          bent.k = lerp(smooth(d / 26) / r, tight, rolled);
+          bent.skew = lerp(-side * lean * (1 + (side < 0 ? 1.3 : 1.08) * smooth((turn - 2.1) / 1.4)), 0, rolled);
+        };
+        c.mesh.visible = b - a > 1 || leaving || wave > r0 - 30;
+        c.mesh.position.set(x, STRIP.y, 0);
+        c.lay(a, Math.max(a + 0.5, b), ends, way(-1, rollLeft), way(1, roll));
+        c.own.curl.value.set(b, leaving ? 0 : 1); c.own.free.value = half + 34; c.own.mid.value = mid; c.own.seed.value = (i * 3.7) % 17; c.own.run.value = 0;
+        if (c.mesh.visible) shadow = shadow ? [Math.min(shadow[0], a + x), Math.max(shadow[1], b + x)] : [a + x, b + x];
+        state.x = x; state.a = a + x + (leaving ? 14 : -20); state.b = b + x - (leaving ? -20 : 14);
+      };
+      words.l = going.l = null;
+      let shadow = null;
+      for (const c of cards) c.mesh.visible = false;
+      if (!lines.length) { lay(cards[0], words, 1, 0, -60, 0, 999, false); cards[0].own.run.value = t * 9 + m.now * 1.5; }
+      else if (l) {
+        const come = kit.ease.inOut(clamp((t - l.start + LEAD) / 0.46) * 0.96 + 0.02), before = lines[l.i - 1];
+        const gone = alone(l) ? kit.ease.inOut(clamp((t - l.end - HOLD) / 0.6)) : 0;
+        if (gone < 1) {
+          words.l = l;
+          lay(cards[0], words, l.i, 0, wide(l), drift(l, t), gone ? lerp(-420, 420, gone) : lerp(-400, 410, come), gone > 0);
+          if (gone > 0.9) cards[0].mesh.visible = false;
         }
+        if (before && !alone(before) && come < 0.93) { going.l = before; lay(cards[1], going, before.i, 0, wide(before), drift(before, t), lerp(-400, 410, come) + 26, true); }
       }
-      hoverPlay = kit.follow(hoverPlay, m.hover === "play" ? 1 : 0, 0.1, m.dt);
-      press = kit.follow(press, m.playing ? 1 : 0, 0.08, m.dt);
-      button.position.z = 13 - press * 5 + hoverPlay * 2.5;
-      button.scale.setScalar(1 + hoverPlay * 0.05);
-      signPlay.visible = !m.playing;
-      signPause.visible = !!m.playing;
+
+      cast.visible = !!shadow;
+      if (shadow) cast.set({ flat: shadow, on: clamp((shadow[1] - shadow[0]) / 60) });
+
+      // ---- the rider, the button, the note
+      riderAt.value.set(lerp(SCALE.x0, SCALE.x1, m.p), 0, SCALE.z + 14);
+      on = kit.follow(on, m.playing ? 1 : 0, 0.05, m.dt); hover = kit.follow(hover, m.hover === "play" ? 1 : 0, 0.08, m.dt);
+      U.on.value = on > 0.5 ? 1 : 0; U.hover.value = hover; knob.position.y = -2.4 * hover - (m.pointer.down ? 2 * hover : 0);
+      const text = m.pointer.inside && m.hover ? `${kit.time(t)} / ${kit.time(m.duration)}` : song.artist;
+      if (text !== says) { says = text; sign(text); }
     },
   };
 }

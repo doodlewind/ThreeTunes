@@ -72,7 +72,7 @@ npm run web -- --serve 8788               # the web page
 | `app/` | the page of the app: list, sound, switching, making |
 | `macos/App/` | the shell in Swift: window, page, songs, Spotify and Music, the three agents |
 | `macos/page/host.ts` | what the shell adds to the page |
-| `tools/macos.ts` | builds the app |
+| `tools/macos.ts` | builds the app; `--release` signs and notarizes it and makes the disk image (`SIGN_IDENTITY`, `NOTARY_PROFILE`) |
 | `engine/` | ThreeRT, as a submodule |
 | `web/` | the web page |
 

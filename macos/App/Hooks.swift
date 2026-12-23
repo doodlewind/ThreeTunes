@@ -6,7 +6,7 @@
 //                              {"type":"cursor","x":…,"y":…} where the panel believes the cursor to be, in px of the stage,
 //                              {"type":"click","x":…,"y":…,"drag":[dx,dy],"button":"right"} a click there through AppKit's
 //                              event queue, {"type":"give","files":[…]} files as if dropped, {"type":"hide"} / {"type":"unhide"},
-//                              {"type":"quit"}
+//                              {"type":"type","text":…} keys pressed one after the other, {"type":"quit"}
 //   APP_STATE=<file>           writes how things are as JSON, four times a second
 //   APP_SONG=<file>            what the file panel answers, without the panel
 import AppKit
@@ -42,6 +42,11 @@ enum Hooks {
         case "cursor": panel.pretended = NSPoint(x: x, y: y)
         case "resize": panel.resize((e["size"] as? NSNumber)?.doubleValue ?? 1)
         case "give": Page.shared.services.give((e["files"] as? [String] ?? []).map { URL(fileURLWithPath: $0) })
+        case "type":
+            for c in e["text"] as? String ?? "" { for type in [NSEvent.EventType.keyDown, .keyUp] {
+                // (the key code of a letter does not matter to a text field)
+                if let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.window.windowNumber, context: nil, characters: String(c), charactersIgnoringModifiers: String(c), isARepeat: false, keyCode: 0) { NSApp.postEvent(event, atStart: false) }
+            } }
         case "quit": NSApp.terminate(nil)
         case "hide": panel.window.orderOut(nil)
         case "unhide": panel.window.orderFrontRegardless()
@@ -61,7 +66,7 @@ enum Hooks {
 
     private static func write(_ path: String, _ panel: Panel) {
         let p = Page.shared.pace()
-        var now: [String: Any] = ["t": first.map { Date().timeIntervalSince($0) } ?? -1, "toFirstPicture": first.map { $0.timeIntervalSince(begun) } ?? -1, "drawn": Page.shared.drawn, "failure": Page.shared.failure ?? NSNull(), "typing": Page.shared.typing,
+        var now: [String: Any] = ["pid": ProcessInfo.processInfo.processIdentifier, "t": first.map { Date().timeIntervalSince($0) } ?? -1, "toFirstPicture": first.map { $0.timeIntervalSince(begun) } ?? -1, "drawn": Page.shared.drawn, "failure": Page.shared.failure ?? NSNull(), "typing": Page.shared.typing,
                                   "frames": p.frames, "msInFrame": p.frames > 0 ? p.busy / Double(p.frames) * 1000 : 0, "slowestMs": p.slowest * 1000, "panel": panel.facts]
         if let said = Page.shared.said { now["page"] = said }
         if let d = try? JSONSerialization.data(withJSONObject: now, options: [.prettyPrinted, .sortedKeys]) { try? d.write(to: URL(fileURLWithPath: path), options: .atomic) }

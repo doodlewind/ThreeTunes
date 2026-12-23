@@ -14,15 +14,16 @@ const songs = music(join(out, "music"), root), rest = (ms: number) => new Promis
 const idle = () => +execFileSync("ioreg", ["-c", "IOHIDSystem"], { encoding: "utf8" }).match(/"HIDIdleTime" = (\d+)/)![1] / 1e9;
 
 class Gone extends Error {}
-interface State { t: number; toFirstPicture: number; failure: string | null; typing: boolean; frames: number; msInFrame: number; slowestMs: number; panel: any; page?: any }
+interface State { pid: number; t: number; toFirstPicture: number; failure: string | null; typing: boolean; frames: number; msInFrame: number; slowestMs: number; panel: any; page?: any }
 class Run {
-  private readonly part: string; private readonly folder: string; private readonly begun = Date.now(); n = 0; slowest = 0;
-  constructor(part: string, o: { song?: string; keep?: boolean }) {
-    this.part = part; this.folder = join(out, part);
-    if (!o.keep) rmSync(this.folder, { recursive: true, force: true });
-    mkdirSync(join(this.folder, "data"), { recursive: true });
+  private readonly folder: string; private readonly begun = Date.now(); n = 0; slowest = 0;
+  /** `after`: goes on with the folder another part left. */
+  constructor(part: string, o: { song?: string; after?: string }) {
+    this.folder = join(out, part);
+    const data = join(out, o.after ?? part, "data");
+    rmSync(this.folder, { recursive: true, force: true }); mkdirSync(this.folder, { recursive: true }); mkdirSync(data, { recursive: true });
     writeFileSync(join(this.folder, "drive"), ""); rmSync(join(this.folder, "state.json"), { force: true });
-    const env = { APP_DATA: join(this.folder, "data"), APP_DRIVE: join(this.folder, "drive"), APP_STATE: join(this.folder, "state.json"), ...(o.song ? { APP_SONG: join(songs, o.song) } : {}) };
+    const env = { APP_DATA: data, APP_DRIVE: join(this.folder, "drive"), APP_STATE: join(this.folder, "state.json"), ...(o.song ? { APP_SONG: join(songs, o.song) } : {}) };
     execFileSync("open", ["-n", "-g", "--stdout", join(this.folder, "log.txt"), "--stderr", join(this.folder, "log.txt"), ...Object.entries(env).flatMap(([k, v]) => ["--env", `${k}=${v}`]), app]);
   }
   state(): State | null { try { return JSON.parse(readFileSync(join(this.folder, "state.json"), "utf8")); } catch { return null; } }
@@ -45,20 +46,30 @@ class Run {
     this.do({ type: "click", x, y, ...o });
     await this.wait(400);
   }
+  /** A slider or the progress line pressed at `p`, 0..1, and moved to `to`. */
+  async slide(what: string, p: number, to = p) {
+    const s = await this.until(`a line "${what}"`, (s) => s.page?.lines?.[what]), [a, b, c, d] = s.page.lines[what], dx = (c - a) * (to - p), dy = (d - b) * (to - p);
+    this.do({ type: "click", x: a + (c - a) * p, y: b + (d - b) * p, ...(to !== p ? { drag: [dx, dy] } : {}) });
+    await this.wait(400);
+  }
+  give(...names: string[]) { this.do({ type: "give", files: names.map((n) => join(songs, n)) }); }
   async shot(label: string, wait = 0) {
     if (wait) await this.wait(wait);
     const s = this.state()!;
     execFileSync("screencapture", ["-x", "-o", `-l${s.panel.number}`, join(this.folder, `${++this.n}-${label}.png`)]);
   }
-  async close() { this.do({ type: "quit" }); await rest(700); try { execFileSync("pkill", ["-f", `APP_DATA=${this.folder}`]); } catch { /* it is gone */ } }
+  async close() { this.do({ type: "quit" }); await rest(900); const pid = this.state()?.pid; try { if (pid) process.kill(pid); } catch { /* it is gone */ } }
   get log() { return existsSync(join(this.folder, "log.txt")) ? readFileSync(join(this.folder, "log.txt"), "utf8") : ""; }
 }
 const plays = (title: string) => (s: State) => s.page?.title === title && s.page.playing;
 const fits = (worn: RegExp | null) => (s: State) => s.page?.dressed && (worn ? worn.test(s.page.worn ?? "") : !s.page.worn);
 
-const PARTS: Record<string, { song?: string; f: (r: Run) => Promise<void> }> = {
+const PAPER = "Nora Vale - Paper Lighthouse.wav", LEMON = "米津玄師 - Lemon.wav", SEAT = "The Late Ferry - Window Seat.wav";
+const near = (a: number, b: number, by = 0.06) => Math.abs(a - b) < by;
+
+const PARTS: Record<string, { song?: string; after?: string; f: (r: Run) => Promise<void> }> = {
   // the first look, a song without a theme, then the list
-  player: { song: "Nora Vale - Paper Lighthouse.wav", f: async (r) => {
+  player: { song: PAPER, f: async (r) => {
     const s = await r.until("the player", fits(null)); console.log(`  first picture after ${s.toFirstPicture.toFixed(1)} s`);
     await r.shot("first", 1200);
     await r.click("songs"); await r.shot("songs", 500); await r.click("file"); await r.until("the song", plays("Paper Lighthouse")); await r.click("back"); await r.until("the player", fits(null)); await r.shot("song", 2500);
@@ -66,9 +77,31 @@ const PARTS: Record<string, { song?: string; f: (r: Run) => Promise<void> }> = {
     await r.until("a sound", (s) => s.page.loud > 0.01);
   } },
   // a song with a theme is shown in it, by itself; its tags; the classic player and back
-  own: { song: "米津玄師 - Lemon.wav", f: async (r) => {
+  own: { song: LEMON, f: async (r) => {
     await r.until("the player", fits(null)); await r.click("songs"); await r.click("file"); await r.until("the song", plays("Lemon")); await r.click("back"); await r.until("its theme", fits(/lemon/)); await r.shot("theme", 1500);
     r.do({ type: "cursor", x: 480, y: 300 }); await r.shot("tags", 700); await r.click("classic"); await r.until("the player", fits(null)); await r.shot("classic", 1000); await r.click("offer"); await r.until("its theme", fits(/lemon/));
+  } },
+  // songs dropped on it; volume, equaliser, the progress line, next; typing in the search field
+  hand: { f: async (r) => {
+    await r.until("the player", fits(null)); r.give(PAPER, SEAT, LEMON); await r.until("the song", plays("Paper Lighthouse")); await r.until("three songs", (s) => s.page.list === 3);
+    await r.slide("volume", 0.9, 0.4); await r.until("the volume", (s) => near(s.page.volume, 0.4)); await r.slide("eq2", 0.5, 0.9); await r.slide("eq8", 0.5, 0.2); await r.shot("equaliser", 600); await r.click("eq"); await r.until("the equaliser off", (s) => !s.page.eq);
+    await r.slide("seek", 0.5); await r.until("half of it", (s) => near(s.page.time, 27, 3)); await r.click("next"); await r.until("the next", plays("Window Seat")); await r.click("next"); await r.until("the next", plays("Lemon")); await r.until("its theme", fits(/lemon/));
+    r.do({ type: "cursor", x: 480, y: 300 }); await r.click("list"); await r.shot("list", 400); await r.click("shut-pane"); await r.click("songs").catch(() => r.click("themes")); await r.shot("where", 500);
+    await r.wait(2500); // the list is kept a moment after it changed
+  } },
+  // the same folder, opened again: the list, the place and the volume are there
+  again: { after: "hand", f: async (r) => { await r.until("the list", (s) => s.page?.list === 3 && s.page.title === "Lemon" && near(s.page.volume, 0.4)); await r.until("its theme", fits(/lemon/)); await r.shot("again", 1200); } },
+  // covered or on another Space: nothing is drawn, the song goes on, and the next one comes
+  away: { f: async (r) => {
+    await r.until("the player", fits(null)); r.give(PAPER, SEAT); await r.until("the song", plays("Paper Lighthouse")); await r.until("its length", (s) => s.page.time > 1 && fits(null)(s)); await r.slide("seek", 0.93); await r.wait(300);
+    r.do({ type: "hide" }); await r.wait(1500); const s = r.state()!; if (s.frames > 3 || s.page.loud < 0.005) throw new Error(`hidden: ${s.frames} frames in 0.25 s, loudness ${s.page.loud}`);
+    await r.until("the next song, unseen", plays("Window Seat")); await r.until("its sound", (s) => s.page.loud > 0.005 && s.page.time > 1); r.do({ type: "unhide" }); await r.shot("back", 1200); if (!(r.state()!.frames > 8)) throw new Error("it does not draw again");
+  } },
+  type: { f: async (r) => { await r.until("the player", fits(null)); await r.click("songs"); await r.click("query"); await r.until("the keyboard", (s) => s.typing); r.do({ type: "type", text: "rain" }); await r.shot("typed", 700); await r.click("back"); await r.until("the player", (s) => s.page.view === "player"); } },
+  // the other two players
+  skins: { f: async (r) => {
+    await r.until("the player", fits(null)); r.give(PAPER, SEAT); await r.until("the song", plays("Paper Lighthouse"));
+    for (const [i, id] of [[1, "lagoon"], [2, "mercury"]] as const) { await r.click("themes"); await r.click(`choose:${i}`); await r.until("the player in the room", (s) => s.page.up); await r.click("use"); await r.until(id, (s) => s.page.skin === id && fits(null)(s)); await r.shot(id, 2200); }
   } },
   room: { f: async (r) => { await r.until("the player", fits(null)); await r.click("themes"); await r.until("the room", (s) => s.page.up); await r.shot("player", 900); for (const i of [3, 4, 5, 6, 7, 8]) { await r.click(`choose:${i}`); await r.until("the theme", (s) => s.page.up); await r.shot(`theme-${i}`, 1600); } } },
 };

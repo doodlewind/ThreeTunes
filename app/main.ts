@@ -649,6 +649,8 @@ const report = () => ({
   view, pane, title: now()?.title ?? "", worn: worn?.id ?? null, skin, dressed: dressed === turn && view === "player", playing: !!sound?.playing(), time: sound?.time() ?? 0, loud: loudness(), list: queue.items.length, offer: deck.offer,
   up: view === "room" && previewing, making: making ? { step: stepOf(making), error: making.error } : null, notice: notice?.text ?? null, volume: deck.volume, eq: deck.eqOn, broken: [...broken.values(), ...badSkins],
   where: spots((stage.play?.kit.controls_.buttons ?? []).map((b) => [b.name ?? String(b.do), b.x + 480, 270 - b.y])),
+  /** sliders and the progress line, from their beginning to their end */
+  lines: Object.fromEntries([...(stage.play?.kit.controls_.sliders ?? []).map((s) => [s.value, s] as const), ["seek", stage.play?.kit.controls_.seek] as const].flatMap(([n, s]) => (s && "from" in s ? [[n, [s.from[0] + 480, 270 - s.from[1], s.to[0] + 480, 270 - s.to[1]]]] : []))),
 });
 if (!widget) Object.assign(globalThis, { devPress: (o: Order) => host.order(o), devState: report });
 else if (app?.tell) setInterval(() => {

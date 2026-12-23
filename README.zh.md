@@ -72,7 +72,7 @@ npm run web -- --serve 8788               # 网页版
 | `app/` | 应用的页面：列表、声音、切换、制作 |
 | `macos/App/` | Swift 外壳：窗口、页面、歌曲、Spotify 和音乐 App、三个 agent |
 | `macos/page/host.ts` | 外壳提供给页面的接口 |
-| `tools/macos.ts` | 构建应用 |
+| `tools/macos.ts` | 构建应用；`--release` 签名、公证并生成磁盘映像（`SIGN_IDENTITY`、`NOTARY_PROFILE`） |
 | `engine/` | ThreeRT 子模块 |
 | `web/` | 网页版 |
 

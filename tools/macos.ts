@@ -1,5 +1,9 @@
 // Builds the Mac app:
 //   node tools/macos.ts [--run] [--no-core]      prints the .app; --no-core keeps the native library of the last build
+//   SIGN_IDENTITY="Developer ID Application: …" NOTARY_PROFILE=… node tools/macos.ts --release
+//                                                prints a .dmg for other Macs: hardened runtime, notarized, stapled.
+//                                                (the profile is one of `xcrun notarytool store-credentials`; without
+//                                                the two it is signed for this Mac only, to try the hardened runtime)
 // Needs Node 24, Rust (rustup; the engine names its version), Xcode 16 or newer and xcodegen (brew install xcodegen).
 //
 //   threert.json ─▶ name, id, version        app/ stage/ assets/ ─▶ threert package ─▶ .build/app
@@ -8,7 +12,7 @@
 //   macos/App (Swift) + all of it ─▶ xcodegen, xcodebuild ─▶ .build/<name>.app
 import { build } from "esbuild";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -63,5 +67,26 @@ run("the app", "xcodebuild", ["-project", "App.xcodeproj", "-scheme", "App", "-c
 const built = join(out, "xcode/Build/Products/Release", `${manifest.name}.app`), done = join(out, `${manifest.name}.app`);
 rmSync(done, { recursive: true, force: true });
 execFileSync("ditto", [built, done]);
-console.log(done);
+
+// 5. For other Macs
+if (has("--release")) {
+  const who = process.env.SIGN_IDENTITY ?? "-", profile = process.env.NOTARY_PROFILE, dmg = join(out, `${manifest.name}.dmg`);
+  if (who === "-" ? profile : !profile) { console.error("a release needs both SIGN_IDENTITY and NOTARY_PROFILE"); process.exit(1); }
+  run("the signature", "codesign", ["--force", "--options", "runtime", ...(profile ? ["--timestamp"] : []), "--entitlements", join(macos, "App/App.entitlements"), "--sign", who, done]);
+  run("its check", "codesign", ["--verify", "--deep", "--strict", done]);
+  const notarize = (file: string) => run(`notarizing ${file.split("/").pop()}`, "xcrun", ["notarytool", "submit", file, "--keychain-profile", profile!, "--wait", "--timeout", "30m"]);
+  if (profile) {
+    // (the app has its own ticket, so that it also opens offline once it left the disk image)
+    const zip = join(out, "app.zip"); execFileSync("ditto", ["-c", "-k", "--keepParent", done, zip]);
+    notarize(zip); rmSync(zip); run("the app's ticket", "xcrun", ["stapler", "staple", done]);
+  }
+  const disk = fresh("dmg"); execFileSync("ditto", [done, join(disk, `${manifest.name}.app`)]); symlinkSync("/Applications", join(disk, "Applications"));
+  run("the disk image", "hdiutil", ["create", "-volname", manifest.name, "-srcfolder", disk, "-format", "ULFO", "-ov", dmg]);
+  rmSync(disk, { recursive: true });
+  if (profile) {
+    run("its signature", "codesign", ["--force", "--timestamp", "--sign", who, dmg]); notarize(dmg); run("its ticket", "xcrun", ["stapler", "staple", dmg]);
+    run("Gatekeeper", "spctl", ["--assess", "--type", "execute", done]);
+  } else console.log("signed for this Mac only: do not hand it out");
+  console.log(dmg);
+} else console.log(done);
 if (has("--run")) execFileSync("open", [done]);

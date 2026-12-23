@@ -86,7 +86,7 @@ const PARTS: Record<string, { song?: string; after?: string; f: (r: Run) => Prom
     await r.until("the player", fits(null)); r.give(PAPER, SEAT, LEMON); await r.until("the song", plays("Paper Lighthouse")); await r.until("three songs", (s) => s.page.list === 3);
     await r.slide("volume", 0.9, 0.4); await r.until("the volume", (s) => near(s.page.volume, 0.4)); await r.slide("eq2", 0.5, 0.9); await r.slide("eq8", 0.5, 0.2); await r.shot("equaliser", 600); await r.click("eq"); await r.until("the equaliser off", (s) => !s.page.eq);
     await r.slide("seek", 0.5); await r.until("half of it", (s) => near(s.page.time, 27, 3)); await r.click("next"); await r.until("the next", plays("Window Seat")); await r.click("next"); await r.until("the next", plays("Lemon")); await r.until("its theme", fits(/lemon/));
-    r.do({ type: "cursor", x: 480, y: 300 }); await r.click("list"); await r.shot("list", 400); await r.click("shut-pane"); await r.click("songs").catch(() => r.click("themes")); await r.shot("where", 500);
+    r.do({ type: "cursor", x: 480, y: 300 }); await r.wait(700); await r.click("list"); await r.until("the list", (s) => s.page.pane === "list"); await r.shot("list", 400); await r.click("shut-pane"); await r.click("songs").catch(() => r.click("themes")); await r.shot("where", 500);
     await r.wait(2500); // the list is kept a moment after it changed
   } },
   // the same folder, opened again: the list, the place and the volume are there
@@ -97,7 +97,7 @@ const PARTS: Record<string, { song?: string; after?: string; f: (r: Run) => Prom
     r.do({ type: "hide" }); await r.wait(1500); const s = r.state()!; if (s.frames > 3 || s.page.loud < 0.005) throw new Error(`hidden: ${s.frames} frames in 0.25 s, loudness ${s.page.loud}`);
     await r.until("the next song, unseen", plays("Window Seat")); await r.until("its sound", (s) => s.page.loud > 0.005 && s.page.time > 1); r.do({ type: "unhide" }); await r.shot("back", 1200); if (!(r.state()!.frames > 8)) throw new Error("it does not draw again");
   } },
-  type: { f: async (r) => { await r.until("the player", fits(null)); await r.click("songs"); await r.click("query"); await r.until("the keyboard", (s) => s.typing); r.do({ type: "type", text: "rain" }); await r.shot("typed", 700); await r.click("back"); await r.until("the player", (s) => s.page.view === "player"); } },
+  type: { f: async (r) => { await r.until("the player", fits(null)); r.give(PAPER); await r.until("the song", plays("Paper Lighthouse")); await r.click("offer"); await r.click("wish"); await r.until("the keyboard", (s) => s.typing); r.do({ type: "type", text: "a lamp, please" }); await r.shot("typed", 900); await r.click("shut-pane"); await r.until("the player", (s) => !s.page.pane); } },
   // the other two players
   skins: { f: async (r) => {
     await r.until("the player", fits(null)); r.give(PAPER, SEAT); await r.until("the song", plays("Paper Lighthouse"));

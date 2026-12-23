@@ -1,0 +1,20 @@
+// ThreeRT.local for a browser, answered by tools/dev.ts.
+const call = async (op: string, a: object = {}) => { const r = await fetch("/", { method: "POST", body: JSON.stringify({ op, ...a }) }); if (!r.ok) throw new Error(await r.text()); return r; };
+const json = (op: string, a?: object) => call(op, a).then((r) => r.json()), bytes = (op: string, a?: object) => call(op, a).then(async (r) => (r.headers.get("content-type") === "application/json" ? null : r.arrayBuffer()));
+const b64 = (d: ArrayBuffer | Uint8Array) => { const u = d instanceof Uint8Array ? d : new Uint8Array(d); let s = ""; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s); };
+const hears = new Set<(p: any) => void>();
+(globalThis as any).devHear = (p: any) => hears.forEach((f) => f(p));
+(globalThis as any).ThreeRT = { local: { open: async () => ({
+  services: ["claude", "music", "now", "files", "fetch"],
+  claude: { status: () => json("claude.status"), async open(o: any) { const session = await json("claude.open", o); return {
+    close: () => void json("claude.close", { session }),
+    async say(parts: any, onText?: (s: string) => void) {
+      const r = await call("claude.say", { session, parts }), reader = r.body!.getReader(), dec = new TextDecoder(); let rest = "", text = "";
+      for (;;) { const { done, value } = await reader.read(); if (done) break; rest += dec.decode(value, { stream: true }); const rows = rest.split("\n"); rest = rows.pop()!; for (const x of rows) if (x) { text += JSON.parse(x).text; onText?.(text); } }
+      if (!rest) throw new Error("the answer broke off"); return JSON.parse(rest).done;
+    } }; } },
+  music: { pick: () => json("music.pick"), library: () => json("music.library"), info: (file: string) => json("music.info", { file }), read: (file: string) => bytes("music.read", { file }), artwork: (file: string) => bytes("music.artwork", { file }), onDrop: () => () => {}, onDrag: () => () => {} },
+  now: { watch(f: any) { hears.add(f); return () => hears.delete(f); }, get: () => json("now.get"), toggle: () => json("now.toggle"), seek: (seconds: number) => json("now.seek", { seconds }) },
+  files: { read: (path: string) => json("files.read", { path }), readBytes: (path: string) => bytes("files.bytes", { path }), write: (path: string, d: any) => json("files.write", typeof d === "string" ? { path, text: d } : { path, base64: b64(d) }), list: (path?: string) => json("files.list", { path }), remove: (path: string) => json("files.remove", { path }), reveal: (path?: string) => json("files.reveal", { path }) },
+  fetch: async (url: string) => { const r = await json("fetch", { url }); return { ...r, body: Uint8Array.from(atob(r.base64), (c) => c.charCodeAt(0)).buffer }; },
+}) } };

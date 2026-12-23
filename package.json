@@ -1,0 +1,27 @@
+{
+  "name": "orgel",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "check": "tsc -p .",
+    "test": "node --test test/*.test.ts",
+    "dev": "node tools/dev.ts --open",
+    "tune": "node tools/tune.ts",
+    "shots": "node tools/shots.ts",
+    "web": "node tools/web.ts",
+    "poster": "node tools/poster.ts",
+    "package": "node ${THREERT:-../ThreeRT}/cli/threert.ts package --project .",
+    "client": "node tools/client.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/three": "^0.188.0",
+    "@webgpu/types": "^0.1.60",
+    "esbuild": "^0.25.0",
+    "playwright-core": "^1.55.0",
+    "three": "0.188.0",
+    "typescript": "^5.9.0"
+  }
+}

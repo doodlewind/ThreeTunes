@@ -1,0 +1,39 @@
+{
+  "name": "Orgel",
+  "id": "com.doodlewind.orgel",
+  "version": "0.1.0",
+  "build": 1,
+  "description": "A music player made for one song. Pick a song you love; Claude, on your own plan, makes a player for it and nothing else.",
+  "entry": "app/main.ts",
+  "html": "app/index.html",
+  "assets": "assets",
+  "resolution": 1080,
+  "poster": "docs/poster.jpg",
+  "web": "https://doodlewind.github.io/orgel/",
+  "package": "https://doodlewind.github.io/orgel/client/",
+  "input": {
+    "keyboard": {
+      "needs": [
+        "input.pointer"
+      ]
+    },
+    "touch": {
+      "needs": [
+        "input.touch"
+      ],
+      "controls": "direct"
+    }
+  },
+  "local": {
+    "claude": "To write a player theme for the song you chose.",
+    "music": "To play your song and hear its beat.",
+    "now": "To follow a song that plays in Spotify or Music.",
+    "files": "To keep the boxes you make, as files you can open.",
+    "fetch": [
+      "lrclib.net",
+      "itunes.apple.com",
+      "*.mzstatic.com"
+    ]
+  },
+  "window": "widget"
+}

@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Orgel · 一首歌，一只八音盒</title>
+<meta name="description" content="Turn one favourite song into a player of its own that stands on your desktop. 把一首喜欢的歌，做成一只立在桌面上的播放器。">
+<meta property="og:title" content="Orgel">
+<meta property="og:description" content="One song, one music box.">
+<meta property="og:image" content="poster.jpg">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="fonts.css">
+<style>
+:root{--desk:#24493d;--ink:#f4ecdb;--paper:#f0e7d3;--red:#a5321f;--serif:"Hiragino Mincho ProN","Songti SC","Orgel Page","Noto Serif CJK SC",serif;--sans:"PingFang SC","Hiragino Sans","Noto Sans CJK SC","Microsoft YaHei",system-ui,sans-serif;--tape:136px}
+*{box-sizing:border-box}
+html{background:var(--desk);transition:background .9s}
+body{margin:0;color:var(--ink);font:15px/1.75 var(--sans);-webkit-font-smoothing:antialiased;transition:color .6s}
+a{color:inherit}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+:focus-visible{outline:2px solid currentColor;outline-offset:4px}
+.hero{position:relative;height:100svh;min-height:620px;overflow:hidden}
+header{position:absolute;z-index:3;left:0;right:0;top:0;display:flex;align-items:baseline;gap:18px;padding:26px 4vw 0}
+.logo{font:italic 30px/1 Didot,"Bodoni 72","Orgel Mincho",serif;text-decoration:none}
+.tag{opacity:.72;font-size:13px}
+header .push{margin-left:auto}
+.quiet{font-size:13px;text-decoration:none;border-bottom:1px solid transparent}.quiet:hover{border-color:currentColor}
+.go{display:inline-block;background:var(--ink);color:var(--desk);padding:9px 20px 10px;font-size:14px;line-height:1.3;text-decoration:none;transition:background .9s,color .9s}
+.go:hover{background:var(--red);color:#fff8ea}
+.obi{position:absolute;z-index:2;left:4vw;top:104px;bottom:calc(var(--tape) + 40px);writing-mode:vertical-rl;display:flex;gap:10px;align-items:flex-start;transition:opacity .35s}
+.obi b{font:600 clamp(38px,min(5.6vw,10vh),92px)/1.12 var(--serif);letter-spacing:.04em;text-orientation:mixed;white-space:nowrap}
+.obi span{font-size:14px;letter-spacing:.1em;opacity:.75;white-space:nowrap;padding-top:.4em}
+.stand{position:absolute;left:calc(12vw + (var(--room) - var(--w))/2);top:calc(70px + (100svh - var(--tape) - 150px - var(--h))/2);width:var(--w);height:var(--h);--room:calc(84vw - min(290px,25vw));--w:min(var(--room),calc((100svh - var(--tape) - 150px)*1.7778));--h:calc(var(--w)*.5625)}
+.stand canvas,.stand img{position:absolute;inset:0;width:100%;height:100%;display:block}
+.stand canvas{touch-action:pan-y}
+.stand img{object-fit:contain;transition:opacity .3s}
+.say{position:absolute;z-index:2;right:4vw;bottom:calc(var(--tape) + 44px);width:min(270px,24vw);transition:opacity .35s}
+.say h2{font:600 21px/1.4 var(--serif);margin:0 0 6px}
+.say p{margin:0;font-size:13.5px;line-height:1.75;opacity:.86}
+.say .go{margin:16px 0 8px}
+.say .quiet{display:inline-block;border-color:currentColor;margin-top:4px}
+.list{position:absolute;z-index:2;right:4vw;top:104px;margin:0;padding:0;list-style:none;text-align:right;font:15px/1.4 var(--serif)}
+.list button{padding:4px 0;opacity:.78;font:inherit}
+.list button:hover{opacity:1}
+.list button[aria-current=true]{opacity:1;border-bottom:1px solid currentColor}
+.tape{position:absolute;left:0;right:0;bottom:26px;height:var(--tape);z-index:3;cursor:grab;touch-action:pan-y;filter:drop-shadow(0 7px 7px #0005) drop-shadow(0 1px 1px #0004)}
+.tape:active{cursor:grabbing}
+.tape canvas{width:100%;height:100%;display:block}
+.pin{position:absolute;z-index:4;left:27vw;bottom:12px;width:14px;height:calc(var(--tape) + 28px);margin-left:-7px;border-radius:7px;background:linear-gradient(90deg,#6d4a17,#e9c777 34%,#fff0bd 46%,#b98a3a 70%,#573a10);box-shadow:4px 5px 8px #0006;pointer-events:none}
+.pin:before,.pin:after{content:"";position:absolute;left:-6px;width:26px;height:17px;border-radius:4px;background:repeating-linear-gradient(90deg,#7a541c 0 2px,#e2bd69 2px 4px)}
+.pin:before{top:-4px}.pin:after{bottom:-4px}
+.ear{position:absolute;z-index:4;left:4vw;bottom:calc(var(--tape) + 38px);display:none}
+.keys{position:absolute;z-index:3;left:calc(27vw + 26px);bottom:calc(var(--tape) + 36px);display:flex;gap:22px;align-items:baseline;font-size:13px}
+.keys span{opacity:.75}
+.keys button{border-bottom:1px solid currentColor;padding:2px 0}
+main{background:var(--paper);color:#1f1a15;padding:92px 0 40px}
+main section{max-width:1080px;margin:0 auto 84px;padding:0 4vw;display:grid;grid-template-columns:250px 1fr;gap:10px 48px}
+main h2{font:600 27px/1.45 var(--serif);margin:0;border-top:2px solid #1f1a15;padding-top:14px}
+main .in{border-top:1px solid #1f1a1540;padding-top:17px}
+main .in>p{margin:0 0 22px;max-width:640px}
+.in img{width:100%;height:auto;display:block}
+dl{margin:0}
+dl div{display:grid;grid-template-columns:200px 1fr;gap:4px 32px;padding:13px 0 14px;border-bottom:1px solid #1f1a1524}
+dl div:first-child{padding-top:0}
+dt{font:600 16px/1.7 var(--serif)}dd{margin:0;color:#1f1a15d0}
+main .go{background:#1f1a15;color:#f0e7d3}main .go:hover{background:var(--red)}
+.last{grid-column:2;display:flex;gap:24px;align-items:baseline;flex-wrap:wrap}
+footer{max-width:1080px;margin:0 auto;padding:22px 4vw 30px;border-top:1px solid #1f1a1540;font-size:12.5px;color:#1f1a15b0;display:flex;gap:40px;justify-content:space-between}
+footer p{margin:0;max-width:660px}
+.off{opacity:0}
+[hidden]{display:none!important}
+@media (max-width:1180px){.say{width:230px}}
+@media (max-width:820px),(max-aspect-ratio:1/1){
+ :root{--tape:104px}
+ .hero{min-height:560px}
+ header{padding-top:18px;gap:14px}.tag{display:none}.logo{font-size:26px}.go{padding:7px 14px 8px;font-size:13px}
+ .list{display:none}
+ .obi{writing-mode:horizontal-tb;top:78px;bottom:auto;flex-direction:column;gap:0}.obi b{font-size:clamp(34px,11vw,64px)}.obi span{font-size:13px;padding:0}
+ .stand{--w:100vw;left:0;top:calc(158px + max(0px,(100svh - var(--tape) - 158px - var(--h) - 250px)/2))}
+ .say{left:4vw;right:4vw;width:auto;bottom:calc(var(--tape) + 82px)}
+ .pin{left:18vw}.keys{left:auto;right:4vw}.keys span{display:none}
+ main{padding-top:56px}main section{grid-template-columns:1fr;margin-bottom:56px}.last{grid-column:1}
+ dl div{grid-template-columns:1fr}
+ footer{flex-direction:column;gap:12px}
+}
+</style>
+</head>
+<body>
+<div class="hero">
+  <header><a class="logo" href="#">Orgel</a><span class="tag" data-t="tag"></span><button class="quiet push" id="tongue" data-t="other"></button><a class="go" href="https://threert.dev/download/" data-t="get"></a></header>
+  <h1 class="obi" id="obi"><b></b><span></span></h1>
+  <div class="stand" id="stand"><img alt="" id="still"><canvas id="canvas"></canvas></div>
+  <ul class="list" id="list"></ul>
+  <div class="say" id="say"><h2></h2><p></p><div id="yours" hidden><a class="go" href="https://threert.dev/download/" data-t="getLong"></a><br><a class="quiet" href="threert://github.com/doodlewind/orgel" data-t="have"></a></div></div>
+  <div class="keys"><button id="sound" data-t="sound"></button><span data-t="hint"></span></div>
+  <div class="tape" id="tape"><canvas></canvas></div><i class="pin" id="pin"></i>
+</div>
+<main>
+  <section><h2 data-t="h1"></h2><div class="in"><p data-t="p1"></p><img src="desktop.webp" width="1600" height="1000" alt="" loading="lazy"></div></section>
+  <section><h2 data-t="h2"></h2><div class="in"><dl data-l="steps"></dl></div></section>
+  <section><h2 data-t="h3"></h2><div class="in"><dl data-l="needs"></dl></div></section>
+  <section><h2 data-t="h4"></h2><div class="in"><dl data-l="leaves"></dl></div><div class="last"><a class="go" href="https://threert.dev/download/" data-t="getLong"></a><a class="quiet" style="border-color:currentColor" href="threert://github.com/doodlewind/orgel" data-t="have"></a><span class="quiet" data-t="mac"></span></div></section>
+  <footer><p><span data-t="own"></span> <span data-t="foot"></span></p><a href="https://github.com/doodlewind/orgel" data-t="source"></a></footer>
+</main>
+<script type="module" src="main.js"></script>
+</body>
+</html>

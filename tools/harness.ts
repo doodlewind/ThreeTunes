@@ -1,7 +1,7 @@
 // The page tools/shots.ts drives: one theme, one song, pictures at given times.
 import * as THREE from "three/webgpu";
 import { outline, Stage } from "../stage/stage.ts";
-import { onDesk } from "../stage/desk.ts";
+import { cutOut, onDesk } from "../stage/desk.ts";
 import { portrait, type Portrait } from "../stage/portrait.ts";
 import { loadTheme } from "../stage/load.ts";
 import { unpack } from "../stage/analysis.ts";
@@ -50,4 +50,13 @@ const ready = (async () => {
     gpu = (performance.now() - a) / 20;
   } catch (e) { errors.push(String((e as Error).stack ?? e).slice(0, 1500)); }
   return { shots, cut, errors: [...new Set(errors)], notes: [...notes], ms: ms / Math.max(1, frames), gpu };
+};
+
+/** The whole stage at one moment on nothing, as the web page shows it before (or without) the live one. */
+(globalThis as any).still = async (source: string, song: Song, table: number[], t: number, w: number, h: number) => {
+  await ready;
+  const play = stage.open(loadTheme(source).fn, song, unpack(Uint8Array.from(table)), {});
+  await stage.warm(play, t);
+  for (let f = 90; f >= 0; f--) { stage.frame(t - f / 30, 1 / 30, true); if (f % 12 === 0) await new Promise((r) => setTimeout(r, 0)); }
+  return cutOut(await stage.shot(w, h), w, h).toDataURL("image/webp", 0.86);
 };

@@ -18,7 +18,8 @@ export class Shape {
   /** how long each part of the theme has been solid: what only flies by must not catch the mouse */
   private readonly solid = new Float32Array(W * H);
   private reading = false;
-  private of: Play | null = null;
+  /** the theme `box` and the cells are about */
+  of: Play | null = null;
   private readonly stage: Stage; private readonly ui: HTMLElement;
   constructor(stage: Stage, ui: HTMLElement) { this.stage = stage; this.ui = ui; }
 
@@ -39,7 +40,7 @@ export class Shape {
     return x1 < 0 ? null : { x: x0 * 10, y: y0 * 10, w: (x1 - x0 + 1) * 10, h: (y1 - y0 + 1) * 10 };
   }
 
-  /** `view`: where the theme is; null: it is not shown. `controls`: its own button and line work. `held`: furniture. */
+  /** `view`: where the theme is; null: it is not shown. `controls`: its own button and line work. `held`: what else can be held. */
   tell(view: Rect | null, controls: boolean, held: Rect[]) {
     const { cells, solid } = this, play = this.stage.play;
     if (play && view) void this.look(play);
@@ -53,7 +54,7 @@ export class Shape {
     for (const r of held) this.fill(r, HOLD);
     const k = 960 / innerWidth, l = 540 / innerHeight, rect = (e: Element): Rect | null => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && (b.left || b.top) ? { x: b.left * k, y: b.top * l, w: b.width * k, h: b.height * l } : null; };
     const clips = new Map<Element, Rect | null>();
-    for (const [sel, kind] of [[".paper", HOLD], ["[data-act]:not(.card),.card img,.card i,.card b,[data-vol],[data-list]", PRESS], ["input,textarea", TYPE]] as const) for (const e of this.ui.querySelectorAll(sel)) {
+    for (const [sel, kind] of [[".pane", HOLD], ["[data-act],[data-vol],[data-list]", PRESS], ["input,textarea", TYPE]] as const) for (const e of this.ui.querySelectorAll(sel)) {
       let r = rect(e);
       if (!r) continue;
       const clip = e.closest(".rail,.list");

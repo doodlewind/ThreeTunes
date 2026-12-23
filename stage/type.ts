@@ -3,6 +3,7 @@
 // colours each of them.
 import * as THREE from "three/webgpu";
 import * as TSL from "three/tsl";
+import { withHelpers } from "./wgsl.ts";
 
 /** What a font name in a theme means here. The first family that exists is used. */
 export const FONTS: Record<string, string> = {
@@ -30,6 +31,9 @@ export interface TextOptions {
   outline?: number; outlineColor?: string;
   /** 0..1: a halo around the letters */
   glow?: number; glowColor?: string;
+  /** letters made of something: `rough` px of ragged edge (paint, chalk, ink on felt), `relief` 0..1 of thickness lit
+   *  from the upper left (thick paint, cut paper, engraving when negative) */
+  rough?: number; relief?: number;
 }
 export interface Glyph {
   c: string; i: number; n: number;
@@ -185,12 +189,31 @@ export function makeText(text: string, options: TextOptions, density: number): T
     // how far across the letter this pixel is, 0..1 in the singing direction, without the padding
     const along = varying(o.vertical ? float(0.5).sub(corner.y.mul(box.w)) : corner.x.mul(box.z).add(0.5));
     const a = varying(ca), b = varying(cb), sung = varying(more.x);
-    const ink = (tex as any).sample(uv);
+    let ink = (tex as any).sample(uv), edge: any = null;
+    if (o.rough || o.relief) {
+      // px of the stage → texture, and where on the letter the grain is
+      const px = varying(vec2(at.z.div(box.x), at.w.div(box.y))), where = varying(vec2(pos.x.add(corner.x.mul(box.x)), pos.y.add(corner.y.mul(box.y))));
+      const t = (TSL as any).wgslFn(`fn letter(tx: texture_2d<f32>, sm: sampler, uv: vec2f, px: vec2f, at: vec2f, rough: f32, relief: f32) -> vec4f {
+        let jag = vec2f(noise(at * 0.62) - 0.5 + 0.6 * (noise(at * 1.9) - 0.5), noise(at * 0.62 + 9.0) - 0.5 + 0.6 * (noise(at * 1.9 + 5.0) - 0.5)) * rough;
+        let u0 = uv + jag * px;
+        let a = textureSample(tx, sm, u0);
+        let b = textureSample(tx, sm, u0 + vec2f(-0.9, -1.1) * px * sign(relief)).r;
+        return vec4f(a.rgb, (a.r - b) * abs(relief));
+      }\n${withHelpers("noise").slice(6)}`);
+      ink = t({ tx: tex, sm: (TSL as any).sampler(tex), uv, px, at: where, rough: float(o.rough ?? 0), relief: float(o.relief ?? 0) });
+      edge = ink.w;
+    }
     const k = smoothstep(along.sub(0.04), along.add(0.04), sung.mul(1.08).sub(0.04));
     const fill = mix(a.rgb, b.rgb, k);
     const body = max(ink.r, ink.g.mul(stroke)), light = ink.b.mul(glow);
-    const rgb = mix(mix(halo, outline, ink.g.mul(stroke).div(max(body, 1e-3)).clamp(0, 1)), fill, ink.r.div(max(max(body, light), 1e-3)).clamp(0, 1));
-    material.fragmentNode = vec4(rgb, max(body, light).mul(mix(a.a, b.a, k)).mul(whole));
+    let rgb = mix(mix(halo, outline, ink.g.mul(stroke).div(max(body, 1e-3)).clamp(0, 1)), fill, ink.r.div(max(max(body, light), 1e-3)).clamp(0, 1));
+    let solid = max(body, light);
+    if (edge) { // the side in the light, the side in the shade, and the shadow it throws
+      const shade = edge.negate().clamp(0, 1).mul(0.55);
+      rgb = rgb.mul(edge.clamp(0, 1).mul(0.35).add(1)).add(edge.clamp(0, 1).mul(0.06)).mul(body.div(max(max(body, shade), 1e-3)).clamp(0, 1));
+      solid = max(solid, shade);
+    }
+    material.fragmentNode = vec4(rgb, solid.mul(mix(a.a, b.a, k)).mul(whole));
   }
   mesh.material = material;
   mesh.frustumCulled = false;

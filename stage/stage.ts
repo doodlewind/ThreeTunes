@@ -197,6 +197,7 @@ export class Stage {
 
   private picture(kit: Kit) {
     const r = this.renderer;
+    for (const s of kit.sheets) s.render(r);
     r.setRenderTarget(this.rt);
     r.setClearColor(0x000000, 0);
     r.clear(true, true, true);

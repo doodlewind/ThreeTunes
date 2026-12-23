@@ -1,5 +1,5 @@
-// Orgel: a shelf of music boxes, each made for one song. The stage draws the themes; this file is everything around
-// them: the shelf, choosing a song, watching Claude make its theme, and the player.
+// Orgel: players for the desktop, each made for one song. The stage draws the themes; this file is everything around
+// them: the room they are shown in, choosing a song, watching Claude make its theme, and the player.
 import * as THREE from "three/webgpu";
 import { Stage, type Play } from "../stage/stage.ts";
 import { loadTheme, type Loaded } from "../stage/load.ts";
@@ -13,18 +13,20 @@ import { inClient, offered, openMac, type Limits, type Mac, type MacFile, type P
 import { context, Following, Recording, type Sound } from "./sound.ts";
 import { language, readerLanguage, speak, T } from "./words.ts";
 import { Shape, SIZES, widget, type Rect } from "./widget.ts";
-import { BOARDS, Furniture, LOWER, SHEET, UPPER } from "./wood.ts";
+import { backdrop, FLOOR, MIDDLE, PANEL, Room } from "./room.ts";
 import { drawDesk } from "../stage/desk.ts";
 import type { Song } from "../stage/song.ts";
 
 const ui = document.getElementById("ui")!;
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
-const FULL: Rect = { x: 0, y: 0, w: 960, h: 540 }, WORK: Rect = { x: 252, y: 58, w: 704, h: 396 };
-/** The thing in `b`, standing on the upper board. */
-function onShelf(b: Box): Rect {
-  const [x0, y0, x1, y1] = b.box, k = Math.min(580 / (x1 - x0), 312 / (y1 - y0), 0.74);
-  return { x: 626 - (k * (x0 + x1)) / 2, y: UPPER + 3 - k * y1, w: 960 * k, h: 540 * k };
+const FULL: Rect = { x: 0, y: 0, w: 960, h: 540 }, WORK: Rect = { x: MIDDLE - 312, y: 68, w: 624, h: 351 };
+/** A thing whose solid part is x0, y0, x1, y1 of its stage, standing in the room. */
+function inRoom({ box: [x0, y0, x1, y1] }: { box: [number, number, number, number] }): Rect {
+  const k = Math.min(560 / (x1 - x0), 346 / (y1 - y0), 0.86);
+  return { x: MIDDLE - (k * (x0 + x1)) / 2, y: FLOOR + 1 - k * y1, w: 960 * k, h: 540 * k };
 }
+/** px from one small theme to the next in the row */
+const STEP = 92, ROW = 872;
 /** What a box is called: the examples are in both languages. */
 const called = (b: Box) => (b.entry ? (language === "en" && b.entry.en) || b.theme.about : b);
 const app = (s: Playing["app"]) => (s === "spotify" ? "Spotify" : "Music");
@@ -53,8 +55,8 @@ renderer.setPixelRatio(devicePixelRatio);
 renderer.setSize(innerWidth, innerHeight, false);
 await renderer.init();
 const stage = new Stage(renderer);
-const wood = new Furniture(), shape = new Shape(stage, ui);
-stage.under = () => wood.render(renderer);
+const room = new Room(), shape = new Shape(stage, ui);
+stage.under = () => room.render(renderer);
 // Without a desktop behind it (a browser, a client that opens it in a window) it stands on a drawn one.
 if (!widget) {
   document.body.style.background = "#aebcb4";
@@ -94,39 +96,40 @@ const onStage = (b: Box) => !!stage.play && on[0] === b.theme && on[1] === b.son
 
 function render() {
   if (view === "home") home(); else if (view === "pick") pick(); else if (view === "sheet") sheet(); else if (view === "work") working(); else player();
-  if (dragging && view !== "player") ui.insertAdjacentHTML("beforeend", `<div class="dropping paper">${T.drop}</div>`);
+  if (dragging && view !== "player") ui.insertAdjacentHTML("beforeend", `<div class="dropping pane">${T.drop}</div>`);
 }
 
 const shut = () => (widget ? `<button class="shut" data-act="shut" title="${T.close}">×</button>` : "");
+const bar = (back = "") => `<div class="logo">Orgel</div><div class="edge">${back || `<button data-act="tongue">${T.other}</button>`}${shut()}</div>`;
 function home() {
-  const b = boxes[chosen], h = b ? onShelf(b) : null, px = (n: number) => n.toFixed(1) + "px", slots = (mac?.claude ? 1 : 0) + boxes.length, wide = Math.max(120, 840 / Math.max(1, slots));
-  ui.innerHTML = `<section>
-    <div class="plate">Orgel</div><div class="edge"><button data-act="tongue">${T.other}</button>${widget ? `<button data-act="shut">${T.close}</button>` : ""}</div>
-    ${b ? `<div class="about"><div class="kick">${b.made ? T.mine : T.example}${!b.made && b.own ? " · " + T.ownSong : ""}</div><h1>${esc(called(b).name)}</h1><h2>${esc(b.song.title)}<span class="dim">　${esc(b.song.artist)}</span></h2><p>${esc(called(b).note)}</p></div>
-      <div class="acts"><button class="ink" data-act="listen">${T.listen}</button>${mac?.claude && b.made ? `<button class="line" data-act="change">${T.change}</button>` : ""}${mac && !b.made && !b.own ? `<button class="line" data-act="bring">${T.bringMine}</button>` : ""}${b.made ? `<button class="line small dim" data-act="reveal">${T.reveal}</button><button class="line small dim" data-act="remove">${removing ? T.removeSure : T.remove}</button>` : ""}</div>
+  const b = boxes[chosen], h = b ? inRoom(b) : null, px = (n: number) => n.toFixed(1) + "px";
+  ui.innerHTML = `<section>${bar()}
+    ${b ? `<div class="about"><div class="kick">${b.made ? T.mine : T.example}${!b.made && b.own ? " · " + T.ownSong : ""}</div><h1>${esc(called(b).name)}</h1><h2>${esc(b.song.title)}<span>${esc(b.song.artist)}</span></h2><p>${esc(called(b).note)}</p>
+      <div class="acts"><button class="go" data-act="listen">${T.listen}</button>${mac?.claude && b.made ? `<button class="soft" data-act="change">${T.change}</button>` : ""}${mac && !b.made && !b.own ? `<button class="soft" data-act="bring">${T.bringMine}</button>` : ""}</div>
+      ${b.made ? `<div class="acts more"><button data-act="reveal">${T.reveal}</button><button data-act="remove">${removing ? T.removeSure : T.remove}</button></div>` : ""}</div>
     <img class="veil${onStage(b) ? " up" : ""}" src="${b.poster}" style="left:${px(h!.x + (h!.w * b.box[0]) / 960)};top:${px(h!.y + (h!.h * b.box[1]) / 540)};width:${px((h!.w * (b.box[2] - b.box[0])) / 960)};height:${px((h!.h * (b.box[3] - b.box[1])) / 540)}">` : ""}
     <div class="rail"><div class="track" style="transform:translateX(${-railAt}px)">
-      ${boxes.map((x, i) => `<button class="card${i === chosen ? " on" : ""}" style="width:${wide}px" data-act="choose" data-i="${i}"><img src="${x.poster}"><b>${esc(x.song.title)}</b></button>`).join("")}
-      ${mac?.claude ? `<button class="card new" style="width:${wide}px" data-act="new"><i>＋</i><b>${T.making}</b></button>` : ""}
+      ${boxes.map((x, i) => `<button class="tile${i === chosen ? " on" : ""}" data-act="choose" data-i="${i}"><i style="background:${backdrop(x.theme.about.palette)}"><img src="${x.poster}"></i><b>${esc(x.song.title)}</b></button>`).join("")}
+      ${mac?.claude ? `<button class="tile new" data-act="new"><i>＋</i><b>${T.making}</b></button>` : ""}
     </div></div>
     ${heardLine()}
-    ${notice || (!mac && (macRefused || !offered())) ? `<div class="note paper">${esc(notice || (macRefused ? T.refused : T.onlyMac))}</div>` : ""}
+    ${notice || (!mac && (macRefused || !offered())) ? `<div class="note pane">${esc(notice || (macRefused ? T.refused : T.onlyMac))}</div>` : ""}
   </section>`;
 }
 function heardLine() {
   if (!heard?.playing || !mac) return "";
   const b = boxFor(boxes, heard.title, heard.artist);
-  return `<div class="heard paper"><span class="dim">${esc(T.elsewhere(heard.title))}</span><button class="line" data-act="${b ? "open-heard" : "make-heard"}">${b ? T.open : T.makeFor}</button></div>`;
+  return `<div class="heard"><span>${esc(T.elsewhere(heard.title))}</span><button data-act="${b ? "open-heard" : "make-heard"}">${b ? T.open : T.makeFor}</button></div>`;
 }
 
 function pick() {
   const list = songs?.filter((s) => s.kind === "audio" && (!query || `${s.title ?? s.name} ${s.artist ?? ""}`.toLowerCase().includes(query.toLowerCase())));
   ui.innerHTML = `<section class="pick">
-    <div class="logo">Orgel</div><button class="line x" data-act="home">${T.back}</button>${shut()}
+    ${bar(`<button data-act="home">${T.back}</button>`)}
     <h1 class="title">${forBox ? esc(T.bring(forBox.song.title)) : T.whichSong}</h1>${forBox ? "" : `<div class="under">${T.whichNote}</div>`}
-    <div class="col" style="left:52px"><h2>${T.file}</h2><p>${T.fileNote}</p><button class="ink" data-act="file">${T.pick}</button></div>
-    <div class="col" style="left:352px"><h2>${T.library}</h2>${songs ? (songs.length ? `<input data-in="query" placeholder="${T.search}" value="${esc(query)}"><div class="list" data-list><div class="in" style="transform:translateY(${-listAt}px)">${listHtml(list!)}</div></div>` : `<p>${T.libraryEmpty}</p><button class="line" data-act="library">${T.look}</button>`) : `<p>${T.libraryNote}</p><button class="line" data-act="library">${scanning ? T.looking : T.look}</button>`}</div>
-    <div class="col" style="left:652px"><h2>${T.live}</h2><p>${T.liveNote}</p>${heard ? `<div class="song" style="height:44px"><b>${esc(heard.title)}</b><span>${esc(heard.artist)} · ${app(heard.app)}</span></div><div style="height:14px"></div><button class="ink" data-act="heard">${T.use}</button>` : `<button class="line" data-act="ask-live">${T.ask}</button>`}</div>
+    <div class="col" style="left:44px"><h2>${T.file}</h2><p>${T.fileNote}</p><button class="go" data-act="file">${T.pick}</button></div>
+    <div class="col" style="left:344px"><h2>${T.library}</h2>${songs ? (songs.length ? `<input data-in="query" placeholder="${T.search}" value="${esc(query)}"><div class="list" data-list><div class="in" style="transform:translateY(${-listAt}px)">${listHtml(list!)}</div></div>` : `<p>${T.libraryEmpty}</p><button class="soft" data-act="library">${T.look}</button>`) : `<p>${T.libraryNote}</p><button class="soft" data-act="library">${scanning ? T.looking : T.look}</button>`}</div>
+    <div class="col" style="left:644px"><h2>${T.live}</h2><p>${T.liveNote}</p>${heard ? `<div class="song" style="height:44px"><b>${esc(heard.title)}</b><span>${esc(heard.artist)} · ${app(heard.app)}</span></div><div style="height:14px"></div><button class="go" data-act="heard">${T.use}</button>` : `<button class="soft" data-act="ask-live">${T.ask}</button>`}</div>
     ${notice ? `<div class="note">${esc(notice)}</div>` : ""}</section>`;
 }
 const listHtml = (l: MacFile[]) => l.slice(0, 400).map((s) => `<button class="song" data-act="song" data-id="${s.id}"><b>${esc(s.title ?? s.name)}</b><span>${s.protected ? T.locked : esc([s.artist, s.album].filter(Boolean).join(" · "))}</span></button>`).join("");
@@ -135,15 +138,15 @@ const wordsLine = (d: Draft) => d.looking ? T.wordsLooking : d.words.lines.lengt
 function sheet() {
   const d = draft!, ready = exampleFor(boxes, d.title, d.artist), used = limits?.seven_day ?? limits?.weekly;
   ui.innerHTML = `<section class="sheet">
-    <div class="logo">Orgel</div><button class="line x" data-act="new">${T.back}</button>${shut()}
+    ${bar(`<button data-act="new">${T.back}</button>`)}
     <h1 class="title">${d.state === "reading" ? T.reading : esc(d.title || "—")}</h1>
     <div class="art" ${d.art ? `style="background-image:url(${d.art})"` : ""}></div>
     <div class="fields"><label>${T.titleLabel}</label><input data-in="title" value="${esc(d.title)}"><label>${T.artistLabel}</label><input data-in="artist" value="${esc(d.artist)}"><div class="small dim" data-words>${wordsLine(d)}</div></div>
     <div class="want"><label>${T.wish}</label><textarea data-in="wish" maxlength="600" placeholder="${T.wishHint}">${esc(d.wish)}</textarea>
       <div class="choice"><button data-act="quick" class="${d.fine ? "" : "on"}"><b>${T.quick}</b><span class="small">${T.quickNote}</span></button><button data-act="fine" class="${d.fine ? "on" : ""}"><b>${T.fine}</b><span class="small">${T.fineNote}</span></button></div>
-      ${d.state === "locked" ? `<div class="step">${T.locked}</div>` : `<button class="ink" data-act="start">${T.start}</button>`}
+      ${d.state === "locked" ? `<div class="step">${T.locked}</div>` : `<button class="go" data-act="start">${T.start}</button>`}
       <div class="small dim" style="margin-top:12px">${T.quota}${used ? "<br>" + T.quotaUsed(percent(used.used), when(used.resetsAt)) : ""}</div></div>
-    ${ready && !ready.own ? `<div class="have"><span>${esc(T.ready(called(ready).name))}</span><button class="line" data-act="use-ready">${T.useReady}</button></div>` : ""}
+    ${ready && !ready.own ? `<div class="have"><span>${esc(T.ready(called(ready).name))}</span><button class="soft" data-act="use-ready">${T.useReady}</button></div>` : ""}
     ${notice ? `<div class="note">${esc(notice)}</div>` : ""}</section>`;
 }
 const percent = (x: number) => Math.round(x <= 1 ? x * 100 : x);
@@ -151,12 +154,12 @@ const when = (t?: number | null) => (t ? new Date(t * (t < 1e12 ? 1000 : 1)).toL
 
 function working() {
   const w = work!, p = w.progress, c = p?.concept ?? (w.loaded ? { name: w.loaded.about.name, idea: w.loaded.about.note, palette: w.loaded.about.palette } : null);
-  ui.innerHTML = `<section>
-    <div class="slip paper"><div class="kick" data-step></div>
-      <h1 data-name>${esc(c?.name ?? w.song.title)}</h1><h2>${esc(w.song.title)}<span class="dim">　${esc(w.song.artist)}</span></h2><p data-idea>${esc(c?.idea ?? "")}</p><div class="chips" data-chips>${chips(c?.palette)}</div>
-      <p class="small dim" data-says></p>
-      <div class="acts">${w.error ? `<button class="ink" data-act="again">${T.again}</button>` : ""}<button class="line" data-act="stop">${w.error ? T.back : T.cancel}</button></div>
-      <div class="tape" data-tape></div></div></section>`;
+  ui.innerHTML = `<section>${bar(" ")}
+    <div class="about"><div class="kick" data-step></div>
+      <h1 data-name>${esc(c?.name ?? w.song.title)}</h1><h2>${esc(w.song.title)}<span>${esc(w.song.artist)}</span></h2><p data-idea>${esc(c?.idea ?? "")}</p><div class="chips" data-chips>${chips(c?.palette)}</div>
+      <p class="says" data-says></p>
+      <div class="acts">${w.error ? `<button class="go" data-act="again">${T.again}</button>` : ""}<button class="soft" data-act="stop">${w.error ? T.back : T.cancel}</button></div></div>
+    <div class="tape" data-tape></div></section>`;
   progress();
 }
 const chips = (l?: string[]) => (l ?? []).map((x) => `<i style="background:${esc(x)}"></i>`).join("");
@@ -175,20 +178,20 @@ function progress(force = true) {
   const c = p?.concept;
   if (c && !w.changing) { set("[data-name]", esc(c.name)); set("[data-idea]", esc(c.idea)); set("[data-chips]", chips(c.palette)); }
   set("[data-says]", esc(w.error || p?.says || (w.loaded && p?.step !== "done" && !w.changing ? T.first : "")).slice(0, 420));
-  if (rows.length) { const e = ui.querySelector("[data-tape]"), t = rows.slice(-13).map((r) => r.slice(0, 46)).join("\n"); if (e && e.textContent !== t) e.textContent = t; }
+  if (rows.length) { const e = ui.querySelector("[data-tape]"), t = rows.slice(-5).map((r) => r.slice(0, 190)).join("\n"); if (e && e.textContent !== t) e.textContent = t; }
 }
 
 function player() {
   const b = current!, size = widget ? SIZES.reduce((a, x) => (Math.abs(x - widget!.size) < Math.abs(a - widget!.size) ? x : a)) : 0;
-  const note = wrong ? `<span>${T.broke}</span>${b.made && mac?.claude ? `<button class="line" data-act="repair">${T.repair}</button>` : ""}`
+  const note = wrong ? `<span>${T.broke}</span>${b.made && mac?.claude ? `<button class="soft" data-act="repair">${T.repair}</button>` : ""}`
     : notice ? esc(notice)
-    : !b.own ? `<span>${T.tuneNote}</span>${mac ? `<button class="line" data-act="${heardHere(b) ? "use-heard" : "bring"}">${esc(heardHere(b) ? T.follow(app(heard!.app)) : T.bring(b.song.title))}</button>` : ""}` : "";
+    : !b.own ? `<span>${T.tuneNote}</span>${mac ? `<button class="soft" data-act="${heardHere(b) ? "use-heard" : "bring"}">${esc(heardHere(b) ? T.follow(app(heard!.app)) : T.bring(b.song.title))}</button>` : ""}` : "";
   ui.innerHTML = `<section class="player${near > performance.now() || asking ? "" : " off"}">
     <div class="tags"><button class="tag" data-act="home">${T.shelf}</button>${mac?.claude && b.made ? `<button class="tag" data-act="ask">${T.change}</button>` : ""}
       ${sound && sound.kind !== "live" ? `<div class="tag vol" data-vol>${T.volume}<span><i></i><u style="width:${volume * 70}px"></u><s style="left:${volume * 70}px"></s></span></div>` : ""}
       ${widget ? `<div class="tag sizes">${SIZES.map((k, i) => `<button data-act="size" data-k="${k}" class="${k === size ? "on" : ""}" style="font-size:${9 + i * 2}px">A</button>`).join("")}</div><button class="tag${widget.pinned ? " on" : ""}" data-act="pin">${widget.pinned ? T.pinned : T.pin}</button><button class="tag" data-act="shut">${T.close}</button>` : ""}</div>
-    ${asking ? `<div class="ask paper"><label>${T.changeWhat}</label><textarea data-in="ask" maxlength="600" placeholder="${T.changeHint}"></textarea><div class="acts"><button class="ink" data-act="do-change">${T.changeGo}</button><button class="line" data-act="undo">${T.undo}</button><button class="line" data-act="ask">${T.close}</button></div></div>` : ""}
-    ${note ? `<div class="note paper${notice || wrong ? " stay" : ""}">${note}</div>` : ""}</section>`;
+    ${asking ? `<div class="ask pane"><label>${T.changeWhat}</label><textarea data-in="ask" maxlength="600" placeholder="${T.changeHint}"></textarea><div class="acts"><button class="go" data-act="do-change">${T.changeGo}</button><button class="soft" data-act="undo">${T.undo}</button><button class="soft" data-act="ask">${T.close}</button></div></div>` : ""}
+    ${note ? `<div class="note pane${notice || wrong ? " stay" : ""}">${note}</div>` : ""}</section>`;
 }
 const heardHere = (b: Box) => !!heard && boxFor([b], heard.title, heard.artist) === b;
 /** The cursor is on the thing: its tags come out, and stay a little after it left. */
@@ -447,7 +450,7 @@ ui.addEventListener("input", (e) => {
   else if (draft && name === "wish") draft.wish = at.value;
 });
 addEventListener("wheel", (e) => {
-  if (view === "home") { railAt = Math.max(0, Math.min(Math.max(0, (boxes.length + (mac ? 1 : 0)) * 120 - 840), railAt + e.deltaY + e.deltaX)); const t = ui.querySelector<HTMLElement>(".track"); if (t) t.style.transform = `translateX(${-railAt}px)`; }
+  if (view === "home") { railAt = Math.max(0, Math.min(Math.max(0, (boxes.length + (mac ? 1 : 0)) * STEP - ROW), railAt + e.deltaY + e.deltaX)); const t = ui.querySelector<HTMLElement>(".track"); if (t) t.style.transform = `translateX(${-railAt}px)`; }
   else if (view === "pick") { const t = ui.querySelector<HTMLElement>(".list .in"); if (t) { listAt = Math.max(0, Math.min(Math.max(0, t.children.length * 37 - 222), listAt + e.deltaY)); t.style.transform = `translateY(${-listAt}px)`; } }
 });
 addEventListener("keydown", (e) => {
@@ -455,7 +458,7 @@ addEventListener("keydown", (e) => {
   if (e.code === "Escape") { if (asking) acts.ask(ui); else if (view === "player" || view === "pick") acts.home(ui); else if (view === "sheet") acts.new(ui); }
   else if (view === "player" && e.code === "Space") { e.preventDefault?.(); if (!e.repeat) toggle(); }
   else if (view === "player" && sound && (e.code === "ArrowLeft" || e.code === "ArrowRight")) { sound.seek(sound.time() + (e.code === "ArrowLeft" ? -5 : 5)); awake(); }
-  else if (view === "home" && (e.code === "ArrowLeft" || e.code === "ArrowRight")) { const i = Math.max(0, Math.min(boxes.length - 1, chosen + (e.code === "ArrowLeft" ? -1 : 1))); if (i !== chosen) { chosen = i; railAt = Math.max(0, Math.min((boxes.length + 1) * 120 - 840, i * 120 - 300)); render(); void preview(boxes[i]); } }
+  else if (view === "home" && (e.code === "ArrowLeft" || e.code === "ArrowRight")) { const i = Math.max(0, Math.min(boxes.length - 1, chosen + (e.code === "ArrowLeft" ? -1 : 1))); if (i !== chosen) { chosen = i; railAt = Math.max(0, Math.min((boxes.length + 1) * STEP - ROW, i * STEP - 300)); render(); void preview(boxes[i]); } }
   else if (view === "home" && e.code === "Enter") acts.listen(ui);
 });
 
@@ -463,10 +466,10 @@ addEventListener("keydown", (e) => {
 const at = { x: 0, y: 0, down: false, inside: false };
 let dragSeek = false, dragVolume = false;
 const place = (e: { clientX: number; clientY: number }) => { const k = 960 / innerWidth; at.x = e.clientX * k - 480; at.y = 270 - e.clientY * (540 / innerHeight); at.inside = true; };
-const onUi = (e: Event) => !!(e.target as HTMLElement)?.closest?.("[data-act],[data-vol],.paper");
+const onUi = (e: Event) => !!(e.target as HTMLElement)?.closest?.("[data-act],[data-vol],.pane");
 const setVolume = (x: number) => { const bar = ui.querySelector(".vol i")?.getBoundingClientRect(); if (!bar?.width) return; volume = Math.max(0, Math.min(1, (x - bar.left) / bar.width)); localStorage.setItem("volume", String(volume)); sound?.volume(volume); for (const [q, p] of [[".vol u", "width"], [".vol s", "left"]] as const) { const e = ui.querySelector<HTMLElement>(q); if (e) e.style[p] = volume * 70 + "px"; } };
 /** Whether the cursor is on the thing the chosen box holds. */
-const onThing = () => { const b = boxes[chosen]; if (!b) return false; const h = onShelf(b), x = at.x + 480, y = 270 - at.y; return x > h.x + (h.w * b.box[0]) / 960 && x < h.x + (h.w * b.box[2]) / 960 && y > h.y + (h.h * b.box[1]) / 540 && y < UPPER + 8; };
+const onThing = () => { const b = boxes[chosen]; if (!b) return false; const h = inRoom(b), x = at.x + 480, y = 270 - at.y; return x > h.x + (h.w * b.box[0]) / 960 && x < h.x + (h.w * b.box[2]) / 960 && y > h.y + (h.h * b.box[1]) / 540 && y < FLOOR + 6; };
 let hot: Element | null = null;
 addEventListener("pointermove", (e) => {
   place(e); if (!widget || widget.hovered) awake();
@@ -496,26 +499,29 @@ widget?.onChange(() => { if (view === "player") render(); });
 
 // ---- Every frame
 
-let last = performance.now(), told2 = 0, was: Box | undefined;
+let last = performance.now(), told2 = 0, was: Box | undefined, made: { of: Play; box: Box["box"] } | null = null;
 function frame() {
   requestAnimationFrame(frame);
   const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   if (sound instanceof Recording) sound.tick();
-  const b = boxes[chosen], want = view === "home" && b ? onShelf(b) : view === "work" ? WORK : FULL, k = 1 - Math.exp(-dt / 0.14), hidden = view === "pick" || view === "sheet" || (view === "home" && !!b && !onStage(b)) || (view === "work" && on[0] !== (work?.loaded ?? bench)) || (view === "player" && !!current && !onStage(current));
+  const b = boxes[chosen], want = view === "home" && b ? inRoom(b) : view === "work" ? (made && made.of === stage.play ? inRoom(made) : WORK) : FULL, k = 1 - Math.exp(-dt / 0.14), hidden = view === "pick" || view === "sheet" || (view === "home" && !!b && !onStage(b)) || (view === "work" && on[0] !== (work?.loaded ?? bench)) || (view === "player" && !!current && !onStage(current));
   if (view === "home" && was !== b) { was = b; Object.assign(shown, want); }
   for (const n of ["x", "y", "w", "h"] as const) { shown[n] += (want[n] - shown[n]) * k; if (Math.abs(want[n] - shown[n]) < 0.3) shown[n] = want[n]; }
   stage.view = shown.w === 960 && !shown.x && !shown.y ? null : { x: shown.x / 960, y: shown.y / 540, w: shown.w / 960, h: shown.h / 540 };
-  wood.step(view === "home" ? 1 : 0, view === "pick" || view === "sheet" ? 1 : 0, 1 - Math.exp(-dt / 0.11));
+  // what Claude is making right now: where it is solid is known once it has been looked at
+  if (view === "work" && stage.play && made?.of !== stage.play && shape.of === stage.play) { const q = shape.box; if (q) made = { of: stage.play, box: [q.x, q.y, q.x + q.w, q.y + q.h] }; }
+  const bare = view === "pick" || view === "sheet";
+  room.step(view !== "player", view === "home" ? b?.theme.about.palette ?? null : view === "work" ? work?.progress?.concept?.palette ?? work?.loaded?.about.palette ?? null : null, bare ? null : view === "work" ? (made && made.of === stage.play ? { x: MIDDLE, half: ((made.box[2] - made.box[0]) * want.w) / 1920 } : null) : b ? { x: MIDDLE, half: ((b.box[2] - b.box[0]) * want.w) / 1920 } : null, dt);
   if (view === "player" && now > near && !asking && !dragVolume) ui.querySelector(".player")?.classList.add("off");
-  if (now - told2 > 130) { told2 = now; shape.tell(hidden || wrong ? null : shown, view === "player", view === "home" ? BOARDS : view === "pick" || view === "sheet" ? [SHEET] : []); }
+  if (now - told2 > 130) { told2 = now; shape.tell(hidden || wrong ? null : shown, view === "player", view === "player" ? [] : [PANEL]); }
   const p: Play | null = hidden ? null : stage.play;
   stage.fade += (1 - stage.fade) * (1 - Math.exp(-dt / 0.25));
   if (!p || wrong) { blank(); return; }
   Object.assign(p.meter.m.pointer, view === "player" ? at : { inside: false, down: false });
   try {
     if (view === "home") {
-      // the shelf shows each box at its best moment, without a sound
+      // the room shows each theme at its best moment, without a sound
       const best = b ? b.best : 10;
       previewAt += dt;
       if (previewAt > 16) { previewAt = 0; stage.fade = 0; }

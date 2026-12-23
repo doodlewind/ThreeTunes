@@ -11,7 +11,6 @@
     "tune": "node tools/tune.ts",
     "shots": "node tools/shots.ts",
     "web": "node tools/web.ts",
-    "poster": "node tools/poster.ts",
     "package": "node ${THREERT:-../ThreeRT}/cli/threert.ts package --project .",
     "client": "node tools/client.ts"
   },

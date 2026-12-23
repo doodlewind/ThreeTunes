@@ -4,6 +4,7 @@ import * as THREE from "three/webgpu";
 import * as TSL from "three/tsl";
 import { compile, MUSIC, type Kind } from "./wgsl.ts";
 import { canvasOf, linear, makeText, type Glyph, type Text, type TextOptions } from "./type.ts";
+import { MarkSheet, painter, type Mark, type PainterOptions } from "./marks.ts";
 import type { Moment } from "./meter.ts";
 import type { Line, Section, Song } from "./song.ts";
 
@@ -67,6 +68,9 @@ export class Kit {
   readonly cover: THREE.Texture;
   readonly ease = EASE;
   readonly u: Record<(typeof MUSIC)[number], any>;
+  /** how loud each of 32 bands is now, low to high: a texture 32 wide for shades (`tex.bands(vec2f(x, 0.5)).x`) */
+  readonly bands: THREE.DataTexture;
+  /** @internal */ readonly sheets: MarkSheet[] = [];
   /** @internal */ readonly layers: Layer[] = [];
   /** @internal */ readonly texts = new Set<Text>();
   /** @internal */ post_: Required<Post> & { bloom: [number, number, number] } = { bloom: [0, 0.4, 0.75], grain: 0, shadow: 0.4 };
@@ -87,6 +91,7 @@ export class Kit {
     else plainCover(g, this.colors, s.title);
     this.cover = this.keep(new THREE.CanvasTexture(c));
     this.cover.colorSpace = THREE.SRGBColorSpace; this.cover.generateMipmaps = true; this.cover.minFilter = THREE.LinearMipmapLinearFilter;
+    this.bands = this.keep(new THREE.DataTexture(new Uint8Array(32 * 4), 32, 1)); this.bands.minFilter = this.bands.magFilter = THREE.LinearFilter; this.bands.needsUpdate = true;
     this.u = Object.fromEntries(MUSIC.map((n) => [n, TSL.uniform(0)])) as any;
   }
 
@@ -144,6 +149,19 @@ export class Kit {
     t.redraw();
     return t;
   }
+
+  /** Marks that stay where they were made (marks.ts). `marks`: a function that gives mark i, or what `painter` made.
+   *  Pass `.texture` to a shade: r the tone, g the height, b 1 where there is any, all times a (the cover). */
+  marks(n: number, marks: Float32Array | ((i: number) => Mark), o: { w?: number; h?: number; mark?: string } = {}): MarkSheet {
+    n = Math.max(1, Math.min(8000, Math.floor(n)));
+    const all = marks instanceof Float32Array ? marks.slice(0, n * 8) : new Float32Array(n * 8);
+    if (typeof marks === "function") for (let i = 0; i < n; i++) all.set(marks(i), i * 8);
+    const s = this.keep(new MarkSheet(all, o.w ?? 1024, o.h ?? 1024, o.mark));
+    this.sheets.push(s);
+    return s;
+  }
+  /** The strokes that make a picture, for `marks`: the cover, a canvas texture, or a function that draws it in greys. */
+  painter = (source: THREE.Texture | ((g: CanvasRenderingContext2D, n: number) => void), o?: PainterOptions) => painter(typeof source === "function" ? source : (source.image as CanvasImageSource), o);
 
   /** A texture on a rectangle. */
   picture(layer: THREE.Object3D, map: THREE.Texture, o: { w?: number; h?: number; x?: number; y?: number; z?: number; alpha?: number; color?: string; blend?: Blend; depth?: boolean } = {}): THREE.Mesh & { material: THREE.MeshBasicNodeMaterial } {
@@ -276,13 +294,16 @@ export class Kit {
   /** @internal */ before(m: Moment) {
     const u = this.u as any;
     for (const n of MUSIC) u[n].value = n === "progress" ? m.p : (m as any)[n];
+    const b = this.bands.image.data as unknown as Uint8Array;
+    for (let i = 0; i < 32; i++) b[i * 4] = Math.round(clamp(m.spectrum[i]) * 255);
+    this.bands.needsUpdate = true;
   }
   /** @internal */ after(m: Moment) { for (const f of this.tick) f(m); for (const t of this.texts) if (t.visible) t.update(); }
   /** @internal */ dispose() {
     for (const t of this.texts) t.dispose();
     for (const s of this.layers) s.traverse((o: any) => { if (o.isOrgelText) return; o.geometry?.dispose?.(); for (const m of [o.material].flat()) { if (!m) continue; m.map?.dispose?.(); m.dispose?.(); } });
     for (const x of this.trash) x.dispose();
-    this.texts.clear(); this.trash.clear(); this.layers.length = 0; this.tick.length = 0;
+    this.texts.clear(); this.trash.clear(); this.layers.length = 0; this.sheets.length = 0; this.tick.length = 0;
   }
 }
 

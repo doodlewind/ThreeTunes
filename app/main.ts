@@ -1,53 +1,61 @@
-// Orgel: players for the desktop, each made for one song. The stage draws the themes; this file is everything around
-// them: the room they are shown in, choosing a song, watching Claude make its theme, and the player.
+// Orgel: a music player whose face changes with the song. A song that has a theme of its own is shown in it; every other
+// song plays in the player the listener chose, which offers to have a theme made. The stage draws both; this file is
+// everything around them: the list, what plays, what is worn, and the pages.
 import * as THREE from "three/webgpu";
 import { Stage, type Play } from "../stage/stage.ts";
-import { loadTheme, type Loaded } from "../stage/load.ts";
+import { Deck, demoDeck, type Host, type Offer, type Order, type Track } from "../stage/deck.ts";
 import { analyse, unpack, type Analysis } from "../stage/analysis.ts";
-import { partsOf } from "../stage/parts.ts";
-import { MakeError, Maker, moments, type Facts, type Progress } from "../make/maker.ts";
-import { StageBench } from "./bench.ts";
-import { assets, boxFor, exampleFor, examples, freeId, giveSong, save, shelf, type Box } from "./boxes.ts";
-import { findCover, findWords, flacTags, fromName, NONE, wordsFrom, type Cover, type Words } from "./lookup.ts";
-import { inClient, offered, openMac, type Limits, type Mac, type MacFile, type Playing } from "./services.ts";
-import { context, Following, Recording, type Sound } from "./sound.ts";
+import { DEMO } from "../stage/demo.ts";
+import { sleeve } from "../stage/sleeve.ts";
+import { sameTitle } from "../stage/warp.ts";
+import { loadTheme, type Loaded } from "../stage/load.ts";
+import { key, type Song } from "../stage/song.ts";
+import { assets, boxFor, examples, shelf, skins as installed, wear, type Box, type Skin } from "./boxes.ts";
+import { flacTags, fromName, type Cover } from "./lookup.ts";
+import { Songs, type Known } from "./known.ts";
+import { Making, picture, shrink } from "./making.ts";
+import { Queue, type Item } from "./queue.ts";
+import { inClient, offered, openMac, type Agent, type AgentId, type Limits, type Mac, type MacFile, type Playing } from "./services.ts";
+import { context, equalise, Following, Recording, type Sound } from "./sound.ts";
+import { changePane, inRoom, listPane, making as told, makePane, MINE, mineRows, needPane, railEnd, railTo, ready, roomPage, rows, songsPage, stepOf, themeTags, theirRows, THEIRS, thing, watchPane, type Piece } from "./pages.ts";
 import { T } from "./words.ts";
 import { Shape, SIZES, widget, type Rect } from "./widget.ts";
 import { FLOOR, MIDDLE, PANEL, Room } from "./room.ts";
-import { backdrop } from "../stage/tint.ts";
 import { drawDesk } from "../stage/desk.ts";
-import type { Song } from "../stage/song.ts";
 
 const ui = document.getElementById("ui")!;
-const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
-const FULL: Rect = { x: 0, y: 0, w: 960, h: 540 }, WORK: Rect = { x: MIDDLE - 312, y: 68, w: 624, h: 351 };
-/** A thing whose solid part is x0, y0, x1, y1 of its stage, standing in the room. */
-function inRoom({ box: [x0, y0, x1, y1] }: { box: [number, number, number, number] }): Rect {
-  const k = Math.min(560 / (x1 - x0), 346 / (y1 - y0), 0.86);
-  return { x: MIDDLE - (k * (x0 + x1)) / 2, y: FLOOR + 1 - k * y1, w: 960 * k, h: 540 * k };
-}
-/** px from one small theme to the next in the row */
-const STEP = 92, ROW = 872;
-/** What a box is called. */
-const called = (b: Box) => (b.entry ? b.theme.about : b);
-const app = (s: Playing["app"]) => (s === "spotify" ? "Spotify" : "Music");
+const FULL: Rect = { x: 0, y: 0, w: 960, h: 540 };
+const NAMES = { spotify: "Spotify", music: "Music" } as const;
+/** What is remembered on this computer. */
+const store = {
+  get<T>(k: string, d: T): T { try { const s = localStorage.getItem(k); return s === null ? d : JSON.parse(s); } catch { return d; } },
+  set(k: string, v: unknown) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* then it is only for today */ } },
+};
 
 // ---- State
 
-type View = "home" | "pick" | "sheet" | "work" | "player";
-interface Draft {
-  title: string; artist: string; album: string; duration: number;
-  audio?: string; live?: Playing; buffer?: AudioBuffer; words: Words; cover: Cover | null; art: string;
-  state: "reading" | "ready" | "locked"; looking: boolean; wish: string; fine: boolean;
-}
-interface Work { draft: Draft; song: Song; table: Analysis | null; progress: Progress | null; since: number; loaded: Loaded | null; error: string; changing: Box | null; stop(): void; hearing: number }
-
-let view: View = "home", boxes: Box[] = [], bench: Loaded | null = null, chosen = 0;
-let mac: Mac | null = null, macRefused = false, heard: Playing | null = null, limits: Limits | null = null;
-let draft: Draft | null = null, work: Work | null = null, forBox: Box | null = null, songs: MacFile[] | null = null, scanning = false, query = "", dragging = false;
-let current: Box | null = null, sound: Sound | null = null, wrong = "", notice = "", asking = false, removing = false, busy = false;
-let shown: Rect = { ...FULL }, volume = +(localStorage.getItem("volume") ?? 0.9), railAt = 0, listAt = 0, previewAt = 0, near = 0;
+type View = "player" | "room" | "songs";
+type Pane = "" | "make" | "change" | "list";
+let view: View = "player", pane: Pane = "";
+let skins: Skin[] = [], boxes: Box[] = [], skin: string = store.get("player", "quiet");
+let mac: Mac | null = null, songs: Songs | null = null, refused = false, asking = offered(), heard: Playing | null = null;
+const queue = new Queue(), deck = Object.assign(new Deck(), store.get("deck", {}));
+/** what plays without being in the list: another app's song, or an example being tried */
+let aside: Item | null = null;
+let known: Known | null = null, hearing: Promise<Analysis | null> | null = null, sound: Sound | null = null, worn: Box | null = null;
+let making: Making | null = null, agents: Agent[] | null = store.get<{ list: Agent[] } | null>("agents", null)?.list ?? null, agentsAt = store.get("agents", { at: 0 }).at, looking = false;
+let draft = { id: "", wish: "", fine: false, art: "", of: null as Cover | null, learning: false };
 let tune: { buffer: AudioBuffer; table: Analysis } | null = null;
+/** songs whose listener prefers the player to the theme, by the theme's id; themes that stopped with an error */
+const plain = new Set<string>(store.get<string[]>("plain", [])), broken = new Map<string, string>(), badSkins = new Set<string>();
+/** the turn for which the player is wanted in place of the theme, only this once */
+let peek = -1;
+let notice: { text: string; until: number } | null = null, near = 0, removing = false, undo = false, dragging = false;
+const now = (): Item | null => aside ?? queue.item;
+const level = () => (deck.muted ? 0 : deck.volume);
+const TUNE: Item = { id: "tune", kind: "tune", title: DEMO.title, artist: DEMO.artist, album: "", duration: DEMO.duration };
+const exampleItem = (b: Box): Item => ({ id: b.id, kind: "example", title: b.song.title, artist: b.song.artist, album: "", duration: b.song.duration });
+const fileItem = (f: MacFile): Item => { const g = fromName(f.name); return { id: f.id, kind: "file", title: f.title ?? g.title, artist: f.artist ?? g.artist, album: f.album ?? "", duration: f.duration ?? 0, file: f.id }; };
 
 const canvas = document.createElement("canvas");
 document.body.insertBefore(canvas, document.body.firstChild);
@@ -55,8 +63,7 @@ const renderer = new THREE.WebGPURenderer({ canvas, antialias: false });
 renderer.setPixelRatio(devicePixelRatio);
 renderer.setSize(innerWidth, innerHeight, false);
 await renderer.init();
-const stage = new Stage(renderer);
-const room = new Room(), shape = new Shape(stage, ui);
+const stage = new Stage(renderer), room = new Room(), shape = new Shape(stage, ui), SLEEVE = sleeve();
 stage.under = () => room.render(renderer);
 // Without a desktop behind it (a browser, a client that opens it in a window) it stands on a drawn one.
 if (!widget) {
@@ -67,505 +74,611 @@ addEventListener("resize", () => { renderer.setPixelRatio(devicePixelRatio); ren
 
 // ---- The stage
 
-const picture = async (c: Cover | null) => { if (!c) return null; try { return await createImageBitmap(new Blob([c.bytes], { type: c.mime })); } catch { return null; } };
-let opening = 0, on: unknown[] = [];
-/** Puts a theme on the stage; the one that shows stays until it is ready. `at`: where it will begin (s). */
-async function show(theme: Loaded, song: Song, o: { table?: Analysis | null; cover?: Cover | null; clock?: Box["clock"]; at?: number } = {}): Promise<boolean> {
-  const n = ++opening, what = [theme, song, o.table ?? null, o.cover ?? null];
-  if (stage.play && !wrong && what.every((x, i) => x === on[i])) return true;
-  const cover = await picture(o.cover ?? null);
-  if (n !== opening) return false;
+type Art = Cover | HTMLCanvasElement | null;
+interface Showing { table?: Analysis | null; cover?: Art; clock?: Box["clock"]; at?: number; deck?: Deck; memo?: Record<string, any> }
+let opening = 0, on: unknown[] = [], wrong = "";
+/** Puts a theme on the stage; what shows stays until it is ready. "late": something else was wanted meanwhile. */
+async function show(theme: Loaded, song: Song, o: Showing = {}): Promise<"ok" | "late" | "failed"> {
+  const n = ++opening, what = [theme, song, o.table ?? null, o.cover ?? null, o.deck ?? null];
+  if (stage.play && what.every((x, i) => x === on[i])) return "ok";
+  const cover = o.cover instanceof HTMLCanvasElement ? o.cover : await picture((o.cover as Cover) ?? null);
+  if (n !== opening) return "late";
   let next: Play | null = null;
   try {
-    next = stage.make(theme.fn, song, o.table ?? null, { cover, clock: o.clock ?? null });
+    next = stage.make(theme.fn, song, o.table ?? null, { cover, clock: o.clock ?? null, deck: o.deck, memo: o.memo });
     await stage.warm(next, o.at ?? 0);
-    if (n !== opening) { next.dispose(); return false; }
-    stage.put(next); on = what; wrong = ""; stage.fade = 0;
-    return true;
-  } catch (e) { next?.dispose(); if (n === opening) wrong = String((e as Error).stack ?? e).slice(0, 900); return false; }
+    if (n !== opening) { next.dispose(); return "late"; }
+    // the same player with another song does not come in anew
+    if (on[0] !== theme) stage.fade = 0;
+    stage.put(next); on = what;
+    return "ok";
+  } catch (e) { next?.dispose(); if (n !== opening) return "late"; wrong = String((e as Error).stack ?? e).slice(0, 900); console.warn("theme failed:", wrong); return "failed"; }
 }
-const tableFor = (b: Box) => b.table ?? (b.own ? null : tune?.table ?? null);
-/** The chosen box in the frame, silent, at its best moment. Its picture stands in until the box is ready. */
-async function preview(b: Box) {
-  previewAt = 0;
-  const veil = () => ui.querySelector<HTMLElement>(".veil");
-  if (await show(b.theme, b.song, { table: tableFor(b), cover: b.cover, clock: b.clock, at: Math.max(0, b.best - 3) })) veil()?.classList.add("up");
-}
-const onStage = (b: Box) => !!stage.play && on[0] === b.theme && on[1] === b.song;
 
-// ---- Views
+/** Counts what was opened; the stage is `dressed` for one of them, and rests until it is for the last. */
+let turn = 0, dressed = -1, fit: { box: Box; known: Known | null; length: number; out: Box | null } | null = null;
+const bareSongs = new WeakMap<Item, Song>(), NOTHING: Song = { id: "", title: "", artist: "", album: "", duration: 0, lines: [] };
+const boxOf = (it: Item | null): Box | null => (!it || it.kind === "tune" ? null : it.kind === "example" ? boxes.find((b) => b.id === it.id) ?? null : boxFor(boxes, it.title, it.artist) ?? null);
+/** The song's own theme, ready for the recording that plays; null: it has none, or cannot wear it now. */
+function suit(it: Item | null): Box | null {
+  const b = boxOf(it);
+  if (!b || peek === turn || plain.has(b.id) || broken.has(b.id)) return null;
+  if (it!.kind === "example") return { ...b, table: tune?.table ?? null };
+  if (fit?.box !== b || fit.known !== known || fit.length !== it!.duration) fit = { box: b, known, length: it!.duration, out: wear(b, known, it!.duration) };
+  return fit.out;
+}
+let example: Box | null = null;
+/** The song's theme if it has one, else the listener's player. */
+async function dress(): Promise<void> {
+  if (view !== "player") return;
+  const n = turn, it = now();
+  let b = suit(it);
+  if (b && it!.kind === "example") b = example?.id === b.id && example.theme === b.theme && example.table === b.table ? example : (example = b);
+  if (b) {
+    const r = await show(b.theme, b.song, { table: b.table, cover: b.cover, clock: b.clock, at: sound?.time() ?? 0 });
+    if (r === "late") return;
+    if (r === "failed") { broken.set(b.id, wrong); return dress(); }
+    worn = b;
+  } else {
+    const s = skins.find((x) => x.id === skin && !badSkins.has(x.id)) ?? skins.find((x) => !badSkins.has(x.id));
+    if (!s) return;
+    let song = NOTHING;
+    if (it?.kind === "tune") song = DEMO;
+    else if (it) { song = known?.song ?? bareSongs.get(it) ?? { id: "", title: it.title, artist: it.artist, album: it.album, duration: it.duration, lines: it.kind === "example" ? boxOf(it)!.song.lines : [] }; if (!known) bareSongs.set(it, song); }
+    const memo = store.get<Record<string, any>>("memo:" + s.id, {});
+    const r = await show(s.theme, song, { table: it?.kind === "tune" || it?.kind === "example" ? tune?.table : known?.table, cover: it?.kind === "tune" ? SLEEVE : known?.cover, deck, memo: memos[s.id] ??= memo, at: sound?.time() ?? 0 });
+    if (r === "late") return;
+    if (r === "failed") { badSkins.add(s.id); return dress(); }
+    worn = null;
+  }
+  if (n === turn) dressed = n;
+  toView();
+  render();
+}
+const memos: Record<string, Record<string, any>> = {};
+/** The recording has been listened to: what shows can move to it, without opening again. */
+function attach(table: Analysis) { const p = stage.play; if (view !== "player" || !p || dressed !== turn) return; p.meter.table = table; on[2] = table; if (worn) worn.table = table; }
+
+// ---- What plays
+
+let wants = false;
+function silence() { sound?.dispose(); sound = null; }
+function begin(s: Sound, at = 0) {
+  sound = s; s.volume(level()); s.onEnd = ended;
+  if (s.kind === "live") return;
+  equalise(deck.eq, deck.eqOn);
+  if (at) s.seek(at);
+  if (wants) s.play();
+}
+async function hear(buffer: AudioBuffer, song: Song): Promise<Analysis | null> {
+  return analyse(Array.from({ length: Math.min(2, buffer.numberOfChannels) }, (_, i) => buffer.getChannelData(i)), buffer.sampleRate, song.lines);
+}
+/** Whatever `now()` is: its theme or the player, its sound, and what can be found out about it. */
+async function open(play: boolean, at = 0): Promise<void> {
+  const it = now(), n = ++turn;
+  silence(); known = null; hearing = null; wants = play; removing = false;
+  if (pane === "make" && !making) pane = "";
+  if (pane === "change") pane = "";
+  sync(true); render();
+  if (!it) return dress();
+  if (it.kind === "tune" || it.kind === "example") {
+    void dress();
+    await tuned;
+    if (n !== turn || !tune) return;
+    const first = it.kind === "example" ? boxOf(it)?.song.lines[0]?.start ?? 0 : 0;
+    begin(new Recording(tune.buffer, tune.table, it.kind === "example" ? it.duration : 0), at || (first > 5 ? first - 3 : 0)); // nobody need sit through the intro of a song that is not playing
+    return;
+  }
+  const have = (await songs?.get(it)) ?? null;
+  if (n !== turn) return;
+  known = have;
+  void dress();
+  if (it.kind === "live") {
+    const f = new Following(mac!.now!, heard!); f.onWrong = (e) => say(e.message, 12); begin(f);
+    if (heard!.position === undefined && store.get("follow", false)) void mac!.now!.get().then((p) => { if (p && sound === f && same(p, it)) f.hear(p); }).catch(() => {});
+    if (!known) { known = await songs!.learn(it, {}); if (n === turn) { sync(); await dress(); } }
+    return;
+  }
+  let bytes: ArrayBuffer;
+  try { bytes = await mac!.music!.read(it.file!); } catch { if (n === turn) say(T.gone, 10); return; }
+  if (n !== turn) return;
+  const tags = flacTags(bytes), early = !known && it.duration ? songs!.learn(it, tags) : null;
+  let buffer: AudioBuffer;
+  try { buffer = await context().decodeAudioData(bytes); } catch (e) { if (n === turn) say(T.cannot, 10); return; }
+  if (n !== turn) return;
+  if (!it.duration) it.duration = buffer.duration;
+  begin(new Recording(buffer, null), at);
+  if (!known) {
+    const k = (early ? await early : await songs!.get(it) ?? await songs!.learn(it, tags));
+    if (n !== turn) return;
+    known = k; sync(); keepSoon();
+    await dress();
+    if (n !== turn) return;
+  }
+  const k = known;
+  if (k.table) return attach(k.table);
+  hearing = hear(buffer, k.song).then((t) => { if (t) { k.table = t; void songs!.keep(k, true).catch(() => {}); if (n === turn) attach(t); } return t; });
+}
+function load(i: number, play = true, at = 0) {
+  if (!queue.items[i]) return;
+  if (aside?.kind === "live" && play) hush();
+  aside = null; queue.at = i;
+  return open(play, at);
+}
+/** Theirs stops when ours begins. */
+function hush() { if (heard?.playing && mac?.now) { heard = { ...heard, playing: false }; void mac.now.toggle().catch(() => {}); } }
+function ended() {
+  if (aside) return;
+  const i = queue.next(deck.shuffle, deck.repeat, true);
+  if (i < 0) return;
+  if (i === queue.at) { sound?.seek(0); sound?.play(); } else void load(i);
+}
+const same = (p: { title: string; artist: string }, it: Item | null) => !!it && it.title === p.title && key(it.artist) === key(p.artist);
+function follow(p: Playing) {
+  heard = p;
+  if (sound?.kind !== "live" && sound?.playing()) sound.pause();
+  aside = { id: "live", kind: "live", title: p.title, artist: p.artist, album: p.album, duration: p.duration, app: p.app };
+  void open(true);
+}
+function toggle() {
+  const it = now();
+  if (!it) return go("songs");
+  if (!sound) { wants = !wants; return; }
+  if (sound.playing()) sound.pause(); else { if (sound.kind !== "live") hush(); wants = true; sound.play(); }
+  awake();
+}
+/** `t` in the theme's time */
+function seekTo(t: number) { if (sound) sound.seek(worn?.clock ? worn.clock.from(t) : t); }
+
+/** Adds songs; plays the first of them when `play`. */
+function add(list: Item[], play: boolean) {
+  if (!list.length) return;
+  if (queue.items.every((x) => x.kind === "tune")) { queue.items = []; queue.at = -1; }
+  const first = queue.add(list), fresh = queue.at < 0;
+  if (play) void load(first); else if (fresh && !aside) void load(0, false); else sync();
+  keepSoon();
+  if (view === "songs") render();
+}
+
+// ---- The deck
+
+const themed = new Map<string, boolean>();
+const track = (it: Item): Track => {
+  const k = it.title + "\n" + it.artist;
+  let t = themed.get(k);
+  if (t === undefined) themed.set(k, (t = !!boxOf(it)));
+  return { id: it.id, title: it.title, artist: it.artist, album: it.album, duration: it.duration, themed: t };
+};
+function sync(moved = false) {
+  deck.list = (aside ? [aside] : queue.items).map(track); deck.at = aside ? 0 : queue.at; deck.source = aside?.app ? NAMES[aside.app] : "here";
+  if (moved) toView();
+  deck.touch(); offerNow();
+}
+let goal = deck.scroll = 0;
+const seen = () => { const r = worn ? null : stage.play?.kit.controls_.rows; return r ? r.h / r.row : 8; };
+const lowest = () => Math.max(0, deck.list.length - Math.floor(seen()));
+/** The row that plays comes into view. */
+function toView() { const n = seen(), i = deck.at; if (i >= 0 && (i < goal || i > goal + n - 1)) goal = i - n / 2 + 0.5; goal = Math.max(0, Math.min(lowest(), goal)); }
+function saveDeck() { const { volume, muted, shuffle, repeat, eq, eqOn } = deck; store.set("deck", { volume, muted, shuffle, repeat, eq, eqOn }); }
+
+/** What the player says to the listener, and the one thing they can do about it. */
+function offer(): Offer | null {
+  const it = now(), b = boxOf(it), line = (text: string, action: string | null = null, progress: number | null = null): Offer => ({ text, action, progress });
+  if (notice) return line(notice.text);
+  if (asking) return null;
+  if (making) { const mine = sameSong(making.order.song, it), s = making.error ? T.failed : stepOf(making); return line(mine ? s : T.forOther(making.order.song.title, s), making.error ? T.why : T.watch, making.error ? null : making.share); }
+  if (!it) return mac ? line(T.nothing, T.addSongs) : null;
+  if (b && broken.has(b.id)) return line(T.broke, b.made && canMake() ? T.repair : null);
+  if (b && !suit(it) && (plain.has(b.id) || peek === turn)) return line(T.hasTheme(b.name), T.putOn);
+  if (!mac) return line(refused ? T.refused : T.onlyMac);
+  if (it.kind === "tune") return line(T.ownTune, T.addSongs);
+  if (b || !mac.agent) return null;
+  if (!agents || agents.some(ready)) return line(T.noTheme, T.makeOne);
+  const here = agents.find((a) => a.installed);
+  return here ? line(T.signIn(here.name), T.how) : line(T.noAgent, T.how);
+}
+const canMake = () => !!mac?.agent;
+const sameSong = (s: { title: string; artist: string }, it: Item | null) => !!it && sameTitle(s.title, it.title) && (!key(s.artist) || !key(it.artist) || key(s.artist).includes(key(it.artist)) || key(it.artist).includes(key(s.artist)));
+let offered_ = "";
+function offerNow() {
+  const o = offer(), s = JSON.stringify(o);
+  if (s === offered_) return;
+  const was = deck.offer; deck.offer = o; offered_ = s; deck.touch();
+  if (view !== "player" || !worn) return;
+  // under a theme it is a slip of its own
+  const text = ui.querySelector("[data-offer]");
+  if (text && o && was?.action === o.action) text.textContent = o.text; else render();
+}
+const under = () => { const o = deck.offer; return worn && o && (notice || making) ? o : null; };
+function say(text: string, seconds = 8) { notice = { text, until: performance.now() + seconds * 1000 }; awake(3000); offerNow(); if (view === "songs") render(); }
+
+// ---- What it does
+
+const NEXT = { off: "all", all: "one", one: "off" } as const;
+const host: Host = {
+  order(o: Order) {
+    switch (o) {
+      case "play": return toggle();
+      case "stop": if (sound?.kind === "live") sound.pause(); else if (sound) { sound.pause(); sound.seek(0); } return;
+      case "prev": case "next": {
+        if (aside?.kind === "live") return void mac!.now![o === "next" ? "next" : "previous"]().catch((e) => say(e.message, 12));
+        if (aside) return void load(queue.at);
+        if (o === "prev" && sound && sound.time() > 4) return sound.seek(0);
+        return void load(o === "next" ? queue.next(deck.shuffle, deck.repeat) : queue.prev(deck.shuffle));
+      }
+      case "shuffle": deck.shuffle = !deck.shuffle; return saveDeck();
+      case "repeat": deck.repeat = NEXT[deck.repeat]; return saveDeck();
+      case "mute": deck.muted = !deck.muted; sound?.volume(level()); return saveDeck();
+      case "eq": deck.eqOn = !deck.eqOn; equalise(deck.eq, deck.eqOn); return saveDeck();
+      case "songs": return go(mac ? "songs" : "room");
+      case "themes": return go("room");
+      case "offer": return accept();
+      case "pin": return widget?.pin(!widget.pinned);
+      case "size": { const i = SIZES.findIndex((k) => k === size()); return widget?.resize(SIZES[(i + 1) % SIZES.length]); }
+      case "close": silence(); return widget?.close();
+    }
+  },
+  seek(p) { if (stage.play) seekTo(p * stage.play.song.duration); },
+  slide(value, x) {
+    if (value === "volume") { deck.volume = x; deck.muted = false; sound?.volume(level()); }
+    else if (value.startsWith("eq")) { const v = x * 2 - 1; deck.eq[+value.slice(2)] = Math.abs(v) < 0.06 ? 0 : Math.max(-1, Math.min(1, v)); equalise(deck.eq, deck.eqOn); }
+    saveDeck();
+  },
+  pick(row) { if (!aside) void load(row); else if (aside.kind === "example") void load(queue.at); },
+};
+const size = () => (widget ? SIZES.reduce((a, x) => (Math.abs(x - widget!.size) < Math.abs(a - widget!.size) ? x : a)) : 1);
+/** The button beside the app's line. */
+function accept() {
+  const it = now(), b = boxOf(it);
+  if (making) { pane = "make"; return render(); }
+  if (!it || it.kind === "tune") return go("songs");
+  if (b && broken.has(b.id)) return void start(b, `It stopped while playing with this error; repair it and change nothing else:\n${broken.get(b.id)}`);
+  if (b) { plain.delete(b.id); store.set("plain", [...plain]); peek = -1; return void dress(); }
+  pane = "make"; if (draft.id !== it.id) draft = { ...draft, id: it.id, wish: "", art: "", of: null };
+  void ask(); render();
+}
+
+/** Which coding agents are here. Asked when it matters: each of them takes a moment to answer. */
+async function ask(force = false) {
+  if (!mac?.agent || looking || (!force && agents?.some(ready) && Date.now() - agentsAt < 600_000)) return;
+  looking = true;
+  try { agents = await mac.agent.status(); agentsAt = Date.now(); store.set("agents", { at: agentsAt, list: agents }); } catch (e) { say((e as Error).message, 12); }
+  looking = false; offerNow();
+  if (pane === "make" && !making) render();
+}
+const chosenAgent = (): Agent | undefined => { const id = store.get<AgentId | "">("agent", ""), l = agents?.filter(ready) ?? []; return l.find((a) => a.id === id) ?? l[0]; };
+
+async function start(changing: Box | null, wish: string) {
+  const it = now();
+  if (!mac?.agent || !it || (making && !making.error)) return;
+  if (!agents?.some(ready)) await ask(true);
+  const agent = chosenAgent();
+  if (!agent) { pane = "make"; return render(); }
+  const k = known, song = changing?.song ?? k?.song;
+  if (!song) return;
+  const m = (making = new Making(mac, renderer, { agent, song, table: changing?.table ?? k?.table ?? null, heard: changing ? null : hearing, cover: changing?.cover ?? k?.cover ?? null, audio: changing?.audio ?? it.file, wish, fine: draft.fine, changing }, () => { if (making === m) progress(); }));
+  pane = changing ? "" : "make"; peek = -1; render(); offerNow();
+  const b = await m.run();
+  if (making !== m) return;
+  if (b) {
+    making = null; if (m.limits) store.set("limits:" + agent.id, m.limits);
+    if (!boxes.includes(b)) boxes = [b, ...boxes];
+    plain.delete(b.id); broken.delete(b.id); store.set("plain", [...plain]); themed.clear(); fit = null;
+    if (pane === "make") pane = "";
+    sync();
+    if (sameSong(b.song, now())) await dress(); else say(T.finished(b.song.title), 15);
+  }
+  render(); offerNow();
+}
+let last_ = 0;
+/** What changes while it is being made, without drawing the page again. */
+function progress(force = false) {
+  const m = making, t = performance.now();
+  if (!m || (!force && t - last_ < 260)) return;
+  last_ = t; offerNow();
+  if (pane !== "make" || view !== "player") return;
+  if (!!m.error !== !!ui.querySelector("[data-act=forget]")) return render();
+  for (const [q, html] of Object.entries(told(m))) set(q, html);
+  const s = ui.querySelector<HTMLElement>("[data-shot]");
+  if (s && m.shot && s.dataset.shot !== String(m.shot.length)) { s.dataset.shot = String(m.shot.length); s.style.backgroundImage = `url(data:image/jpeg;base64,${m.shot})`; }
+}
+const set = (sel: string, html: string) => { const e = ui.querySelector(sel); if (e && e.innerHTML !== html) e.innerHTML = html; };
+
+/** The listener wrote another title or artist: look again. */
+let typed = 0;
+async function rename() {
+  const it = now(), n = turn;
+  if (!it || !songs) return;
+  draft.learning = true; words();
+  const k = await songs.learn(it, {}, true);
+  if (n !== turn) return;
+  k.table = known?.table ?? null; k.cover ??= known?.cover ?? null; known = k; draft.learning = false; if (k.table) void songs.keep(k, true).catch(() => {});
+  keepSoon(); themed.clear(); sync(); words(); art();
+  await dress();
+}
+const wordsLine = () => (draft.learning || !known ? T.wordsLooking : known.words.lines.length ? (known.words.timed ? T.wordsTimed : T.wordsPlain)(known.words.lines.length) : T.wordsNone);
+const words = () => set("[data-words]", wordsLine());
+/** A small cover for the pane: the client's page takes no large pictures in its styles. */
+function art() {
+  const c = known?.cover ?? null;
+  if (draft.of === c) return;
+  draft.of = c; draft.art = "";
+  if (c) void picture(c).then((b) => { if (!b || draft.of !== c) return; draft.art = "data:image/jpeg;base64," + shrink(b, 360); const e = ui.querySelector<HTMLElement>(".make .art"); if (e) { e.style.backgroundImage = `url(${draft.art})`; e.innerHTML = ""; } });
+}
+
+// ---- Pages
+
+let chosen = 0, rail = 0, previewAt = 0, was: Piece | null = null;
+let theirs: MacFile[] | null = null, query = "", scanning = false;
+const scrolls: Record<string, number> = { mine: 0, theirs: 0, slip: 0 };
+const pieces = (): Piece[] => [...skins.map((s) => ({ skin: s })), ...boxes.map((b) => ({ box: b }))];
+const found = () => (theirs ?? []).filter((s) => !query || `${s.title ?? s.name} ${s.artist ?? ""}`.toLowerCase().includes(query.toLowerCase()));
+/** Which song a theme can be shown with. */
+const can = (b: Box): "play" | "try" | "none" => (sameSongIn(b) >= 0 || boxOf(now()) === b || (b.made && b.audio && mac?.music) ? "play" : b.entry ? "try" : "none");
+const sameSongIn = (b: Box) => queue.items.findIndex((x) => boxOf(x) === b);
 
 function render() {
-  if (view === "home") home(); else if (view === "pick") pick(); else if (view === "sheet") sheet(); else if (view === "work") working(); else player();
-  if (dragging && view !== "player") ui.insertAdjacentHTML("beforeend", `<div class="dropping pane">${T.drop}</div>`);
+  const closes = !!widget;
+  if (view === "room") { const list = pieces(); ui.innerHTML = roomPage({ list, chosen, rail, up: isUp(list[chosen]), using: skin, mac: !!mac, agents: canMake(), removing, can: list[chosen]?.box ? can(list[chosen].box!) : "none", closes }); }
+  else if (view === "songs") ui.innerHTML = songsPage({ mine: queue.items, at: queue.at, scroll: scrolls.mine, theirs, found: found(), scroll2: scrolls.theirs, query, scanning, live: aside?.app ? NAMES[aside.app] : "", closes, now: !!mac?.now, notice: notice?.text ?? "" });
+  else {
+    ui.innerHTML = (worn ? themeTags({ change: worn.made && canMake() && !making, volume: sound?.kind === "live" ? null : level(), size: widget ? size() : null, pinned: !!widget?.pinned, asleep: near < performance.now() && !pane, offer: under() }) : "<section>") + paneHtml() + "</section>";
+    if (pane === "make" && !making) art();
+  }
+  if (dragging) ui.insertAdjacentHTML("beforeend", `<div class="dropping pane">${T.drop}</div>`);
 }
-
-const shut = () => (widget ? `<button class="shut" data-act="shut" title="${T.close}">×</button>` : "");
-const bar = (back = "") => `<div class="logo">Orgel</div><div class="edge">${back}${shut()}</div>`;
-function home() {
-  const b = boxes[chosen], h = b ? inRoom(b) : null, px = (n: number) => n.toFixed(1) + "px";
-  ui.innerHTML = `<section>${bar()}
-    ${b ? `<div class="about"><div class="kick">${b.made ? T.mine : T.example}${!b.made && b.own ? " · " + T.ownSong : ""}</div><h1>${esc(called(b).name)}</h1><h2>${esc(b.song.title)}<span>${esc(b.song.artist)}</span></h2><p>${esc(called(b).note)}</p>
-      <div class="acts"><button class="go" data-act="listen">${T.listen}</button>${mac?.claude && b.made ? `<button class="soft" data-act="change">${T.change}</button>` : ""}${mac && !b.made && !b.own ? `<button class="soft" data-act="bring">${T.bringMine}</button>` : ""}</div>
-      ${b.made ? `<div class="acts more"><button data-act="reveal">${T.reveal}</button><button data-act="remove">${removing ? T.removeSure : T.remove}</button></div>` : ""}</div>
-    <img class="veil${onStage(b) ? " up" : ""}" src="${b.poster}" style="left:${px(h!.x + (h!.w * b.box[0]) / 960)};top:${px(h!.y + (h!.h * b.box[1]) / 540)};width:${px((h!.w * (b.box[2] - b.box[0])) / 960)};height:${px((h!.h * (b.box[3] - b.box[1])) / 540)}">` : ""}
-    <div class="rail"><div class="track" style="transform:translateX(${-railAt}px)">
-      ${boxes.map((x, i) => `<button class="tile${i === chosen ? " on" : ""}" data-act="choose" data-i="${i}"><i style="background:${backdrop(x.theme.about.palette)}"><img src="${x.poster}"></i><b>${esc(x.song.title)}</b></button>`).join("")}
-      ${mac?.claude ? `<button class="tile new" data-act="new"><i>＋</i><b>${T.making}</b></button>` : ""}
-    </div></div>
-    ${heardLine()}
-    ${notice || (!mac && (macRefused || !offered())) ? `<div class="note pane">${esc(notice || (macRefused ? T.refused : T.onlyMac))}</div>` : ""}
-  </section>`;
+function paneHtml(): string {
+  if (pane === "list") return listPane(queue.items, aside ? -1 : queue.at, scrolls.slip);
+  if (pane === "change") return changePane(undo);
+  if (pane !== "make") return "";
+  if (making) return watchPane(making);
+  const it = now(), a = chosenAgent();
+  if (!it) return "";
+  return a ? makePane({ title: it.title, artist: it.artist, art: draft.art, words: wordsLine(), wish: draft.wish, fine: draft.fine, agents: agents!, agent: a, limits: a.id === "agy" ? null : store.get<Limits | null>("limits:" + a.id, null) }) : needPane(agents, looking);
 }
-function heardLine() {
-  if (!heard?.playing || !mac) return "";
-  const b = boxFor(boxes, heard.title, heard.artist);
-  return `<div class="heard"><span>${esc(T.elsewhere(heard.title))}</span><button data-act="${b ? "open-heard" : "make-heard"}">${b ? T.open : T.makeFor}</button></div>`;
+const isUp = (p?: Piece) => !!p && !!stage.play && on[0] === thing(p).theme && previewing;
+let previewing = false;
+/** The chosen thing in the room, silent, at its best moment. Its picture stands in until it is ready. */
+async function preview(p: Piece | undefined) {
+  if (!p) return;
+  previewAt = 0;
+  const t = thing(p), at = Math.max(0, t.best - 3), d = demoDeck();
+  const r = await show(t.theme, p.box ? p.box.song : { ...DEMO, title: d.track!.title, artist: d.track!.artist }, p.box ? { table: p.box.table ?? tune?.table, cover: p.box.cover, clock: p.box.clock, at } : { table: tune?.table, cover: SLEEVE, deck: d, memo: {}, at });
+  if (r === "ok" && view === "room") { previewing = true; ui.querySelector(".veil")?.classList.add("up"); }
 }
-
-function pick() {
-  const list = songs?.filter((s) => s.kind === "audio" && (!query || `${s.title ?? s.name} ${s.artist ?? ""}`.toLowerCase().includes(query.toLowerCase())));
-  ui.innerHTML = `<section class="pick">
-    ${bar(`<button data-act="home">${T.back}</button>`)}
-    <h1 class="title">${forBox ? esc(T.bring(forBox.song.title)) : T.whichSong}</h1>${forBox ? "" : `<div class="under">${T.whichNote}</div>`}
-    <div class="col" style="left:44px"><h2>${T.file}</h2><p>${T.fileNote}</p><button class="go" data-act="file">${T.pick}</button></div>
-    <div class="col" style="left:344px"><h2>${T.library}</h2>${songs ? (songs.length ? `<input data-in="query" placeholder="${T.search}" value="${esc(query)}"><div class="list" data-list><div class="in" style="transform:translateY(${-listAt}px)">${listHtml(list!)}</div></div>` : `<p>${T.libraryEmpty}</p><button class="soft" data-act="library">${T.look}</button>`) : `<p>${T.libraryNote}</p><button class="soft" data-act="library">${scanning ? T.looking : T.look}</button>`}</div>
-    <div class="col" style="left:644px"><h2>${T.live}</h2><p>${T.liveNote}</p>${heard ? `<div class="song" style="height:44px"><b>${esc(heard.title)}</b><span>${esc(heard.artist)} · ${app(heard.app)}</span></div><div style="height:14px"></div><button class="go" data-act="heard">${T.use}</button>` : `<button class="soft" data-act="ask-live">${T.ask}</button>`}</div>
-    ${notice ? `<div class="note">${esc(notice)}</div>` : ""}</section>`;
+function choose(i: number) { const l = pieces(); chosen = Math.max(0, Math.min(l.length - 1, i)); removing = false; previewing = false; render(); void preview(l[chosen]); }
+function go(v: View) {
+  const from = view;
+  view = v; pane = ""; removing = false; previewing = false;
+  if (v === "player") { near = performance.now() + 2600; dressed = -1; void dress(); }
+  else opening++;
+  if (v === "room") { const l = pieces(), it = boxOf(now()); if (from === "player") { const i = l.findIndex((p) => (worn ? p.box === it : p.skin?.id === skin)); chosen = Math.max(0, i); rail = railTo(l, chosen); } void preview(l[chosen]); }
+  if (v === "songs" && theirs === null) void library();
+  render();
 }
-const listHtml = (l: MacFile[]) => l.slice(0, 400).map((s) => `<button class="song" data-act="song" data-id="${s.id}"><b>${esc(s.title ?? s.name)}</b><span>${s.protected ? T.locked : esc([s.artist, s.album].filter(Boolean).join(" · "))}</span></button>`).join("");
-
-const wordsLine = (d: Draft) => d.looking ? T.wordsLooking : d.words.lines.length ? (d.words.timed ? T.wordsTimed(d.words.lines.length) : T.wordsPlain(d.words.lines.length)) : T.wordsNone;
-function sheet() {
-  const d = draft!, ready = exampleFor(boxes, d.title, d.artist), used = limits?.seven_day ?? limits?.weekly;
-  ui.innerHTML = `<section class="sheet">
-    ${bar(`<button data-act="new">${T.back}</button>`)}
-    <h1 class="title">${d.state === "reading" ? T.reading : esc(d.title || "—")}</h1>
-    <div class="art" ${d.art ? `style="background-image:url(${d.art})"` : ""}></div>
-    <div class="fields"><label>${T.titleLabel}</label><input data-in="title" value="${esc(d.title)}"><label>${T.artistLabel}</label><input data-in="artist" value="${esc(d.artist)}"><div class="small dim" data-words>${wordsLine(d)}</div></div>
-    <div class="want"><label>${T.wish}</label><textarea data-in="wish" maxlength="600" placeholder="${T.wishHint}">${esc(d.wish)}</textarea>
-      <div class="choice"><button data-act="quick" class="${d.fine ? "" : "on"}"><b>${T.quick}</b><span class="small">${T.quickNote}</span></button><button data-act="fine" class="${d.fine ? "on" : ""}"><b>${T.fine}</b><span class="small">${T.fineNote}</span></button></div>
-      ${d.state === "locked" ? `<div class="step">${T.locked}</div>` : `<button class="go" data-act="start">${T.start}</button>`}
-      <div class="small dim" style="margin-top:12px">${T.quota}${used ? "<br>" + T.quotaUsed(percent(used.used), when(used.resetsAt)) : ""}</div></div>
-    ${ready && !ready.own ? `<div class="have"><span>${esc(T.ready(called(ready).name))}</span><button class="soft" data-act="use-ready">${T.useReady}</button></div>` : ""}
-    ${notice ? `<div class="note">${esc(notice)}</div>` : ""}</section>`;
+async function library() {
+  if (scanning || !mac?.music) return;
+  scanning = true; if (view === "songs") render();
+  try { theirs = await mac.music.library(); } catch (e) { theirs = []; say((e as Error).message, 12); }
+  scanning = false; if (view === "songs") render();
 }
-const percent = (x: number) => Math.round(x <= 1 ? x * 100 : x);
-const when = (t?: number | null) => (t ? new Date(t * (t < 1e12 ? 1000 : 1)).toLocaleDateString("en", { month: "short", day: "numeric", hour: "numeric" }) : "");
-
-function working() {
-  const w = work!, p = w.progress, c = p?.concept ?? (w.loaded ? { name: w.loaded.about.name, idea: w.loaded.about.note, palette: w.loaded.about.palette } : null);
-  ui.innerHTML = `<section>${bar(" ")}
-    <div class="about"><div class="kick" data-step></div>
-      <h1 data-name>${esc(c?.name ?? w.song.title)}</h1><h2>${esc(w.song.title)}<span>${esc(w.song.artist)}</span></h2><p data-idea>${esc(c?.idea ?? "")}</p><div class="chips" data-chips>${chips(c?.palette)}</div>
-      <p class="says" data-says></p>
-      <div class="acts">${w.error ? `<button class="go" data-act="again">${T.again}</button>` : ""}<button class="soft" data-act="stop">${w.error ? T.back : T.cancel}</button></div></div>
-    <div class="tape" data-tape></div></section>`;
-  progress();
-}
-const chips = (l?: string[]) => (l ?? []).map((x) => `<i style="background:${esc(x)}"></i>`).join("");
-const set = (sel: string, html: string) => { const e = ui.querySelector(sel); if (e && e.innerHTML !== html) e.innerHTML = html; };
-let told = 0;
-/** What changes while Claude works, without drawing the page again. */
-function progress(force = true) {
-  const w = work;
-  if (!w || view !== "work") return;
-  const now = Date.now();
-  if (!force && now - told < 280) return;
-  told = now;
-  const p = w.progress, rows = p?.code ? p.code.split("\n") : [];
-  const step = w.error ? T.failed : w.hearing < 1 ? T.hearing : !p || p.step === "thinking" ? T.thinking : p.step === "writing" ? T.writing(rows.length) : p.step === "trying" ? T.trying : p.step === "fixing" ? T.fixing : p.step === "looking" ? T.lookingAt(Math.max(1, p.round), Math.max(1, p.rounds)) : T.done;
-  set("[data-step]", `${esc(step)}　${T.minutes((now - w.since) / 1000)}`);
-  const c = p?.concept;
-  if (c && !w.changing) { set("[data-name]", esc(c.name)); set("[data-idea]", esc(c.idea)); set("[data-chips]", chips(c.palette)); }
-  set("[data-says]", esc(w.error || p?.says || (w.loaded && p?.step !== "done" && !w.changing ? T.first : "")).slice(0, 420));
-  if (rows.length) { const e = ui.querySelector("[data-tape]"), t = rows.slice(-5).map((r) => r.slice(0, 190)).join("\n"); if (e && e.textContent !== t) e.textContent = t; }
-}
-
-function player() {
-  const b = current!, size = widget ? SIZES.reduce((a, x) => (Math.abs(x - widget!.size) < Math.abs(a - widget!.size) ? x : a)) : 0;
-  const note = wrong ? `<span>${T.broke}</span>${b.made && mac?.claude ? `<button class="soft" data-act="repair">${T.repair}</button>` : ""}`
-    : notice ? esc(notice)
-    : !b.own ? `<span>${T.tuneNote}</span>${mac ? `<button class="soft" data-act="${heardHere(b) ? "use-heard" : "bring"}">${esc(heardHere(b) ? T.follow(app(heard!.app)) : T.bring(b.song.title))}</button>` : ""}` : "";
-  ui.innerHTML = `<section class="player${near > performance.now() || asking ? "" : " off"}">
-    <div class="tags"><button class="tag" data-act="home">${T.shelf}</button>${mac?.claude && b.made ? `<button class="tag" data-act="ask">${T.change}</button>` : ""}
-      ${sound && sound.kind !== "live" ? `<div class="tag vol" data-vol>${T.volume}<span><i></i><u style="width:${volume * 70}px"></u><s style="left:${volume * 70}px"></s></span></div>` : ""}
-      ${widget ? `<div class="tag sizes">${SIZES.map((k, i) => `<button data-act="size" data-k="${k}" class="${k === size ? "on" : ""}" style="font-size:${9 + i * 2}px">A</button>`).join("")}</div><button class="tag${widget.pinned ? " on" : ""}" data-act="pin">${widget.pinned ? T.pinned : T.pin}</button><button class="tag" data-act="shut">${T.close}</button>` : ""}</div>
-    ${asking ? `<div class="ask pane"><label>${T.changeWhat}</label><textarea data-in="ask" maxlength="600" placeholder="${T.changeHint}"></textarea><div class="acts"><button class="go" data-act="do-change">${T.changeGo}</button><button class="soft" data-act="undo">${T.undo}</button><button class="soft" data-act="ask">${T.close}</button></div></div>` : ""}
-    ${note ? `<div class="note pane${notice || wrong ? " stay" : ""}">${note}</div>` : ""}</section>`;
-}
-const heardHere = (b: Box) => !!heard && boxFor([b], heard.title, heard.artist) === b;
 /** The cursor is on the thing: its tags come out, and stay a little after it left. */
-function awake(ms = 1600) { near = performance.now() + ms; if (view === "player") ui.querySelector(".player")?.classList.remove("off"); }
-
-function go(v: View) { if (v === "player") near = performance.now() + 2600; view = v; notice = ""; removing = false; asking = false; busy = false; render(); }
-let noticeTimer = 0;
-function say(s: string, seconds = 8) { notice = s; render(); clearTimeout(noticeTimer); noticeTimer = setTimeout(() => { if (notice === s) { notice = ""; render(); } }, seconds * 1000) as any; }
-
-// ---- Playing
-
-function silence() { sound?.dispose(); sound = null; }
-async function listen(b: Box) {
-  if (busy) return;
-  busy = true;
-  try {
-    silence();
-    current = b; asking = false; go("player"); busy = true;
-    if (b.own && b.audio && mac?.music) {
-      let bytes: ArrayBuffer;
-      try { bytes = await mac.music.read(b.audio); } catch { say(T.localGone, 12); return; }
-      const buffer = await context().decodeAudioData(bytes);
-      if (current !== b) return;
-      if (!b.table) { b.table = await hear(buffer, b.song); await save(mac, b, { real: unbend(b), table: b.table }).catch(() => {}); }
-      await show(b.theme, b.song, { table: b.table, cover: b.cover, clock: b.clock });
-      start(new Recording(buffer, b.table));
-    } else if (b.own) {
-      await show(b.theme, b.song, { cover: b.cover, clock: b.clock });
-      if (heardHere(b)) follow(heard!); else say(T.needsWatch, 20);
-    } else {
-      await show(b.theme, b.song, { table: tune!.table });
-      start(new Recording(tune!.buffer, tune!.table, b.song.duration));
-      if (b.song.lines[0]?.start > 5) sound?.seek(b.song.lines[0].start - 3); // a sample need not sit through the intro of a song that is not playing
-    }
-  } catch (e) { say((e as Error).message, 15); } finally { busy = false; }
-}
-function start(s: Sound) { if (view !== "player") { s.dispose(); return; } sound = s; s.volume(volume); s.onEnd = () => { /* it rests at its end, as a box does */ }; s.play(); render(); }
-function follow(p: Playing) { silence(); const f = new Following(mac!.now!, p); f.onWrong = (e) => say(e.message, 15); sound = f; render(); if (p.position === undefined) void mac!.now!.get().then((q) => { if (q && sound === f) f.hear(q); }).catch((e) => say(e.message, 15)); }
-/** The song in its own recording's times, as it is saved. */
-function unbend(b: Box): Song {
-  if (!b.clock) return { ...b.song, parts: b.made ? b.song.parts : undefined };
-  const f = (t: number) => b.clock!.from(t);
-  return { ...b.song, parts: undefined, duration: b.table ? b.table.n / 60 : f(b.song.duration), lines: b.song.lines.map((l) => ({ ...l, start: f(l.start), end: f(l.end), chars: l.chars.map((c) => ({ ...c, start: f(c.start), end: f(c.end) })) })) };
-}
-async function hear(buffer: AudioBuffer, song: Song, onProgress?: (p: number) => void): Promise<Analysis | null> {
-  const channels = Array.from({ length: Math.min(2, buffer.numberOfChannels) }, (_, i) => buffer.getChannelData(i));
-  return analyse(channels, buffer.sampleRate, song.lines, onProgress);
-}
-function toggle() { if (!sound) return; if (sound.playing()) sound.pause(); else sound.play(); awake(); }
-/** `t` in the theme's time */
-function seekTo(t: number) { if (sound) sound.seek(current?.clock ? current.clock.from(t) : t); }
-
-// ---- Choosing a song
-
-async function fromFile(f: MacFile) {
-  if (!mac?.music || busy) return;
-  if (f.protected) return say(T.locked);
-  busy = true;
-  const guess = fromName(f.name), d: Draft = { title: f.title ?? guess.title, artist: f.artist ?? guess.artist, album: f.album ?? "", duration: f.duration ?? 0, audio: f.id, words: NONE, cover: null, art: "", state: "reading", looking: true, wish: draft?.wish ?? "", fine: draft?.fine ?? false };
-  draft = d; go("sheet"); busy = true;
-  try {
-    const [info, bytes] = await Promise.all([mac.music.info(f.id), mac.music.read(f.id)]);
-    const tags = /\.flac$/i.test(f.name) ? flacTags(bytes) : {};
-    d.title = info.title ?? tags.title ?? d.title; d.artist = info.artist ?? tags.artist ?? d.artist; d.album = info.album ?? tags.album ?? d.album;
-    d.buffer = await context().decodeAudioData(bytes); d.duration = d.buffer.duration;
-    const lyrics = info.lyrics ?? tags.lyrics;
-    if (lyrics) d.words = wordsFrom(lyrics, d.duration);
-    if (info.artwork) { const a = await mac.music.artwork(f.id); if (a) setCover(d, { bytes: a, mime: new Uint8Array(a)[0] === 0x89 ? "image/png" : "image/jpeg" }); } else if (tags.cover) setCover(d, tags.cover);
-    d.state = "ready";
-    if (forBox && draft === d) return void (await give(forBox));
-  } catch (e) { d.state = f.protected ? "locked" : d.buffer ? "ready" : "locked"; notice = (e as Error).message; }
-  finally { busy = false; }
-  await look(d);
-}
-async function fromLive(p: Playing) {
-  const d: Draft = { title: p.title, artist: p.artist, album: p.album, duration: p.duration, live: p, words: NONE, cover: null, art: "", state: "ready", looking: true, wish: draft?.wish ?? "", fine: draft?.fine ?? false };
-  draft = d;
-  if (forBox) return void (await give(forBox));
-  go("sheet"); await look(d);
-}
-function setCover(d: Draft, c: Cover) {
-  d.cover = c;
-  // a small one to look at: the client's page takes no large pictures in its styles
-  void picture(c).then((b) => { if (!b || d.cover !== c) return; d.art = "data:image/jpeg;base64," + shrink(b, 420); const a = view === "sheet" && draft === d ? ui.querySelector<HTMLElement>(".art") : null; if (a) a.style.backgroundImage = `url(${d.art})`; });
-}
-let lookup = 0;
-/** Words and cover for what the sheet says now. */
-async function look(d: Draft) {
-  const n = ++lookup;
-  d.looking = true;
-  if (draft === d && view === "sheet") render();
-  const [w, c] = await Promise.all([d.words.timed && d.words.from === "file" ? d.words : findWords(mac!, d.title, d.artist, d.duration).catch(() => NONE), d.cover ?? findCover(mac!, d.title, d.artist).catch(() => null)]);
-  if (n !== lookup) return;
-  if (w.timed || !d.words.lines.length) d.words = w;
-  if (c && !d.cover) setCover(d, c);
-  d.looking = false;
-  if (draft === d && view === "sheet") { if (document.activeElement && /INPUT|TEXTAREA/.test((document.activeElement as HTMLElement).tagName)) { set("[data-words]", wordsLine(d)); const a = ui.querySelector<HTMLElement>(".art"); if (a && d.art) a.style.backgroundImage = `url(${d.art})`; } else render(); }
-}
-const songOf = (d: Draft): Song => ({ id: "", title: d.title.trim(), artist: d.artist.trim(), album: d.album, duration: d.duration || (d.words.lines.at(-1)?.end ?? 200) + 10, lines: d.words.lines });
-
-/** The person's song goes into an example's box. */
-async function give(b: Box) {
-  const d = draft!;
-  forBox = null;
-  say(d.buffer ? T.hearing : T.wordsLooking, 60);
-  await look(d);
-  const real = { ...songOf(d), title: b.song.title, artist: b.song.artist }, table = d.buffer ? await hear(d.buffer, real) : null, own = giveSong(b, real, { audio: d.audio, table, cover: d.cover });
-  boxes = boxes.map((x) => (x.id === b.id ? own : x));
-  const id = await freeId(mac!, real).catch(() => real.title);
-  await save(mac!, { ...own, id }, { real, table }).catch((e) => say(e.message));
-  chosen = boxes.indexOf(own);
-  busy = false;
-  await listen(own);
-}
-
-// ---- Making
-
-async function ready(): Promise<boolean> {
-  const s = await mac!.claude!.status();
-  if (s.installed && s.signedIn) return true;
-  say(s.installed ? T.signedOut + (s.problem ? ` (${s.problem})` : "") : T.noClaude, 30);
-  return false;
-}
-async function make(d: Draft) {
-  if (busy) return;
-  busy = true;
-  if (!(await ready())) { busy = false; return; }
-  const song = songOf(d), w: Work = { draft: d, song, table: null, progress: null, since: Date.now(), loaded: null, error: "", changing: null, stop: () => {}, hearing: d.buffer ? 0 : 1 };
-  await run(w, async (facts, session, trial) => {
-    const m = new Maker(session, trial, facts, { looks: d.fine ? 4 : 2, onProgress: (p) => { if (work === w) { w.progress = p; progress(false); } }, onTheme: (s) => void firstLook(w, s) });
-    return m.make();
-  }, async (source) => {
-    const theme = loadTheme(source), at = moments({ song: w.song, sections: w.song.parts! }), best = (at.find((x) => x.what === "last chorus") ?? at.find((x) => x.what === "first chorus") ?? at[Math.floor(at.length / 2)])?.t ?? 10;
-    const b: Box = { id: await freeId(mac!, w.song), made: true, theme, name: theme.about.name || w.progress?.concept?.name || song.title, note: theme.about.note || w.progress?.concept?.idea || "", song: w.song, own: true, clock: null, audio: d.audio, table: w.table, cover: d.cover, poster: "", box: [180, 60, 780, 500], best, wish: d.wish };
-    await finish(b, source);
-    boxes = [b, ...boxes]; chosen = 0;
-    return b;
-  });
-}
-async function change(b: Box, wish: string) {
-  if (busy) return;
-  busy = true;
-  if (!(await ready())) { busy = false; return; }
-  const d: Draft = { title: b.song.title, artist: b.song.artist, album: b.song.album, duration: b.song.duration, audio: b.audio, words: NONE, cover: b.cover, art: "", state: "ready", looking: false, wish, fine: false };
-  const w: Work = { draft: d, song: b.song, table: b.table, progress: null, since: Date.now(), loaded: b.theme, error: "", changing: b, stop: () => {}, hearing: 1 };
-  await run(w, (facts, session, trial) => new Maker(session, trial, facts, { onProgress: (p) => { if (work === w) { w.progress = p; progress(false); } }, onTheme: (s) => void firstLook(w, s) }).change(b.theme.source, wish), async (source) => {
-    b.theme = loadTheme(source); b.name = b.theme.about.name || b.name; b.note = b.theme.about.note || b.note;
-    await finish(b, source);
-    return b;
-  });
-}
-async function finish(b: Box, source: string) {
-  const trial = new StageBench(renderer, b.song, b.table, await picture(b.cover)), p = await trial.portrait(source, b.best);
-  if (p) { b.poster = p.url; b.box = p.box; }
-  trial.dispose();
-  await save(mac!, b, { real: b.song, theme: source, poster: b.poster, table: b.table });
-}
-async function firstLook(w: Work, source: string) {
-  if (work !== w) return;
-  w.loaded = loadTheme(source);
-  await show(w.loaded, w.song, { table: w.table, cover: w.draft.cover });
-  // where the song is now, not from its beginning: it has been playing
-  progress();
-}
-/** Song and Claude together, from the first word to the last. */
-async function run(w: Work, job: (facts: Facts, session: any, trial: StageBench) => Promise<string>, done: (source: string) => Promise<Box>) {
-  const d = w.draft, wasPlaying = w.changing ? sound?.time() ?? 0 : 0;
-  silence();
-  work = w; go("work"); busy = true;
-  let stopped = false, session: { close(): void } | null = null, trial: StageBench | null = null;
-  w.stop = () => { stopped = true; session?.close(); trial?.dispose(); };
-  try {
-    if (d.audio && !d.buffer && mac!.music) d.buffer = await context().decodeAudioData(await mac!.music.read(d.audio));
-    // While Claude thinks, the song plays in the plain box.
-    if (!w.loaded && bench) await show(bench, w.song, { cover: d.cover });
-    if (d.buffer) { sound = new Recording(d.buffer, w.table); sound.volume(volume * 0.8); sound.seek(wasPlaying); sound.play(); }
-    if (d.buffer && !w.table) {
-      w.table = await hear(d.buffer, w.song, (p) => { w.hearing = Math.min(0.99, p); progress(false); });
-      w.hearing = 1;
-      if (work === w && bench && !w.loaded) await show(bench, w.song, { table: w.table, cover: d.cover });
-    }
-    if (stopped) return;
-    w.song = { ...w.song, parts: w.song.parts ?? (w.table?.sections.length ? w.table.sections : partsOf(w.song.lines, w.song.duration)) };
-    const cover = await picture(d.cover);
-    trial = new StageBench(renderer, w.song, w.table, cover);
-    const guide = await assets.text("guide.md"), talk = await mac!.claude!.open({ system: guide, model: "opus", effort: d.fine ? "high" : "medium" });
-    session = talk;
-    const energy = w.table ? Array.from({ length: 60 }, (_, i) => w.table!.energy[Math.min(w.table!.n - 1, Math.floor(((i + 0.5) / 60) * w.table!.n))] / 255) : undefined;
-    const small = cover ? { mime: "image/jpeg", data: shrink(cover) } : null;
-    const facts: Facts = { song: w.song, sections: w.song.parts!, bpm: w.table?.bpm ?? w.song.bpm ?? 0, hasSound: !!w.table, energy, cover: small, colors: undefined, wish: d.wish };
-    const source = await job(facts, { say: async (parts: any, onText: any) => { const r = await talk.say(parts, onText); limits = r.limits ?? limits; return r.text; } }, trial);
-    if (stopped) return;
-    const at = sound?.time() ?? 0, b = await done(source);
-    talk.close(); trial.dispose();
-    work = null; busy = false;
-    // The song goes on in its own box.
-    current = b;
-    await show(b.theme, b.song, { table: b.table, cover: b.cover, clock: b.clock });
-    go("player");
-    if (!sound && heardHere(b)) follow(heard!); else if (sound && at < 0.1) sound.play();
-  } catch (e) {
-    session?.close(); trial?.dispose();
-    if (stopped) return;
-    w.error = e instanceof MakeError ? e.message : (e as Error).message;
-    busy = false;
-    if (work === w) render();
-  } finally { busy = false; }
-}
-function shrink(b: ImageBitmap, size = 640): string { const k = Math.min(1, size / Math.max(b.width, b.height)), c = document.createElement("canvas"); c.width = Math.round(b.width * k); c.height = Math.round(b.height * k); c.getContext("2d")!.drawImage(b, 0, 0, c.width, c.height); const s = c.toDataURL("image/jpeg", 0.85); return s.slice(s.indexOf(",") + 1); }
-
-// ---- Doing
+function awake(ms = 1600) { near = Math.max(near, performance.now() + ms); if (view === "player") ui.querySelector(".player")?.classList.remove("off"); }
 
 const acts: Record<string, (e: HTMLElement) => unknown> = {
-  home() { silence(); work = null; forBox = null; current = null; go("home"); if (boxes[chosen]) void preview(boxes[chosen]); },
-  choose(e) { const i = +e.dataset.i!; if (i === chosen) return listen(boxes[i]); chosen = i; removing = false; render(); void preview(boxes[i]); },
-  shut() { silence(); widget?.close(); },
-  size(e) { widget?.resize(+e.dataset.k!); }, pin() { widget?.pin(!widget.pinned); },
-  listen() { if (boxes[chosen]) void listen(boxes[chosen]); },
-  new() { forBox = null; go("pick"); if (!songs) void acts.library(ui); },
-  bring() { forBox = current ?? boxes[chosen]; silence(); go("pick"); },
-  async library() { if (scanning || !mac?.music) return; scanning = true; render(); try { songs = await mac.music.library(); } catch (e) { notice = (e as Error).message; } scanning = false; if (view === "pick") render(); },
-  async file() { const l = await mac!.music!.pick(), f = l.find((x) => x.kind === "audio"); if (f) await fromFile(f); },
-  song(e) { const f = songs?.find((x) => x.id === e.dataset.id); if (f) void fromFile(f); },
-  async "ask-live"() { try { const p = await mac!.now!.get(); if (p) { heard = p; render(); } else say(T.nobody); } catch (e) { say((e as Error).message, 15); } },
-  heard() { if (heard) void fromLive(heard); },
-  "make-heard"() { forBox = null; if (heard) void fromLive(heard); },
-  "open-heard"() { const b = heard && boxFor(boxes, heard.title, heard.artist); if (!b) return; chosen = boxes.indexOf(b); if (b.own) void listen(b); else { forBox = b; void fromLive(heard!); } },
-  "use-heard"() { if (heard && current) { forBox = current; void fromLive(heard); } },
-  "use-ready"() { const b = exampleFor(boxes, draft!.title, draft!.artist); if (b) void give(b); },
-  quick() { draft!.fine = false; render(); }, fine() { draft!.fine = true; render(); },
-  start() { if (draft?.state === "ready" && draft.title.trim()) void make(draft); },
-  stop() { const w = work; w?.stop(); if (w?.changing) { work = null; void listen(w.changing); } else acts.home(ui); },
-  again() { const w = work!; work = null; busy = false; if (w.changing) void change(w.changing, w.draft.wish); else void make(w.draft); },
-  change() { const b = boxes[chosen]; void listen(b).then(() => { asking = true; render(); }); },
-  ask() { asking = !asking; render(); if (asking) ui.querySelector("textarea")?.focus(); },
-  "do-change"() { const s = ui.querySelector<HTMLTextAreaElement>(".ask textarea")!.value.trim(); if (s && current) void change(current, s); },
-  repair() { if (current) void change(current, `It stopped while playing with this error; repair it and change nothing else:\n${wrong}`); },
-  async undo() {
-    const b = current!, old = await mac!.files!.read(`${b.id}/theme.before.js`);
-    if (!old) return;
-    b.theme = loadTheme(old); b.name = b.theme.about.name || b.name; await finish(b, old);
-    await show(b.theme, b.song, { table: b.table, cover: b.cover, clock: b.clock }); asking = false; render();
+  back() { go("player"); }, close() { host.order("close"); },
+  prev() { host.order("prev"); }, next() { host.order("next"); }, themes() { host.order("themes"); }, offer() { accept(); },
+  songs() { host.order("songs"); }, pin() { host.order("pin"); }, scale(e) { widget?.resize(+e.dataset.k!); },
+  "shut-pane"() { pane = ""; render(); },
+  // the room
+  choose(e) { const i = +e.dataset.i!; if (i !== chosen) choose(i); else main(); },
+  use() { const s = pieces()[chosen]?.skin; if (!s) return; skin = s.id; store.set("player", skin); peek = turn; go("player"); },
+  wear() {
+    const b = pieces()[chosen]?.box;
+    if (!b) return;
+    plain.delete(b.id); store.set("plain", [...plain]); broken.delete(b.id); peek = -1;
+    if (boxOf(now()) === b && !(now()!.kind === "example" && !wants)) { go("player"); if (sound && !sound.playing() && sound.kind !== "live") { wants = true; sound.play(); } return; }
+    const i = sameSongIn(b);
+    view = "player"; pane = "";
+    if (i >= 0) return load(i);
+    if (b.made && b.audio) return add([{ id: b.audio, kind: "file", title: b.song.title, artist: b.song.artist, album: b.song.album, duration: b.song.duration, file: b.audio }], true);
+    hush(); aside = exampleItem(b); return open(true);
   },
-  reveal() { void mac!.files!.reveal(`${boxes[chosen].id}/theme.js`); },
-  async remove() { if (!removing) { removing = true; return render(); } const b = boxes[chosen]; await mac!.files!.remove(b.id); boxes = boxes.filter((x) => x !== b); chosen = Math.min(chosen, boxes.length - 1); acts.home(ui); },
+  "change-this"() { acts.wear(ui); acts.change(ui); },
+  reveal() { void mac!.files!.reveal(`${pieces()[chosen].box!.id}/theme.js`); },
+  async remove() {
+    if (!removing) { removing = true; return render(); }
+    const b = pieces()[chosen].box!;
+    await mac!.files!.remove(b.id);
+    boxes = boxes.filter((x) => x !== b); themed.clear(); fit = null; sync(); choose(chosen - 1);
+  },
+  // songs
+  async file() { try { add((await mac!.music!.pick()).filter((x) => x.kind === "audio" && !x.protected).map(fileItem), true); } catch (e) { say((e as Error).message); } },
+  library() { void library(); },
+  add(e) { const f = found()[+e.dataset.i!]; if (!f) return; if (f.protected) return say(T.locked); add([fileItem(f)], true); },
+  all() { add(found().filter((x) => x.kind === "audio" && !x.protected).map(fileItem), aside?.kind === "example" || !sound?.playing()); },
+  take(e) { void load(+e.dataset.i!); render(); },
+  cut(e) { const i = +e.dataset.i!, mine = i === queue.at && !aside; const plays = !!sound?.playing(); queue.remove(i); if (mine) void open(plays && !!queue.item); else sync(); keepSoon(); render(); },
+  clear() { queue.items = []; queue.at = -1; scrolls.mine = 0; if (!aside) void open(false); else sync(); keepSoon(); render(); },
+  async follow() {
+    try { const p = heard?.playing ? heard : await mac!.now!.get(); store.set("follow", true); if (p) { follow(p); go("player"); } else say(T.nobody); } catch (e) { say((e as Error).message, 15); }
+  },
+  "mine-again"() { hush(); aside = null; void open(false); render(); },
+  // under a theme
+  list() { pane = pane === "list" ? "" : "list"; if (pane) scrolls.slip = Math.max(0, Math.min(queue.items.length * 36 - 288, queue.at * 36 - 110)); render(); },
+  classic() { const b = boxOf(now()); if (!b) return; plain.add(b.id); store.set("plain", [...plain]); void dress(); },
+  async change() { pane = pane === "change" ? "" : "change"; render(); const b = boxOf(now()); undo = !!b && !!(await mac?.files?.read(`${b.id}/theme.before.js`).catch(() => null)); if (pane === "change" && undo) { const t = ui.querySelector("textarea")?.value; render(); const e = ui.querySelector("textarea"); if (e && t) e.value = t; } ui.querySelector("textarea")?.focus(); },
+  "do-change"() { const s = ui.querySelector<HTMLTextAreaElement>(".ask textarea")!.value.trim(), b = boxOf(now()); if (s && b) void start(b, s); },
+  async undo() {
+    const b = boxOf(now()), old = b && (await mac!.files!.read(`${b.id}/theme.before.js`));
+    if (!b || !old) return;
+    await mac!.files!.write(`${b.id}/theme.before.js`, b.theme.source); await mac!.files!.write(`${b.id}/theme.js`, old);
+    b.theme = loadTheme(old); b.name = b.theme.about.name || b.name; fit = null; pane = ""; broken.delete(b.id);
+    await dress();
+  },
+  // making
+  agent(e) { const a = agents?.find((x) => x.id === e.dataset.id); if (a && ready(a)) { store.set("agent", a.id); render(); } },
+  quick() { draft.fine = false; render(); }, fine() { draft.fine = true; render(); },
+  start() { if (known && now()?.title.trim()) void start(null, draft.wish.trim()); },
+  again() { const o = making!.order; making = null; if (sameSong(o.song, now())) void start(o.changing, o.wish); else { pane = ""; render(); offerNow(); } },
+  forget() { making = null; pane = ""; render(); offerNow(); },
+  "stop-making"() { making?.stop(); making = null; pane = ""; render(); offerNow(); },
+  "look-again"() { void ask(true); render(); },
 };
+/** What the chosen thing's main button does. */
+const main = () => { const p = pieces()[chosen]; if (p?.skin) acts.use(ui); else if (p?.box && can(p.box) !== "none") acts.wear(ui); };
+
+// ---- The hand
+
 ui.addEventListener("click", (e) => {
   const at = (e.target as HTMLElement).closest?.("[data-act]") as HTMLElement | null;
   if (at) { e.stopPropagation(); void acts[at.dataset.act!]?.(at); }
 });
-let typed = 0;
 ui.addEventListener("input", (e) => {
-  const at = e.target as HTMLInputElement, name = at.dataset.in;
-  if (name === "query") { query = at.value; listAt = 0; const l = songs!.filter((s) => s.kind === "audio" && `${s.title ?? s.name} ${s.artist ?? ""}`.toLowerCase().includes(query.toLowerCase())), box = ui.querySelector<HTMLElement>(".list .in"); if (box) { box.style.transform = ""; box.innerHTML = listHtml(l); } }
-  else if (draft && (name === "title" || name === "artist")) { draft[name] = at.value; clearTimeout(typed); const d = draft; typed = setTimeout(() => { if (d.words.from !== "file") d.words = NONE; void look(d); }, 900) as any; }
-  else if (draft && name === "wish") draft.wish = at.value;
+  const at = e.target as HTMLInputElement, name = at.dataset.in, it = now();
+  if (name === "query") { query = at.value; scrolls.theirs = 0; list("theirs"); }
+  else if (name === "wish") draft.wish = at.value;
+  else if (it && (name === "title" || name === "artist")) { it[name] = at.value; clearTimeout(typed); typed = setTimeout(() => void rename(), 900) as any; }
 });
+/** One list, drawn again where it is now. */
+function list(name: string) {
+  const e = ui.querySelector<HTMLElement>(`[data-list="${name}"]`), h = name === "slip" ? 288 : name === "mine" ? MINE.h : THEIRS.h, l = name === "theirs" ? theirRows(found()) : mineRows(queue.items);
+  scrolls[name] = Math.max(0, Math.min(l.length * 36 - h, scrolls[name]));
+  if (e) e.innerHTML = rows(l, scrolls[name], { row: 36, h }, name === "theirs" ? "add" : "take", { on: name === "theirs" || aside ? -1 : queue.at, cut: name === "mine" });
+}
 addEventListener("wheel", (e) => {
-  if (view === "home") { railAt = Math.max(0, Math.min(Math.max(0, (boxes.length + (mac ? 1 : 0)) * STEP - ROW), railAt + e.deltaY + e.deltaX)); const t = ui.querySelector<HTMLElement>(".track"); if (t) t.style.transform = `translateX(${-railAt}px)`; }
-  else if (view === "pick") { const t = ui.querySelector<HTMLElement>(".list .in"); if (t) { listAt = Math.max(0, Math.min(Math.max(0, t.children.length * 37 - 222), listAt + e.deltaY)); t.style.transform = `translateY(${-listAt}px)`; } }
+  const at = (e.target as HTMLElement)?.closest?.<HTMLElement>("[data-list]")?.dataset.list ?? (view === "songs" ? (e.clientX * (960 / innerWidth) < 480 ? "mine" : "theirs") : pane === "list" ? "slip" : "");
+  if (at) { scrolls[at] += e.deltaY; list(at); }
+  else if (view === "room") { rail = Math.max(0, Math.min(railEnd(pieces()), rail + e.deltaY + e.deltaX)); const t = ui.querySelector<HTMLElement>(".track"); if (t) t.style.transform = `translateX(${-rail}px)`; }
+  else if (view === "player" && !worn) { const r = stage.play?.kit.controls_.rows; if (r) goal = Math.max(0, Math.min(lowest(), goal + e.deltaY / r.row)); }
 });
 addEventListener("keydown", (e) => {
   if (/INPUT|TEXTAREA/.test((document.activeElement as HTMLElement)?.tagName ?? "")) return;
-  if (e.code === "Escape") { if (asking) acts.ask(ui); else if (view === "player" || view === "pick") acts.home(ui); else if (view === "sheet") acts.new(ui); }
-  else if (view === "player" && e.code === "Space") { e.preventDefault?.(); if (!e.repeat) toggle(); }
-  else if (view === "player" && sound && (e.code === "ArrowLeft" || e.code === "ArrowRight")) { sound.seek(sound.time() + (e.code === "ArrowLeft" ? -5 : 5)); awake(); }
-  else if (view === "home" && (e.code === "ArrowLeft" || e.code === "ArrowRight")) { const i = Math.max(0, Math.min(boxes.length - 1, chosen + (e.code === "ArrowLeft" ? -1 : 1))); if (i !== chosen) { chosen = i; railAt = Math.max(0, Math.min((boxes.length + 1) * STEP - ROW, i * STEP - 300)); render(); void preview(boxes[i]); } }
-  else if (view === "home" && e.code === "Enter") acts.listen(ui);
+  const side = e.code === "ArrowLeft" ? -1 : e.code === "ArrowRight" ? 1 : 0, up = e.code === "ArrowUp" ? 1 : e.code === "ArrowDown" ? -1 : 0;
+  if (e.code === "Escape") { if (pane) acts["shut-pane"](ui); else if (view !== "player") go("player"); }
+  else if (e.code === "Space") { e.preventDefault?.(); if (!e.repeat) toggle(); }
+  else if (view === "room" && side) { choose(chosen + side); rail = railTo(pieces(), chosen); render(); }
+  else if (view === "room" && e.code === "Enter") main();
+  else if (view === "player" && side && sound) { sound.seek(sound.time() + side * 5); awake(); }
+  else if (view === "player" && up) host.slide("volume", Math.max(0, Math.min(1, deck.volume + up * 0.05)));
+  else if (view === "player" && e.code === "KeyN") host.order("next");
+  else if (view === "player" && e.code === "KeyP") host.order("prev");
 });
 
-// The pointer over the theme: its own play button and progress line
 const at = { x: 0, y: 0, down: false, inside: false };
-let dragSeek = false, dragVolume = false;
-const place = (e: { clientX: number; clientY: number }) => { const k = 960 / innerWidth; at.x = e.clientX * k - 480; at.y = 270 - e.clientY * (540 / innerHeight); at.inside = true; };
+let dragVolume = false, hot: Element | null = null;
 const onUi = (e: Event) => !!(e.target as HTMLElement)?.closest?.("[data-act],[data-vol],.pane");
+const place = (e: PointerEvent) => { at.x = e.clientX * (960 / innerWidth) - 480; at.y = 270 - e.clientY * (540 / innerHeight); at.inside = !onUi(e); };
 // (measured from its tag, which shape.tell() keeps measured: the client only guesses the place of what it is asked about for the first time)
-const setVolume = (x: number) => { const tag = ui.querySelector("[data-vol]")?.getBoundingClientRect(); if (!tag?.left) return; volume = Math.max(0, Math.min(1, (x - (tag.right - 82)) / 70)); localStorage.setItem("volume", String(volume)); sound?.volume(volume); for (const [q, p] of [[".vol u", "width"], [".vol s", "left"]] as const) { const e = ui.querySelector<HTMLElement>(q); if (e) e.style[p] = volume * 70 + "px"; } };
-/** Whether the cursor is on the thing the chosen box holds. */
-const onThing = () => { const b = boxes[chosen]; if (!b) return false; const h = inRoom(b), x = at.x + 480, y = 270 - at.y; return x > h.x + (h.w * b.box[0]) / 960 && x < h.x + (h.w * b.box[2]) / 960 && y > h.y + (h.h * b.box[1]) / 540 && y < FLOOR + 6; };
-let hot: Element | null = null;
+const setVolume = (x: number) => { const tag = ui.querySelector("[data-vol]")?.getBoundingClientRect(); if (!tag?.left) return; host.slide("volume", Math.max(0, Math.min(1, (x - (tag.right - 82)) / 70))); for (const [q, p] of [[".vol u", "width"], [".vol s", "left"]] as const) { const e = ui.querySelector<HTMLElement>(q); if (e) e.style[p] = deck.volume * 70 + "px"; } };
+/** Whether the cursor is on the thing in the room. */
+const onThing = () => { const p = pieces()[chosen]; if (!p) return false; const b = thing(p).box, h = inRoom(b), x = at.x + 480, y = 270 - at.y; return x > h.x + (h.w * b[0]) / 960 && x < h.x + (h.w * b[2]) / 960 && y > h.y + (h.h * b[1]) / 540 && y < FLOOR + 6; };
 addEventListener("pointermove", (e) => {
   place(e); if (!widget || widget.hovered) awake();
   const over = (e.target as HTMLElement)?.closest?.("[data-act]") ?? null;
   if (over !== hot) { hot?.classList.remove("hot"); over?.classList.add("hot"); hot = over; }
   if (dragVolume) return setVolume(e.clientX);
-  const p = stage.play;
-  if (dragSeek && p) { const q = p.along(at.x, at.y, true); if (q !== null) scrub = q; }
+  if (view === "player") stage.play?.drag(at.x, at.y, host);
 });
-let scrub: number | null = null;
 addEventListener("pointerdown", (e) => {
   place(e); at.down = true; awake();
   if (view !== "player") return;
   if ((e.target as HTMLElement)?.closest?.(".vol")) { dragVolume = true; return setVolume(e.clientX); }
-  if (onUi(e) || !stage.play) return;
-  const what = stage.play.hit(at.x, at.y);
-  if (what === "play") toggle(); else if (what === "seek") { dragSeek = true; scrub = stage.play.along(at.x, at.y, true); }
+  if (onUi(e) || !stage.play || dressed !== turn) return;
+  if (stage.play.down(at.x, at.y)) stage.play.drag(at.x, at.y, host);
 });
 addEventListener("pointerup", (e) => {
-  if (view === "home" && at.down && !onUi(e) && onThing()) acts.listen(ui);
+  if (view === "room" && at.down && !onUi(e) && onThing()) main();
   at.down = false; dragVolume = false;
-  if (dragSeek && scrub !== null && stage.play) seekTo(scrub * stage.play.song.duration);
-  dragSeek = false; scrub = null;
+  if (view === "player" && stage.play?.held) { stage.play.up(at.x, at.y, host); for (const [id, m] of Object.entries(memos)) store.set("memo:" + id, Object.fromEntries(Object.entries(m).filter(([, v]) => /number|string|boolean/.test(typeof v)))); }
 });
 widget?.onHover((over) => { if (over) awake(); else at.inside = false; });
-widget?.onChange(() => { if (view === "player") render(); });
+widget?.onChange(() => { deck.pinned = !!widget!.pinned; if (view === "player" && worn) render(); });
 
 // ---- Every frame
 
-let last = performance.now(), told2 = 0, was: Box | undefined, made: { of: Play; box: Box["box"] } | null = null;
+const shown: Rect = { ...FULL };
+let last = performance.now(), tick = 0, slow = 0, rest = 0;
 function frame() {
   requestAnimationFrame(frame);
-  const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000);
-  last = now;
+  const t0 = performance.now(), dt = Math.min(0.1, (t0 - last) / 1000), p = stage.play;
+  last = t0;
   if (sound instanceof Recording) sound.tick();
-  const b = boxes[chosen], want = view === "home" && b ? inRoom(b) : view === "work" ? (made && made.of === stage.play ? inRoom(made) : WORK) : FULL, k = 1 - Math.exp(-dt / 0.14), hidden = view === "pick" || view === "sheet" || (view === "home" && !!b && !onStage(b)) || (view === "work" && on[0] !== (work?.loaded ?? bench)) || (view === "player" && !!current && !onStage(current));
-  if (view === "home" && was !== b) { was = b; Object.assign(shown, want); }
+  const piece = view === "room" ? pieces()[chosen] ?? null : null, box = piece ? thing(piece).box : null;
+  const want = box ? inRoom(box) : FULL, k = 1 - Math.exp(-dt / 0.14), hidden = view === "songs" || (view === "room" && !isUp(piece ?? undefined)) || (view === "player" && dressed < 0);
+  if (was !== piece) { was = piece; Object.assign(shown, want); }
   for (const n of ["x", "y", "w", "h"] as const) { shown[n] += (want[n] - shown[n]) * k; if (Math.abs(want[n] - shown[n]) < 0.3) shown[n] = want[n]; }
   stage.view = shown.w === 960 && !shown.x && !shown.y ? null : { x: shown.x / 960, y: shown.y / 540, w: shown.w / 960, h: shown.h / 540 };
-  // what Claude is making right now: where it is solid is known once it has been looked at
-  if (view === "work" && stage.play && made?.of !== stage.play && shape.of === stage.play) { const q = shape.box; if (q) made = { of: stage.play, box: [q.x, q.y, q.x + q.w, q.y + q.h] }; }
-  const bare = view === "pick" || view === "sheet";
-  room.step(view !== "player", view === "home" ? b?.theme.about.palette ?? null : view === "work" ? work?.progress?.concept?.palette ?? work?.loaded?.about.palette ?? null : null, bare ? null : view === "work" ? (made && made.of === stage.play ? { x: MIDDLE, half: ((made.box[2] - made.box[0]) * want.w) / 1920 } : null) : b ? { x: MIDDLE, half: ((b.box[2] - b.box[0]) * want.w) / 1920 } : null, dt);
-  if (view === "player" && now > near && !asking && !dragVolume) ui.querySelector(".player")?.classList.add("off");
-  if (now - told2 > 130) { told2 = now; shape.tell(hidden || wrong ? null : shown, view === "player", view === "player" ? [] : [PANEL]); }
-  const p: Play | null = hidden ? null : stage.play;
+  room.step(view !== "player", piece ? thing(piece).theme.about.palette : null, box ? { x: MIDDLE, half: ((box[2] - box[0]) * want.w) / 1920 } : null, dt);
+  if (worn && view === "player" && t0 > near && !pane && !dragVolume) ui.querySelector(".player")?.classList.add("off");
+  deck.scroll += (goal - deck.scroll) * (1 - Math.exp(-dt / 0.09)); if (Math.abs(goal - deck.scroll) < 0.002) deck.scroll = goal;
+  if (t0 - tick > 130) { tick = t0; if (notice && t0 > notice.until) { notice = null; if (view === "songs") render(); } offerNow(); shape.tell(hidden ? null : shown, view === "player", view === "player" ? [] : [PANEL]); }
+  if (t0 - slow > 1000) { slow = t0; progress(true); if (sound && !aside && queue.item?.kind === "file") store.set("place", { id: queue.item.id, at: Math.round(sound.time()) }); }
   stage.fade += (1 - stage.fade) * (1 - Math.exp(-dt / 0.25));
-  if (!p || wrong) { blank(); return; }
+  if (!p || hidden) { stage.play = null; stage.frame(0, 0, false); stage.play = p; return; }
   Object.assign(p.meter.m.pointer, view === "player" ? at : { inside: false, down: false });
   try {
-    if (view === "home") {
-      // the room shows each theme at its best moment, without a sound
-      const best = b ? b.best : 10;
+    if (piece) {
+      // the room shows each thing at its best moment, without a sound
+      const best = thing(piece).best;
       previewAt += dt;
-      if (previewAt > 16) { previewAt = 0; stage.fade = 0; }
-      const t = Math.max(0, best - 3 + previewAt);
-      stage.frame(b?.clock ? b.clock.from(t) : t, dt, true);
-    } else if (view === "work") {
-      const t = sound ? sound.time() : (now - (work?.since ?? now)) / 1000;
-      stage.frame(t % (p.song.duration || 60), dt, sound ? sound.playing() : true);
-    } else {
-      const t = scrub !== null && dragSeek ? (p.clock ? p.clock.from(scrub * p.song.duration) : scrub * p.song.duration) : sound?.time() ?? 0;
+      if (previewAt > 12) { previewAt = 0; stage.fade = 0; }
+      const t = Math.max(0, best - 3 + previewAt), c = piece.box?.clock;
+      stage.frame(c ? c.from(t) : t, dt, true);
+    } else if (dressed !== turn) stage.frame(rest, dt, false); // the last song's, until this one's is ready
+    else {
+      const held = p.held?.name === "seek" ? p.held.value : null, t = held === null ? sound?.time() ?? 0 : p.clock ? p.clock.from(held * p.song.duration) : held * p.song.duration;
+      rest = t;
       stage.frame(t, dt, !!sound?.playing());
     }
-  } catch (e) { wrong = String((e as Error).stack ?? e).slice(0, 900); console.warn("theme stopped:", wrong); if (view === "player") render(); }
+  } catch (e) {
+    const why = String((e as Error).stack ?? e).slice(0, 900);
+    console.warn("theme stopped:", why);
+    stage.close(); on = [];
+    if (view !== "player") return;
+    if (worn) broken.set(worn.id, why); else badSkins.add(skin);
+    worn = null; void dress();
+  }
 }
-function blank() { const q = stage.play; stage.play = null; stage.frame(0, 0, false); stage.play = q; }
+
+// (for tools/app.ts: pressing what is drawn on the canvas, and asking what is there)
+if (!inClient()) Object.assign(globalThis, { devPress: (o: Order) => host.order(o), devState: () => ({ title: now()?.title ?? "", worn: worn?.id ?? null, dressed: dressed === turn && view === "player", playing: !!sound?.playing(), offer: deck.offer }) });
 
 // ---- Begin
 
-render();
+let keeping = 0;
+function keepSoon() { clearTimeout(keeping); keeping = setTimeout(() => void mac?.files?.write("queue.json", JSON.stringify(queue)).catch(() => {}), 1200) as any; }
+const tuned = Promise.all([assets.bytes("tune.m4a").then((b) => context().decodeAudioData(b)), assets.bytes("tune.table")]).then(([buffer, t]) => { tune = { buffer, table: unpack(new Uint8Array(t))! }; }, (e) => console.warn("no tune:", e));
+[skins, boxes] = await Promise.all([installed(), examples()]);
+deck.pinned = !!widget?.pinned;
 requestAnimationFrame(frame);
-setInterval(() => progress(), 1000);
-await Promise.all([
-  examples().then((l) => { boxes = l; render(); }),
-  assets.text("themes/workbench.js").then((s) => { bench = loadTheme(s); }).catch(() => {}),
-  Promise.all([assets.bytes("tune.m4a").then((b) => context().decodeAudioData(b)), assets.bytes("tune.table")]).then(([buffer, t]) => { tune = { buffer, table: unpack(new Uint8Array(t))! }; }),
-]);
-if (view === "home" && boxes[chosen]) void preview(boxes[chosen]);
-if (offered()) {
-  try {
-    mac = await openMac();
-    const s = await shelf(mac, boxes);
-    boxes = s.boxes;
-    if (s.broken.length) notice = s.broken.map((b) => `${b.name}: ${b.why}`).join(" · ").slice(0, 200);
-    mac.now?.watch((p) => {
-      const same = heard?.title === p?.title && heard?.artist === p?.artist && heard?.playing === p?.playing;
-      heard = p;
-      if (sound instanceof Following && p) { if (current && heardHere(current)) sound.hear(p); else if (!same) say(T.elsewhere(p.title)); }
-      else if (view === "player" && current?.own && !current.audio && p && heardHere(current) && !sound) { notice = ""; follow(p); }
-      else if (!same && (view === "home" || view === "pick")) render();
-    });
-    mac.music?.onDrag((over) => { dragging = over; if (view !== "work") render(); });
-    mac.music?.onDrop((l) => { dragging = false; const f = l.find((x) => x.kind === "audio"); if (f && view !== "work") { if (view === "player" && current && !current.own) forBox = current; silence(); void fromFile(f); } else render(); });
-  } catch { macRefused = true; }
-  if (view === "home") { render(); if (boxes[chosen]) void preview(boxes[chosen]); }
+
+async function connect() {
+  mac = await openMac();
+  songs = mac.files ? new Songs(mac) : null;
+  const s = await shelf(mac);
+  boxes = [...s.boxes, ...boxes];
+  if (s.broken.length) say(s.broken.map((b) => `${b.name}: ${b.why}`).join(" · ").slice(0, 200), 15);
+  try { queue.items = Queue.items(JSON.parse((await mac.files?.read("queue.json")) ?? "null")); } catch { /* a new list then */ }
+  mac.now?.watch((p) => {
+    const before = heard;
+    heard = p;
+    if (aside?.kind === "live") {
+      if (!p) return (sound as Following).hear({ ...before!, playing: false, at: Date.now(), position: sound!.time() });
+      if (same(p, aside)) return sound?.kind === "live" ? (sound as Following).hear(p) : undefined;
+      if (p.title) follow(p);
+    } else if (p?.playing && p.title && !sound?.playing() && !(before?.playing && before.title === p.title)) follow(p);
+  });
+  mac.music?.onDrag((over) => { dragging = over; render(); });
+  mac.music?.onDrop((l) => { dragging = false; add(l.filter((x) => x.kind === "audio" && !x.protected).map(fileItem), true); if (view === "songs") go("player"); else render(); });
+}
+if (asking) { try { await connect(); } catch (e) { console.warn("no Mac:", e); refused = true; mac = null; } asking = false; }
+if (!queue.items.length) queue.items = mac ? [TUNE] : [TUNE, ...boxes.filter((b) => b.entry).map(exampleItem)];
+if (heard === null && !aside) {
+  const place_ = store.get("place", { id: "", at: 0 }), i = Math.max(0, queue.items.findIndex((x) => x.id === place_.id));
+  await load(i, false, queue.items[i]?.id === place_.id ? place_.at : 0);
+}
+if (mac) {
+  if (!agents?.some(ready) || Date.now() - agentsAt > 86400_000) void ask(true);
+  if (store.get("follow", false)) void (mac as Mac).now?.get().then((p) => { if (p?.playing && !sound?.playing() && aside?.kind !== "live") follow(p); }).catch(() => {});
 }

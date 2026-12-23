@@ -2,9 +2,9 @@
 
 [中文](README.zh.md)
 
-A player made for one song, and for nothing else.
+A music player for the desktop that changes with the song.
 
-Pick a song you love. Orgel has your own Claude Code, on your own plan, write a player theme for it. The player has no window; it stands on your desktop: an easel, a lantern, a pane of frosted glass. As the song goes on, so does the thing it is making.
+Most songs play in a classic skinned player, the kind people had twenty years ago. When a song comes on that has a theme of its own, the whole player turns into that theme: an easel, a slab of sky, a wet road at night. When a song has none, the player offers to have one made, by the coding agent that is already on your Mac.
 
 ![](docs/poster.jpg)
 
@@ -12,24 +12,31 @@ Pick a song you love. Orgel has your own Claude Code, on your own plan, write a 
 
 You need a Mac and the [ThreeRT](https://threert.app) client. Open `github.com/doodlewind/orgel` in it.
 
-1. Choose a song, from any of these:
-   - a file on your computer: MP3, M4A, FLAC or WAV; an `.lrc` with the same name comes along;
-   - songs in the Music app that are downloaded to this Mac, including iTunes Store purchases;
-   - what is playing in Spotify or Music. The sound stays there, and Orgel only follows the time.
-2. Say what it should look like, or leave that empty.
-3. Wait a few minutes. Claude writes the code, runs it, looks at pictures of it and improves it, and you can watch. A finished theme is a few plain files in `~/Library/Application Support` that you can open, change or delete.
+**Play.** Drop files on the player, or press “Add songs”. Orgel plays
 
-Six example themes are included. They play Orgel's own tune and words; put your own song in and its words and times fit your recording.
+- files on your computer: MP3, M4A, FLAC or WAV; an `.lrc` with the same name comes along;
+- songs in the Music app that are downloaded to this Mac, including iTunes Store purchases;
+- what Spotify or Music is playing. The sound stays there, and Orgel only follows it.
 
-Making a theme needs [Claude Code](https://claude.com/claude-code), installed and signed in on this Mac. Orgel only runs the program you installed, and never touches your account or keys. Without it you can still play your own songs with the examples.
+**Choose a player.** Three come with it: *Silver Quartet*, *Deep Lagoon* and *Hot Mercury*. Each has a list, lyrics, a ten-band equaliser and a visualiser.
 
-## Not in use for now
+**Let the song choose.** Six example themes are included. When one of their songs comes on, Orgel puts its theme on by itself, fitted to your recording. At the next song without a theme, your player is back.
 
-The translation and reading aids for Japanese lyrics belong to an earlier prototype and are not switched on in this version.
+**Have one made.** Press “Make one” under a song that has no theme. Say what it should look like, or leave that empty. The agent writes the code, Orgel runs it, the agent looks at pictures of it and improves it. That takes 3 to 15 minutes, and the music goes on meanwhile. A finished theme is a few plain files in `~/Library/Application Support` that you can open, change or delete.
+
+Making themes needs one of these, installed and signed in on this Mac. Orgel works with these three and no others:
+
+| | |
+|---|---|
+| [Claude Code](https://claude.com/claude-code) | `claude` |
+| [Codex](https://openai.com/codex) | `codex` |
+| [Antigravity](https://antigravity.google) | `agy` |
+
+Orgel only runs the program you installed, on your own plan, and never touches your account or keys. Without one, the players and the examples still work.
 
 ## The web page
 
-`web/` is an introduction that shows a few themes and points to the client. It cannot read your songs or make themes.
+`web/` is an introduction: the players, a few themes, and the way to the client. It cannot read your songs or make themes.
 
 ## Development
 
@@ -37,21 +44,24 @@ The translation and reading aids for Japanese lyrics belong to an earlier protot
 npm install
 npm run dev        # opens in Chrome; tools/dev-mac.ts stands in for the Mac's own services
 npm test && npm run check
+node tools/app.ts                         # goes through the app in Chrome and takes pictures
 npm run shots -- gunjou --each --dpr 2    # pictures of a theme on a light and a dark desktop
+node tools/players.ts quiet --each        # pictures of a player in the states it has to look right in
 npm run web -- --serve 8788               # the web page
 ```
 
 | Folder | |
 |---|---|
-| `stage/` | draws the themes: the tools a theme gets (`kit.ts`), marks that stay (`marks.ts`), type, sound analysis, timing |
-| `make/` | how Claude makes a theme: facts, trial, pictures, criticism, repair |
-| `assets/guide.md` | the manual Claude gets, also the one for writing a theme by hand |
-| `assets/themes/` | the examples, one JavaScript file each |
-| `app/` | the interface in the client |
+| `stage/` | draws themes and players: their tools (`kit.ts`), marks that stay (`marks.ts`), type, sound analysis, timing, and what a player knows (`deck.ts`) |
+| `make/` | how an agent makes a theme: facts, trial, pictures, criticism, repair |
+| `assets/guide.md` | the manual the agent gets, also the one for writing a theme by hand |
+| `assets/players.md` | the manual for writing a player |
+| `assets/themes/`, `assets/players/` | the examples and the players, one JavaScript file each |
+| `app/` | the app in the client: list, sound, switching, making |
 | `web/` | the web page |
 
 To write a theme by hand, start with `assets/guide.md` and `assets/themes/gunjou.js`.
 
-There are no recordings, lyrics or covers of any song in this repository, and the pictures in the examples are original. Orgel has no connection with the songs' authors, Anthropic, Spotify or Apple.
+There are no recordings, lyrics or covers of any song in this repository. The players and the pictures in the themes are original. Orgel has no connection with the songs' authors or with Anthropic, OpenAI, Google, Spotify or Apple.
 
 MIT

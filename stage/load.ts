@@ -8,7 +8,7 @@
 // no timers, no reaching for the app's own services.
 import type { ThemeFn } from "./kit.ts";
 
-export interface About { name: string; note: string; palette: string[] }
+export interface About { name: string; note: string; palette: string[]; /** a player for every song (stage/deck.ts), not one song's theme */ player: boolean }
 export interface Loaded { about: About; fn: ThemeFn; source: string }
 
 const NO = [
@@ -85,5 +85,5 @@ export function loadTheme(source: string): Loaded {
   new Function("__out", ...HIDDEN, `"use strict"; {\n${code}\n}\n//# sourceURL=theme.js`)(out);
   if (typeof out.fn !== "function") throw new Error("The theme's default export is not a function");
   const a = out.about ?? {};
-  return { source, fn: out.fn, about: { name: String(a.name ?? "").slice(0, 60), note: String(a.note ?? "").slice(0, 240), palette: (Array.isArray(a.palette) ? a.palette : []).map(String).filter((c) => /^#[0-9a-f]{6}$/i.test(c)).slice(0, 6) } };
+  return { source, fn: out.fn, about: { player: a.player === true, name: String(a.name ?? "").slice(0, 60), note: String(a.note ?? "").slice(0, 240), palette: (Array.isArray(a.palette) ? a.palette : []).map(String).filter((c) => /^#[0-9a-f]{6}$/i.test(c)).slice(0, 6) } };
 }

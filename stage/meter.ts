@@ -26,8 +26,12 @@ export interface Moment {
   /** seconds since the current line began and until the next one does */
   since: number; until: number;
   pointer: { x: number; y: number; down: boolean; inside: boolean };
-  /** what the pointer is over: a control the theme placed */
-  hover: "play" | "seek" | null;
+  /** what the pointer is over: a control the theme placed ("play", "seek"; in a player also its buttons, sliders and "rows") */
+  hover: string | null;
+  /** the control that is held down */
+  press: string | null;
+  /** the row of a player's list under the pointer, or -1 */
+  row: number;
 }
 
 const WHOLE = (d: number): Section => ({ index: 0, start: 0, end: d || 1, energy: 0.6, kind: "verse" });
@@ -47,7 +51,7 @@ export class Meter {
     const s = WHOLE(song.duration);
     this.m = {
       t: 0, duration: song.duration, p: 0, dt: 0, now: 0, playing: false, play: 0, bass: 0, mid: 0, high: 0, level: 0, energy: 0.5, beat: 0, beats: 0, bar: 0, hit: 0,
-      spectrum: new Float32Array(BANDS), section: { ...s, p: 0, count: 1 }, line: null, next: null, since: 0, until: 0, pointer: { x: 0, y: 0, down: false, inside: false }, hover: null,
+      spectrum: new Float32Array(BANDS), section: { ...s, p: 0, count: 1 }, line: null, next: null, since: 0, until: 0, pointer: { x: 0, y: 0, down: false, inside: false }, hover: null, press: null, row: -1,
     };
   }
 

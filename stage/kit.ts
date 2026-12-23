@@ -7,6 +7,7 @@ import { canvasOf, linear, makeText, type Glyph, type Text, type TextOptions } f
 import { MarkSheet, painter, type Mark, type PainterOptions } from "./marks.ts";
 import type { Moment } from "./meter.ts";
 import type { Line, Section, Song } from "./song.ts";
+import { Deck, type Area, type Button, type Rows, type Slider } from "./deck.ts";
 
 export const W = 960, H = 540;
 
@@ -27,14 +28,16 @@ export interface LyricState { i: number; n: number; enter: number; sung: number;
 export interface LyricOptions extends TextOptions { lead?: number; tail?: number; hold?: number; place?: (text: Text, line: Line, m: Moment) => void }
 export interface Post { bloom?: number | [strength: number, radius?: number, threshold?: number]; grain?: number; shadow?: number }
 export interface Controls {
-  play?: { x: number; y: number; r: number } | { x: number; y: number; w: number; h: number };
+  play?: Area;
   seek?: { from: [number, number]; to: [number, number]; reach?: number } | { x: number; y: number; r: number; start?: number; turn?: number; reach?: number };
+  /** players only */
+  buttons?: Button[]; sliders?: Slider[]; rows?: Rows;
 }
 export interface KitSong { title: string; artist: string; album: string; duration: number; lines: Line[]; sections: Section[]; bpm: number; hasCover: boolean; hasSound: boolean }
 export interface Theme { frame?(m: Moment): void; dispose?(): void }
 export type ThemeFn = (tools: { THREE: typeof THREE; TSL: typeof TSL; kit: Kit }) => Theme | void;
 
-export interface KitInput { song: Song; sections: Section[]; bpm: number; hasSound: boolean; cover: CanvasImageSource & { width: number; height: number } | null; seed: number; density: number }
+export interface KitInput { song: Song; sections: Section[]; bpm: number; hasSound: boolean; cover: CanvasImageSource & { width: number; height: number } | null; seed: number; density: number; deck?: Deck; memo?: Record<string, any> }
 
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const hash = (n: number) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -70,6 +73,10 @@ export class Kit {
   readonly u: Record<(typeof MUSIC)[number], any>;
   /** how loud each of 32 bands is now, low to high: a texture 32 wide for shades (`tex.bands(vec2f(x, 0.5)).x`) */
   readonly bands: THREE.DataTexture;
+  /** players only: the queue, the knobs, the app's offer. Read it every frame; the app changes it. */
+  readonly deck: Deck;
+  /** players only: what is written here is still there when the next song opens the player again */
+  readonly memo: Record<string, any>;
   /** @internal */ readonly sheets: MarkSheet[] = [];
   /** @internal */ readonly layers: Layer[] = [];
   /** @internal */ readonly texts = new Set<Text>();
@@ -83,7 +90,7 @@ export class Kit {
 
   constructor(input: KitInput) {
     const s = input.song;
-    this.density = input.density; this.seed = input.seed;
+    this.density = input.density; this.seed = input.seed; this.deck = input.deck ?? new Deck(); this.memo = input.memo ?? {};
     this.song = Object.freeze({ title: s.title, artist: s.artist, album: s.album, duration: s.duration, lines: s.lines, sections: input.sections, bpm: input.bpm, hasCover: !!input.cover, hasSound: input.hasSound });
     this.colors = input.cover ? palette(input.cover) : tint(s.title + s.artist);
     const c = canvasOf(640, 640), g = c.getContext("2d")!;

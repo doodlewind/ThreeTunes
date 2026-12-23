@@ -3,7 +3,7 @@
   "id": "com.doodlewind.orgel",
   "version": "0.1.0",
   "build": 1,
-  "description": "A music player made for one song. Pick a song you love; Claude, on your own plan, makes a player for it and nothing else.",
+  "description": "A music player whose face changes with the song. A song you love gets a theme of its own, written by your own coding agent; every other song plays in a classic player.",
   "entry": "app/main.ts",
   "html": "app/index.html",
   "assets": "assets",
@@ -25,10 +25,10 @@
     }
   },
   "local": {
-    "claude": "To write a player theme for the song you chose.",
-    "music": "To play your song and hear its beat.",
-    "now": "To follow a song that plays in Spotify or Music.",
-    "files": "To keep the themes you make, as files you can open.",
+    "agent": "To have your own Claude Code, Codex or Antigravity write a theme for a song.",
+    "music": "To play your songs and hear their beat.",
+    "now": "To follow what plays in Spotify or Music.",
+    "files": "To keep your list and the themes you make, as files you can open.",
     "fetch": [
       "lrclib.net",
       "itunes.apple.com",

@@ -1,6 +1,7 @@
 // What plays: a recording on this computer (decoded and played by the page), another app's player (only followed), or
 // the tune that comes with Orgel. All of them answer the same questions: where are we, and is it running?
 import type { Analysis } from "../stage/analysis.ts";
+import { HERTZ } from "../stage/deck.ts";
 import type { Mac, Playing } from "./services.ts";
 
 export interface Sound {
@@ -14,6 +15,19 @@ export interface Sound {
 let audio: AudioContext | null = null;
 export const context = () => (audio ??= new AudioContext());
 
+/** Everything Orgel plays goes through the equaliser: a shelf at each end, bells between. */
+let bands: BiquadFilterNode[] | null = null;
+export function out(): AudioNode {
+  const c = context();
+  if (!bands) {
+    bands = HERTZ.map((f, i) => { const b = c.createBiquadFilter(); b.type = i === 0 ? "lowshelf" : i === HERTZ.length - 1 ? "highshelf" : "peaking"; b.frequency.value = f; if (b.type === "peaking") b.Q.value = 1.1; b.gain.value = 0; return b; });
+    bands.forEach((b, i) => b.connect(bands![i + 1] ?? c.destination));
+  }
+  return bands[0];
+}
+/** -1..1 for each band, 12 dB either way. */
+export function equalise(values: number[], on: boolean) { out(); const t = context().currentTime; bands!.forEach((b, i) => b.gain.setTargetAtTime(on ? (values[i] ?? 0) * 12 : 0, t, 0.04)); }
+
 export class Recording implements Sound {
   readonly kind: "file" | "tune"; readonly duration: number; readonly table: Analysis | null; onEnd?: () => void;
   private readonly buffer: AudioBuffer; private readonly gain: GainNode; private node: AudioBufferSourceNode | null = null;
@@ -22,7 +36,7 @@ export class Recording implements Sound {
   constructor(buffer: AudioBuffer, table: Analysis | null, length = 0) {
     const c = context();
     this.buffer = buffer; this.table = table; this.loop = length > buffer.duration + 1; this.kind = length ? "tune" : "file"; this.duration = length || buffer.duration;
-    this.gain = c.createGain(); this.gain.connect(c.destination);
+    this.gain = c.createGain(); this.gain.connect(out());
   }
   time() { return this.node ? Math.min(this.duration, this.at + context().currentTime - this.since) : this.at; }
   playing() { return !!this.node; }

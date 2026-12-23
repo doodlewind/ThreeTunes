@@ -1,532 +1,561 @@
 export const about = {
-  name: "Gold Lacquer Screen",
-  note: "A black lacquer screen is painted in gold powder for as long as the song plays. With the last note, a sun of gold leaf has fully risen.",
-  palette: ["#0d0706", "#d9a441", "#f6dfa0", "#7c2a1a"],
+  name: "City After Rain",
+  note: "A slab of wet road mirrors a whole city at night and runs towards you on the beat, until the first gold of the morning lies on it from end to end.",
+  palette: ["#0a2338", "#ffd89a", "#7fe6de", "#ff7a93"],
 };
 
-// ---- the folding screen: six panels in a zigzag, in stage px; the picture plane is z = 0
-const N = 6, PW = 150, TURN = 0.663, MID = -43, LOW = -172, HIGH = 212, TALL = HIGH - LOW, FAR = 640;
-const fold = Array.from({ length: N + 1 }, (_, i) => [MID + (i - N / 2) * PW * Math.cos(TURN), (i % 2 ? -0.5 : 0.5) * PW * Math.sin(TURN)]);
-const EYE = [MID + 58, 40];
-/** Where a point of the unfolded picture (u in panels, 0…6; y in px) is seen from an eye at (ex, ey). */
-const seen = (u, y, ex = EYE[0], ey = EYE[1]) => {
-  const i = Math.min(N - 1, Math.max(0, Math.floor(u))), s = u - i, x = fold[i][0] + (fold[i + 1][0] - fold[i][0]) * s, z = fold[i][1] + (fold[i + 1][1] - fold[i][1]) * s, k = FAR / (FAR - z);
-  return [ex + (x - ex) * k, ey + (y - ey) * k];
-};
-const SEAL = { a: 45, y: 52, w: 25, h: 27 };
-const SUN = { u: 5.22, v: 0.465, r: 0.44 };
-const BAND = { y: -62, h: 50 };
+const WHITE = "#fff6e6", PINK = "#ff7a93";
 
-const FOLDS = `
-  fn foldAt(i: i32) -> vec2f { return vec2f(${fold[0][0].toFixed(3)} + f32(i) * ${(fold[1][0] - fold[0][0]).toFixed(3)}, select(${fold[0][1].toFixed(3)}, ${fold[1][1].toFixed(3)}, i % 2 == 1)); }
-  fn seen(i: i32) -> f32 { let f = foldAt(i); return u.eye.x + (f.x - u.eye.x) * ${FAR}.0 / (${FAR}.0 - f.y); }
-`;
-const GOLD = `
-  fn gold(x: f32) -> vec3f {
-    var c = mix(vec3f(0.115, 0.050, 0.020), vec3f(0.400, 0.215, 0.060), smoothstep(0.0, 0.28, x));
-    c = mix(c, vec3f(0.735, 0.500, 0.170), smoothstep(0.24, 0.55, x));
-    c = mix(c, vec3f(0.925, 0.755, 0.400), smoothstep(0.50, 0.80, x));
-    return mix(c, vec3f(1.0, 0.955, 0.800), smoothstep(0.78, 1.10, x));
+// ---- the road's line in space, in metres: [length, turn, climb, bank], each eased into the next
+const EYE = { f: 480, h: 4.2, pitch: 0.46, x: -26, y: 12 }, HALF = 4.1, THICK = 0.42, STEP = 0.05;
+const LINE = { at: [0, 0, 3.35], yaw: 0.035, soft: 2.5, parts: [[6, 0.0735, 0, 0], [21, -0.105, 0.0022, 0.12], [24, 0.105, 0.0030, -0.12], [55, 0, 0.0012, -0.1]] };
+const cp = Math.cos(EYE.pitch), sp = Math.sin(EYE.pitch);
+/** Where a point in space is seen on the stage, and how far away it is. */
+const seen = (p) => { const y = p[1] - EYE.h, d = p[2] * cp - y * sp; return [EYE.f * p[0] / d + EYE.x, EYE.f * (y * cp + p[2] * sp) / d + EYE.y, d]; };
+/** All upright lines run together at the point under the eye; so do the reflections of lights in wet ground. */
+const NADIR = [EYE.x, EYE.y - EYE.f * cp / sp];
+const rows = (() => {
+  const out = [], parts = LINE.parts, total = parts.reduce((a, x) => a + x[0], 0);
+  let p = LINE.at, yaw = LINE.yaw, pit = 0, turn = 0, climb = 0, bank = 0, i = 0, end = parts[0][0];
+  for (let s = 0; s < total; s += STEP) {
+    while (s > end && i < parts.length - 1) end += parts[++i][0];
+    const e = 1 - Math.exp(-STEP / LINE.soft);
+    turn += (parts[i][1] - turn) * e; climb += (parts[i][2] - climb) * e; bank += (parts[i][3] - bank) * e;
+    yaw += turn * STEP; pit += climb * STEP;
+    const cy = Math.cos(yaw), sy = Math.sin(yaw), cq = Math.cos(pit), sq = Math.sin(pit), cb = Math.cos(bank), sb = Math.sin(bank);
+    const r0 = [cy, 0, -sy], n0 = [-sy * sq, cq, -cy * sq], go = [sy * cq, sq, cy * cq];
+    out.push({ s, p, go, r: r0.map((v, k) => v * cb + n0[k] * sb), n: n0.map((v, k) => v * cb - r0[k] * sb) });
+    p = p.map((v, k) => v + go[k] * STEP);
   }
-  // the room the lacquer looks into: a tall paper window on the left, a smaller one on the right, a pale ceiling
-  fn room(r: vec3f, blur: f32) -> f32 {
-    let el = asin(clamp(r.y, -1.0, 1.0)); let az = atan2(r.x, r.z) - u.look.x * 0.42 + 0.45 * (el - u.look.y * 0.3);
-    let a = vec2f((az + 1.47) / (0.115 + 0.9 * blur), (el - 0.10) / (0.24 + blur)); let b = vec2f((az + 1.06) / (0.060 + 0.8 * blur), (el - 0.05) / (0.20 + blur));
-    let c = vec2f((az - 0.99) / (0.085 + 0.6 * blur), (el - 0.12) / (0.26 + blur)); let d = vec2f((az - 1.52) / (0.05 + 0.5 * blur), (el - 0.05) / (0.24 + blur));
-    return exp(-pow(dot(a, a), 1.4)) + (0.75 * exp(-pow(dot(b, b), 1.4)) + 0.62 * exp(-pow(dot(c, c), 1.4)) + 0.55 * exp(-dot(d, d))) * (1.0 - blur) + 0.10 * smoothstep(-0.3, 0.8, el);
-  }
-`;
+  return out;
+})();
+const rowAt = (s) => rows[Math.max(0, Math.min(rows.length - 1, Math.round(s / STEP)))];
+/** A point of the road (s metres along, x -1…1 across, h metres above it), and `on` metres straight on from there. */
+const point = (s, x, h = 0, on = 0) => { const r = rowAt(s), l = on + Math.min(0, s); return r.p.map((v, k) => v + r.r[k] * x * HALF + r.n[k] * h + r.go[k] * l); };
+const spot = (s, x, h = 0) => seen(point(s, x, h));
 
 export default function ({ THREE, kit }) {
-  const { hash, clamp, lerp, rand } = kit, song = kit.song, lines = song.lines, end = Math.max(1, song.duration);
-  const clean = (t) => t * t * (3 - 2 * t);
-  /** slow chance along a line */
-  const drift = (x, s) => { const i = Math.floor(x), f = clean(x - i); return lerp(hash(i * 1.7 + s * 31.3), hash((i + 1) * 1.7 + s * 31.3), f) * 2 - 1; };
+  const song = kit.song, lines = song.lines, end = Math.max(1, song.duration), bpm = song.bpm > 50 ? song.bpm : 120, hash = kit.hash, clamp = kit.clamp, smooth = kit.ease.smooth;
 
-  // ================ the picture, laid from left to right ================
-  // Marks are put on the sheet a little before the front of the powder comes to them; the screen shows them, grain by
-  // grain, where the front has passed. Only the leaves of the sun appear whole, one after the other.
-  const left = seen(0, 0)[0], right = seen(N, 0)[0], when = (u) => (seen(clamp(u, 0, N), 0)[0] - left) / (right - left), AHEAD = 0.07;
-  const marks = [], K = { powder: 0, flakes: 1, line: 2, leaf: 3, blade: 5, mist: 6, moon: 7, house: 9 };
-  /** u in panels, v 0…1 up, length and width in px; `f` 0…1 is the kind's own; `late`: over what else is there */
-  const lay = (u, v, angle, len, wide, tone, kind, f = 0.5, late = 0, seed = rand()) => {
-    const reach = kind === K.leaf ? 0 : Math.abs(Math.cos(angle)) * len / 2 / PW;
-    if (u + reach > 0 && u - reach < N + (kind === K.leaf ? 0.2 : 0)) marks.push([Math.min(kind === K.leaf ? 0.972 : 0.985, when(u - reach) + late - (kind === K.leaf ? 0 : AHEAD)), u / N, v, angle, len / TALL, wide / TALL, clamp(tone), seed, (kind + 0.05 + 0.9 * clamp(f)) / 10]);
+  // ---- where the song opens up: its own choruses; without them, the passages whose lines come again later in other words
+  const CHORUS = (() => {
+    const own = song.sections.filter((x) => x.kind === "chorus").map((x) => [x.start, x.end]);
+    if (own.length) return own;
+    const pairs = lines.map((l) => { const c = [...l.text.replace(/\s/g, "")]; return new Set(c.slice(1).map((x, i) => c[i] + x)); });
+    const like = (a, b) => { let n = 0; for (const x of a) if (b.has(x)) n++; return a.size > 2 && b.size > 2 ? 2 * n / (a.size + b.size) : 0; };
+    const again = lines.map((l, i) => lines.some((o, j) => Math.abs(o.start - l.start) > 25 && like(pairs[i], pairs[j]) > 0.42)), out = [];
+    for (let i = 0; i < lines.length; i++) {
+      if (!again[i]) continue;
+      let last = i;
+      for (let j = i + 1; j < lines.length && j - last < 3 && lines[j].start - lines[j - 1].end < 4; j++) if (again[j]) last = j;
+      if (last === i || lines[last].end - lines[i].start < 7) { i = last; continue; }
+      let stop = last;
+      while (stop + 1 < lines.length && lines[stop + 1].start - lines[stop].end < 3 && lines[stop + 1].end - lines[last].end < 18) stop++;
+      const p = out[out.length - 1], span = [lines[i].start - 0.2, lines[stop].end + 0.6];
+      if (p && span[0] - p[1] < 4) p[1] = Math.max(p[1], span[1]); else out.push(span);
+      i = last;
+    }
+    return out.length ? out : [[0.30, 0.42], [0.70, 0.92]].map((x) => x.map((v) => v * end));
+  })();
+  const LAST = CHORUS[CHORUS.length - 1];
+  /** 0…1: how much this is a chorus; and how near the next one is */
+  const chorusAt = (t) => { let v = 0; for (const [a, b] of CHORUS) v = Math.max(v, smooth((t - a + 0.35) / 0.7) * (1 - smooth((t - b) / 1.8))); return v; };
+  const tightAt = (t) => { let v = 0; for (const [a] of CHORUS) if (t < a + 0.3) v = Math.max(v, smooth((t - a + 8) / 7.5)); return v; };
+
+  /** the wave in which the windows go on: it starts with a chorus and takes about two seconds from left to right */
+  const opened = (t) => { let v = -3; for (const [a, b] of CHORUS) if (t >= a - 0.1 && t < b + 2) v = -1.1 + 2.9 * clamp((t - a) / 2.2); return v; };
+  const CITY = 1.4;                                                               // how much faster than the road the houses come
+
+  // ---- how far the road has run by now: one dash a beat, two in the chorus, at a stand with the last note
+  const DASH = 6, BRAKE = Math.min(9, end * 0.16);
+  const pace = (t) => (1 + chorusAt(t) + 0.3 * tightAt(t) * (1 - chorusAt(t))) * (0.2 + 0.8 * smooth(t / 1.6)) * (1 - smooth((t - end + BRAKE) / (BRAKE - 0.4)));
+  const run = [0];
+  for (let i = 0; i < end * 20; i++) run.push(run[i] + pace(i / 20) * DASH * bpm / 1200);
+  const travel = (t) => { const k = clamp(t * 20, 0, run.length - 1.001), i = Math.floor(k); return run[i] + (run[i + 1] - run[i]) * (k - i); };
+
+  // ---- the slab as triangles on the stage, far ones first: uv = (across, metres from the near edge)
+  const shape = (() => {
+    const top = rows.findIndex((r) => Math.max(spot(r.s, -1)[1], spot(r.s, 1)[1]) > 244), far = top > 0 ? top : rows.length - 1, picks = [far];
+    for (let i = far, last = spot(rows[far].s, 0); i >= 0; i--) { const q = spot(rows[i].s, 0); if (i === 0 || Math.hypot(q[0] - last[0], q[1] - last[1]) > 3.2) { picks.push(i); last = q; } }
+    const pos = [], uv = [], index = [];
+    const quad = (...c) => { const k = pos.length / 3; for (const [q, a, b] of c) { pos.push(q[0], q[1], 0); uv.push(a, b); } index.push(k, k + 1, k + 2, k + 2, k + 1, k + 3); };
+    for (let j = 0; j + 1 < picks.length; j++) {
+      const a = rows[picks[j]].s, b = rows[picks[j + 1]].s, n = b < 14 ? 16 : 6;
+      for (const [x, code] of [[-1, 20], [1, 30]]) quad([spot(a, x), code, a], [spot(a, x, -THICK), code + 1, a], [spot(b, x), code, b], [spot(b, x, -THICK), code + 1, b]);
+      for (let i = 0; i < n; i++) { const x = -1 + 2 * i / n, y = x + 2 / n; quad([spot(a, x), x, a], [spot(a, y), y, a], [spot(b, x), x, b], [spot(b, y), y, b]); }
+    }
+    for (let i = 0; i < 16; i++) { const x = -1 + i / 8, y = x + 1 / 8; quad([spot(0, x), x + 10, 0], [spot(0, y), y + 10, 0], [spot(0, x, -THICK), x + 10, 1], [spot(0, y, -THICK), y + 10, 1]); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(index);
+    return g;
+  })();
+
+  // ---- the words, set in road paint: two sheets, one for the line that comes and one for the line that goes
+  const SHEET = { w: 2048, h: 640, wide: 7.5, near: 0.50, span: 3.4 }, ROOM = 6.95, ONE = [1.72], TWO = [2.72, 1.22];
+  const FONT = '"Hiragino Sans", "PingFang SC", "Orgel Gothic", "Yu Gothic", "Noto Sans CJK JP", sans-serif';
+  const X = SHEET.w / SHEET.wide, Y = SHEET.h / SHEET.span;
+  /** how much longer than wide a letter must be painted here to look upright from where we stand */
+  const stretch = (s) => { const a = spot(s, 0), b = spot(s + 0.1, 0), l = spot(s, -0.5), r = spot(s, 0.5); return Math.hypot(r[0] - l[0], r[1] - l[1]) / HALF / (Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.1); };
+  /** a long line is broken once, near its middle, where the words allow it */
+  const breakAt = (c) => {
+    let best = 0, cost = Infinity;
+    for (let i = 2; i < c.length - 1; i++) {
+      const a = c[i - 1], b = c[i];
+      if (/[、。，．！？!?」』）)ー〜っゃゅょぁぃぅぇぉッャュョァィゥェォ…\s]/.test(b) || /[「『（(]/.test(a)) continue;
+      const here = Math.abs(i / c.length - 0.5) * 8 + (/\s/.test(a) ? 0 : /[a-z]/i.test(a) && /[a-z]/i.test(b) ? 9 : /[ぁ-ん]/.test(a) && !/[ぁ-ん]/.test(b) ? 0.6 : 2.2);
+      if (here < cost) { cost = here; best = i; }
+    }
+    return best;
   };
-  /** a curve v(u) in short pieces */
-  const run = (from, to, step, v, wide, tone, late = 0) => {
-    for (let u = from; u < to - 1e-6; u += step) {
-      const b = Math.min(to, u + step), y0 = v(u), y1 = v(b), dx = (b - u) * PW, dy = (y1 - y0) * TALL, w = wide((u + b) / 2);
-      if (w > 0.2) lay((u + b) / 2, (y0 + y1) / 2, Math.atan2(dy, dx), Math.hypot(dx, dy) * 1.05 + 0.5, Math.max(0.75, w), tone(u), K.line, 0.5, late, 0.5);
+  const sheets = [0, 1].map(() => {
+    const s = { line: null, rows: [] };
+    s.map = kit.canvas(SHEET.w, SHEET.h, (g, w, h) => {
+      g.fillStyle = "#000"; g.fillRect(0, 0, w, h);
+      if (!s.line) return;
+      g.font = `900 100px ${FONT}`; g.textAlign = "center"; g.textBaseline = "alphabetic"; g.lineJoin = "round"; g.globalCompositeOperation = "lighter";
+      const chars = s.line.chars, wide = chars.map((c) => g.measureText(c.c).width * 1.03 / 100), sum = (a, b) => wide.slice(a, b).reduce((p, c) => p + c, 0);
+      const cut = sum(0) > ROOM / 0.635 ? breakAt(chars.map((c) => c.c)) : 0, parts = cut ? [[0, cut], [cut, chars.length]] : [[0, chars.length]];
+      while (cut && parts[0][1] > 1 && /\s/.test(chars[parts[0][1] - 1].c)) parts[0][1]--;
+      const size = Math.min(cut ? 0.74 : 0.86, ...parts.map(([a, b]) => ROOM / sum(a, b)));
+      s.rows = parts.map(([a, b], k) => {
+        const at = (cut ? TWO : ONE)[k], tall = size * stretch(at) * (cut ? 1.12 : 1.06), marks = [];
+        let x = -sum(a, b) * size / 2;
+        for (let i = a; i < b; i++) {
+          const l = wide[i] * size;
+          g.save(); g.translate(w / 2 + (x + l / 2) * X, h - (at - SHEET.near) * Y); g.scale(size * X / 100, tall * Y / 100);
+          g.strokeStyle = "rgb(0,255,0)"; g.lineWidth = 17; g.strokeText(chars[i].c, 0, 37);
+          g.fillStyle = "rgb(255,0,0)"; g.fillText(chars[i].c, 0, 37); g.restore();
+          marks.push([x / SHEET.wide + 0.5, (x + l) / SHEET.wide + 0.5, chars[i].start, chars[i].end]);
+          x += l;
+        }
+        return marks;
+      });
+    }, 1);
+    return s;
+  });
+
+  // ---- the road
+  const flat = kit.layer(), LIGHTS = 17, MOON = [52, 16];
+  const road = kit.shade(flat, `
+    const HALF = ${HALF}; const N = vec2f(${NADIR[0].toFixed(1)}, ${NADIR[1].toFixed(1)});
+    const WARM = vec3f(1.0, 0.847, 0.604); const AMBER = vec3f(1.0, 0.706, 0.369); const AQUA = vec3f(0.498, 0.902, 0.871); const PINK = vec3f(1.0, 0.478, 0.576);
+    fn night(sl: f32) -> vec3f {
+      return mix(vec3f(0.075, 0.262, 0.345), vec3f(0.030, 0.105, 0.185), smoothstep(0.10, 1.05, sl)) + vec3f(0.10, 0.085, 0.055) * exp(-sl * 7.0);
     }
-  };
-  const soft = (x, a, b) => clean(clamp((x - a) / (b - a)));
-
-  // far: powder in the air
-  for (let i = 0; i < 520; i++) {
-    const u = rand(0, N), v = rand(0.46, 1), thick = 0.5 + 0.5 * drift(u * 1.1 + v * 2.2, 3) * drift(v * 4 + u * 0.4, 4);
-    if (thick > 0.44) lay(u, v, 0, rand(40, 90), rand(24, 56), rand(0.25, 0.6), K.powder, (thick - 0.36) * rand(0.1, 0.4));
-  }
-  // clouds in long bands, as on old screens: a clear edge, thinner within
-  for (const [a, b, v, h, k] of [
-    [0.72, 2.02, 0.935, 30, 0.62], [1.12, 2.55, 0.872, 32, 0.7], [0.94, 1.66, 0.812, 20, 0.52], [2.78, 4.18, 0.940, 34, 0.7], [3.08, 4.34, 0.868, 30, 0.62], [3.4, 4.12, 0.808, 18, 0.5],
-    [1.35, 2.22, 0.752, 18, 0.55], [1.66, 2.04, 0.712, 12, 0.45], [0.62, 1.3, 0.688, 12, 0.42], [3.52, 4.2, 0.772, 11, 0.42]]) lay((a + b) / 2, v, 0, (b - a) * PW, h, k, K.mist, 0.5, 0.004);
-  // the moon, past the full
-  lay(2.46, 0.835, -0.42, 92, 92 / 1.25 / 0.8 * 0.8, 0.9, K.moon, 0.5, 0.002);
-  lay(2.33, 0.772, 0, 150, 17, 0.6, K.mist, 0.5, 0.012);
-
-  // a low city far away; windows of cut foil
-  for (const [far, y0, tall] of [[1, 0.585, 60], [0, 0.565, 42]]) for (let u = far ? 1.12 : 1.0; u < 4.05; ) {
-    const mid = clamp(1 - Math.abs(u - (far ? 2.9 : 2.5)) / 1.75), w = rand(9, 22), h = 10 + tall * mid * rand(0.15, 1) ** 1.5;
-    lay(u + w / PW / 2, y0 + h / TALL / 2, 0, w, h / 1.25 * 1.25, far ? rand(0.26, 0.4) : rand(0.42, 0.62), K.house, far ? 0.25 : 0.75, far ? 0.006 : 0.010);
-    if (far && rand() < 0.3) lay(u + w / PW / 2, y0 + (h + 6) / TALL, Math.PI / 2, rand(8, 18), 0.8, 0.45, K.line, 0.5, 0.008, 0.5);
-    u += (w + rand(-3, far ? 5 : 16)) / PW;
-  }
-  for (let i = 0; i < 110; i++) { const u = rand(0.75, 4.2); lay(u, 0.562 + rand(-0.012, 0.008), 0, rand(40, 90), rand(10, 20), 0.5, K.powder, rand(0.15, 0.55), 0.014); }
-
-  // the road at night: trails of light, thick and near, that draw together where the land ends
-  for (let i = 0; i < 22; i++) {
-    const q = i / 21, s = 20 + i, y0 = lerp(-0.06, 0.40, q ** 0.7), from = i % 3 ? rand(0, 0.5) : 0, to = rand(3.6, 4.1);
-    const path = (u) => { const x = clamp(u / 4.15), e = 1 - (1 - x) ** 2.1; return lerp(y0, 0.447, e) + 0.06 * Math.sin(x * 4.6 + 0.4) * (1 - x) * (1.15 - q) + 0.003 * drift(u * 2, s); };
-    run(from, to, 0.1, path, (u) => (1.0 + 3.4 * (1 - q) * hash(s) ** 1.5) * (1 - u / 4.4) * (0.75 + 0.35 * drift(u * 1.3, s + 50)) * soft(u, from - 0.2, from + 0.25), () => 0.36 + 0.5 * hash(s + 4), 0.004);
-  }
-
-  // two who run: two ribbons of light. They cross, part, cross again, and do not stop where the land stops
-  const rise = (u) => 0.30 * soft(u, 3.75, 5.75) ** 1.15, beat = 0.31;
-  const core = (o) => (u) => 0.497 + (o ? -1 : 1) * (0.030 + 0.014 * soft(u, 3.6, 5)) * Math.sin(2.2 * u + 0.35) + rise(u) + 0.006 * Math.abs(Math.sin((u / beat + o * 0.5) * Math.PI)) * (1 - soft(u, 3.9, 4.3));
-  for (const o of [0, 1]) {
-    const c = core(o), over = 0.05, wide = (u) => (6.5 + 5.5 * drift(u * 0.8, o + 61)) * (1 + 0.8 * soft(u, 4, 6)), turn = (u) => 1.5 * u + o * 2.1 + 0.8 * drift(u * 0.7, o + 71);
-    const dark = (u) => soft(u, 4.0, 4.2) * 0.9;
-    for (let i = 0; i < 13; i++) {
-      const f = i / 12 * 2 - 1, s = 100 + i + o * 40, off = (u) => (f * Math.cos(turn(u)) + (f * f - 0.4) * 0.8 * Math.sin(turn(u))) * wide(u) / TALL;
-      for (let a = i % 3 ? rand(-0.3, 0.5) : 0; a < N; ) {
-        const b = Math.min(N + 0.03, a + rand(2, 5)), from = Math.max(0, a);
-        run(from, b, 0.075, (u) => c(u) + off(u), (u) => (0.75 + 0.9 * hash(s * 3)) * Math.min(1, (u - a) * 4 + 0.35, (b - u) * 4 + 0.35), (u) => lerp(0.42 + 0.45 * hash(s), 0.12, dark(u)), soft(from, 3.3, 3.9) > 0.5 ? over + AHEAD : 0.018);
-        a = b + rand(0.05, 0.3);
-      }
+    /** how much of a pixel falls on the lit part of a row of windows */
+    fn pulse(x: f32, part: f32, fp: f32) -> f32 {
+      let a = clamp((part * 0.5 - abs(fract(x) - 0.5)) / max(fp, 0.02) + 0.5, 0.0, 1.0);
+      return mix(a, part, smoothstep(0.55, 1.2, fp));
     }
-    // the raised edge of the ribbon, then thinner far out
-    for (const [a, b, late] of [[0, 3.75, 0.022], [3.75, N + 0.03, over + AHEAD + 0.004]]) run(a, b, 0.05, (u) => c(u) + (Math.cos(turn(u)) + 0.48 * Math.sin(turn(u))) * wide(u) / TALL, (u) => 3.3 + 0.9 * drift(u * 3, o + 7), (u) => lerp(o ? 0.98 : 0.84, o ? 0.16 : 0.08, dark(u)), late);
-  }
-
-  // near, in thick relief: grass in the wind, up to where the land ends
-  const land = 4.08;
-  for (let i = 0; i < 520; i++) {
-    const u = rand(-0.08, land), far = hash(i * 3.3), edge = 1 - 0.6 * soft(u, 3.3, land), len = lerp(128, 30, far ** 0.55) * rand(0.6, 1.1) * edge, a = 1.2 - rand(0, 0.5) - 0.28 * drift(u * 1.9, 8);
-    lay(u + Math.cos(a) * len / 2 / PW, -0.02 + rand(0, 0.025) + Math.sin(a) * len / 2 / TALL, a, len, lerp(5.6, 1.6, far) * rand(0.7, 1.2), lerp(0.88, 0.36, far) * rand(0.75, 1.1), K.blade, 0.5, 0.016 + 0.02 * (1 - far), rand(0, 0.2));
-  }
-  // pampas grass: a stalk, and a plume the wind has combed over
-  for (const [u0, h, k] of [[0.60, 0.60, 1], [0.84, 0.47, 0.8], [1.66, 0.54, 0.9], [1.93, 0.44, 0.7], [2.78, 0.58, 1], [3.02, 0.45, 0.75], [3.52, 0.5, 0.85]]) {
-    const at = (q) => [u0 + 0.10 * q + 0.24 * q ** 3.2, h * (1.0 * q - 0.10 * q ** 5)], dir = (q) => { const [a, b] = at(q), [c, d] = at(q + 0.02); return Math.atan2((d - b) * TALL, (c - a) * PW); };
-    for (let q = 0; q < 1.1; q += 0.07) { const [x, y] = at(q + 0.035), [a, b] = at(q), [c, d] = at(q + 0.07); lay(x, y, dir(q + 0.035), Math.hypot((c - a) * PW, (d - b) * TALL) * 1.08, (2.8 - 1.6 * q) * k + 0.3, 0.8, K.line, 0.5, 0.034, 0.5); }
-    for (let i = 0; i < 74; i++) {
-      const q = lerp(0.74, 1.17, i / 74), [x, y] = at(q), len = lerp(30, 13, (q - 0.74) / 0.43) * k * rand(0.7, 1.15), a = dir(q) + (i % 2 ? 1 : -1) * rand(0.10, 0.42) - 0.12;
-      lay(x + Math.cos(a) * len / 2 / PW, y + Math.sin(a) * len / 2 / TALL, a, len, rand(1.3, 2.7) * k, rand(0.5, 1), K.blade, 0.5, 0.036, i % 2 ? rand(0, 0.2) : rand(0.1, 0.45));
+    /** c: in windows and floors; soft: every column of windows drawn out into one line of light */
+    fn windows(c: vec2f, fp: vec2f, id: f32, soft: f32, many: f32) -> vec3f {
+      let k = floor(c); let h = hash22(k + vec2f(id * 17.0, id * 5.0)); let col = hash22(vec2f(k.x, id * 3.0 + 11.0));
+      let blur = smoothstep(0.7, 1.5, max(fp.x, fp.y));
+      let one = mix(smoothstep(many + 0.02, many - 0.02, h.x), many, blur) * pulse(c.y, 0.58, fp.y) * pulse(c.x, 0.62, fp.x);
+      let line = many * (0.25 + 1.5 * col.x * col.x) * mix(exp(-pow((fract(c.x) - 0.5) * 3.4, 2.0)), 0.5, blur) * 0.75;
+      let t = mix(h.y, col.y, soft);
+      var tone = mix(AMBER, vec3f(1.0, 0.90, 0.72), fract(t * 5.0));
+      tone = mix(tone, vec3f(0.72, 0.93, 0.92), step(0.90, t) * (1.0 - blur));
+      return tone * mix(one * (0.55 + 0.55 * fract(h.y * 9.0)), line, soft);
     }
-  }
-
-  // the sun, laid leaf by leaf; its edge is cut clean on the screen
-  for (let i = 0; i < 300; i++) { const a = rand(0, Math.PI * 2), r = SUN.r * TALL - 6 + 74 * rand() ** 1.7; lay(SUN.u + Math.cos(a) * r / PW, SUN.v + Math.sin(a) * r / TALL, 0, rand(20, 54), rand(16, 40), rand(0.4, 0.8), i % 7 ? K.powder : K.flakes, i % 7 ? rand(0.12, 0.55) : 0.14, 0.10 + AHEAD); }
-  const leaf = 34;
-  for (let x = -6; x <= 6; x++) for (let y = -6; y <= 6; y++) {
-    const px = (x + (y % 2) * 0.10 + 0.3) * leaf, py = y * leaf;
-    if (Math.hypot(Math.max(0, Math.abs(px) - leaf * 0.56), Math.max(0, Math.abs(py) - leaf * 0.56)) < SUN.r * TALL) lay(SUN.u + px / PW, SUN.v + py / TALL, rand(-0.03, 0.03), leaf * 1.13, leaf * 1.13 / 1.25, rand(0.66, 0.98), K.leaf, 0.5, rand(-0.022, 0.004));
-  }
-  for (let i = 0; i < 80; i++) lay(rand(5.4, 6), rand(0, 1), 0, rand(20, 60), rand(20, 50), rand(0.4, 0.8), K.powder, rand(0.1, 0.35));
-
-  /** where on the unfolded picture the front is */
-  const uAt = (p) => { let a = 0, b = N; for (let i = 0; i < 18; i++) { const c = (a + b) / 2; if (when(c) < p) a = c; else b = c; } return a; };
-  marks.sort((a, b) => a[0] - b[0]);
-  const count = Math.min(8000, marks.length), keys = marks.map((x) => x[0]);
-  const MARK = `
-    fn grains(c: vec2f, cell: f32, sd: f32, dens: f32) -> vec3f {
-      let g = c / cell; let id = floor(g); let h = hash22(id + sd); let on = step(hash21(id * 1.31 + sd * 1.7 + 4.1), dens);
-      let d = length((fract(g) - 0.5 - (h - 0.5) * 0.45) * vec2f(1.0, 0.75 + 0.5 * h.x)); let r = 0.16 + 0.30 * h.y;
-      return vec3f(on * (1.0 - smoothstep(r - 0.14, r + 0.20, d)), h.x, h.y);
-    }
-    fn mark(q: vec2f, tone: f32, seed: f32, load: f32) -> vec4f {
-      let sx = 1.0 / max(length(vec2f(dpdx(q.x), dpdy(q.x))), 0.0001); let sy = 1.0 / max(length(vec2f(dpdx(q.y), dpdy(q.y))), 0.0001);
-      let k = i32(floor(load * 10.0)); let f = clamp((fract(load * 10.0) - 0.05) / 0.9, 0.0, 1.0);
-      let c = q * vec2f(sx, sy); let v = (q.y - 0.5) * 2.5; let sd = floor(seed * 977.0);
-      if (k <= 1) {                                                         // a pinch of powder; coarse flakes
-        let fall = 1.0 - smoothstep(0.1, 1.0, length((q - 0.5) * 2.0));
-        let g = grains(c, select(2.3, 5.4, k == 1), sd, f * fall);
-        return vec4f(tone + (g.y - 0.5) * 0.5, 0.35 + 0.35 * g.z, select(0.2, 0.3, k == 1), g.x);
-      }
-      if (k == 2) {                                                         // a line
-        let edge = 1.0 - smoothstep(0.55, 1.05, abs(v) + 0.35 * smoothstep(3.0, 9.0, sy) * (hash21(floor(c * 0.8) + sd) - 0.5));
-        return vec4f(tone + 0.14 * (hash21(floor(c * 0.7)) - 0.5), 0.45 + 0.5 * sqrt(max(0.0, 1.0 - v * v)), 0.5, edge);
-      }
-      if (k == 3) {                                                         // a leaf
-        let rag = 1.6 * (noise(c * 0.16 + sd) - 0.5) + 0.8 * (noise(c * 0.6 + sd) - 0.5);
-        let d = min(min(q.x, 1.0 - q.x) * sx, min(q.y, 1.0 - q.y) * sy) - 2.0 + rag * 1.6;
-        return vec4f(tone + 0.12 * smoothstep(9.0, 7.0, d), 0.5 + 0.10 * smoothstep(3.0, 0.0, d), 1.0, smoothstep(-0.6, 0.6, d) * (1.0 - smoothstep(0.945, 0.965, noise(c * 0.13 + sd * 1.3))));
-      }
-      if (k == 5) {                                                         // a blade
-        let w = 0.98 * pow(1.0 - q.x, 0.75) * smoothstep(-0.12, 0.25, q.x) + 0.02; let e = abs(v) / w;
-        return vec4f(tone + 0.10 * (hash21(floor(c * 0.7)) - 0.5) - 0.22 * smoothstep(0.1, -0.8, v / w), 0.4 + 0.6 * w * sqrt(max(0.0, 1.0 - e * e)) - 0.16 * exp(-pow(v / w * 5.0, 2.0)), 0.6, (1.0 - smoothstep(0.8, 1.1, e)) * smoothstep(1.0, 0.94, q.x));
-      }
-      if (k == 6) {                                                         // a band of cloud
-        let long = sx / max(sy * 0.8, 1.0); let endl = max(0.0, 0.5 - q.x * long); let endr = max(0.0, 0.5 - (1.0 - q.x) * long);
-        let bump = 0.10 * (noise(vec2f(c.x * 0.018, sd)) - 0.5) + 0.05 * (noise(c * 0.09 + sd) - 0.5);
-        let d = 0.5 - length(vec2f(max(endl, endr), v * 0.5)) + bump * 0.7 - 0.03;          // 0 at the rounded edge, 0.5 in the middle
-        let swell = 0.45 + 0.75 * noise(vec2f(c.x * 0.010, sd + 4.0)); let up = smoothstep(-0.9, 0.8, v);
-        let dens = smoothstep(0.0, 0.03, d) * swell * (0.85 * (1.0 - smoothstep(0.0, 0.34, d)) * (0.25 + 0.75 * up) + 0.78 * up * up);
-        let g = grains(c, 2.1, sd, dens * 1.05); let thick = smoothstep(0.50, 0.90, dens + 0.35 * (hash21(floor(c * 0.8) + sd) - 0.5));
-        return vec4f(tone + (g.y - 0.5) * 0.35 + 0.12 * thick, 0.4 + 0.3 * g.z + 0.2 * thick, 0.2, max(g.x, thick));
-      }
-      if (k == 9) {                                                         // a house: powder from the roof down, lit windows
-        let e = vec2f(min(q.x, 1.0 - q.x) * sx, (0.5 - abs(v) * 0.5) * sy * 0.8); if (e.y < 0.0) { return vec4f(0.0); }
-        let top = (1.0 - v) * 0.5 * sy * 0.8; let depth = exp(-top / (18.0 + 26.0 * f));
-        let g = grains(c, 2.0, sd, depth * 0.75 + 0.04); let rim = max(1.0 - smoothstep(1.2, 2.2, top), (1.0 - smoothstep(1.0, 1.9, q.x * sx)) * 0.9);
-        let cell = (c - vec2f(4.0, 0.0)) / vec2f(5.2 + 1.6 * fract(sd * 0.37), 6.6); let h = hash21(floor(cell) + sd); let pane = abs(fract(cell) - 0.5);
-        let lit = step(0.70 - 0.25 * f, h) * (1.0 - smoothstep(0.24, 0.36, max(pane.x, pane.y))) * step(3.0, e.x) * step(5.0, top);
-        let au = max(max(g.x * 0.9, rim), lit);
-        return vec4f(max(tone * 0.75 + 0.2 * (g.y - 0.5), max(rim * tone * 1.15, lit * (tone + 0.38))), 0.4 + 0.3 * max(rim, lit), 0.25 * au, 1.0);
-      }
-      let z = (q - 0.5) * 2.0; let r = length(z);                           // the moon: the lit part polished, the rest a breath of powder
-      let lit = (1.0 - smoothstep(0.965, 0.985, r)) * smoothstep(0.0, 0.012, length(z + vec2f(0.46, 0.0)) - 0.92);
-      let g = grains(c, 2.2, 5.0, (0.10 + 0.5 * smoothstep(0.75, 0.96, r)) * (1.0 - smoothstep(0.965, 0.985, r))).x;
-      return vec4f(mix(0.45, tone - 0.14 * smoothstep(0.35, 0.75, fbm(q * 5.0 + 3.0, 4)) - 0.08 * noise(q * 40.0), lit), 0.4 + 0.4 * lit * sqrt(max(0.0, 1.0 - r * r)), mix(0.2, 0.9, lit), max(lit, g));
-    }`;
-  const packed = new Float32Array(count * 8); marks.slice(0, count).forEach((x, i) => packed.set(x.slice(1), i * 8));
-  const art = kit.marks(count, packed, { w: 2250, h: 960, mark: MARK }), plan = kit.marks(count, packed, { w: 2250, h: 960, mark: MARK });
-  plan.show(count);
-  /** how many marks lie to the left of the front */
-  const upTo = (k) => { let a = 0, b = count; while (a < b) { const c = (a + b) >> 1; if (keys[c] <= k) a = c + 1; else b = c; } return a; };
-
-  // ---- beaten gold, baked once: slope x, slope y, tone, creases
-  const foil = kit.marks(1, () => [0.5, 0.5, 0, 2, 0.8, 0.5, 0.5, 0.5], { w: 2048, h: 1024, mark: `
-    // a crease lies where a slow noise crosses its middle; how sharply depends on how steep the noise is there
-    fn crease(p: vec2f, w: f32) -> f32 { let n = noise(p) - 0.5; let g = vec2f(noise(p + vec2f(0.03, 0.0)) - 0.5 - n, noise(p + vec2f(0.0, 0.03)) - 0.5 - n) / 0.03; return exp(-pow(n / max(length(g), 0.25) / w, 2.0)); }
-    fn sheet(q: vec2f) -> f32 {
-      let p = q * vec2f(4.0, 2.0); let w = p + 0.05 * vec2f(fbm(p * 5.0, 3), fbm(p * 5.0 + 9.0, 3));
-      var h = 0.30 * fbm(w * 2.6, 2) + 0.045 * fbm(w * 14.0 + 3.0, 3) + 0.010 * noise(w * 60.0);
-      h += 0.0105 * crease(w * vec2f(3.1, 2.2) + 1.0, 0.016) * smoothstep(0.42, 0.62, noise(w * 2.6 + 5.0));
-      h -= 0.0085 * crease(rot(w, 0.5) * vec2f(4.0, 6.5) + 31.0, 0.022) * smoothstep(0.45, 0.65, noise(w * 3.1 + 15.0));
-      h += 0.0060 * crease(rot(w, -0.8) * vec2f(9.0, 6.0) + 51.0, 0.030) * smoothstep(0.45, 0.65, noise(w * 5.0 + 25.0));
-      h -= 0.0040 * crease(rot(w, 1.2) * vec2f(17.0, 12.0) + 71.0, 0.05) * smoothstep(0.50, 0.68, noise(w * 7.0 + 35.0));
-      return h;
-    }
-    fn mark(q: vec2f, tone: f32, seed: f32, load: f32) -> vec4f {
-      let e = 0.0022; let h = sheet(q); let gx = (sheet(q + vec2f(e / 4.0, 0.0)) - h) / e; let gy = (sheet(q + vec2f(0.0, e / 2.0)) - h) / e;
-      let p = q * vec2f(4.0, 2.0);
-      return vec4f(clamp(0.5 - gx * 0.09, 0.0, 1.0), clamp(0.5 - gy * 0.09, 0.0, 1.0), fbm(p * 7.0 + 40.0, 4), 1.0);
-    }` });
-  foil.show(1); foil.texture.wrapS = foil.texture.wrapT = THREE.MirroredRepeatWrapping;
-
-  // ================ the screen itself ================
-  const back = kit.layer();
-  const screen = kit.shade(back, FOLDS + GOLD + `
-    fn slitAt(i: i32) -> vec4f { var s = array<vec4f, 4>(vec4f(4.55, 0.72, 0.660, 0.0135), vec4f(5.42, 0.55, 0.612, 0.0100), vec4f(5.75, 0.80, 0.762, 0.0150), vec4f(4.92, 0.42, 0.560, 0.0065)); return s[i]; }
-    // powder and lines as they lie at a place of the unfolded picture: tone, height, kind, cover
-    fn laid(uv: vec2f) -> vec4f { let t = tex.art(uv); let a = max(t.a, 0.001); return vec4f(t.rgb / a, t.a * smoothstep(0.03, 0.14, t.b / a)); }
-    fn paint(p0: vec2f, uv0: vec2f) -> vec4f {
-      let p = p0 + vec2f(${MID - 4}.0, 19.0); let px = max(fwidth(p.x), 0.01);
-      let eye = vec3f(u.eye, ${FAR}.0); let ray = normalize(vec3f(p - u.eye, -${FAR}.0));
-      var i = 0; for (var k = 1; k < ${N}; k++) { if (p.x > seen(k)) { i = k; } }
-      let x0 = seen(i); let x1 = seen(i + 1);
-      let A = foldAt(i); let e = foldAt(i + 1) - A; let ao = A - eye.xz;
-      let den = ray.x * e.y - ray.z * e.x; let dist = (ao.x * e.y - ao.y * e.x) / den;
-      let s = clamp((ao.x * ray.z - ao.y * ray.x) / den, 0.0, 1.0); let y = eye.y + ray.y * dist;
-      let al = s * ${PW}.0; let T = vec3f(e.x, 0.0, e.y) / ${PW}.0; let nn = vec3f(-T.z, 0.0, T.x);
-
-      // the outline, in stage px
-      let k0 = ${FAR}.0 / (${FAR}.0 - A.y); let k1 = ${FAR}.0 / (${FAR}.0 - foldAt(i + 1).y); let sx = clamp((p.x - x0) / (x1 - x0), 0.0, 1.0); let kk = mix(k0, k1, sx);
-      let up = p.y - (eye.y + (${HIGH}.0 - eye.y) * kk); let dn = (eye.y + (${LOW}.0 - eye.y) * kk) - p.y;
-      let out = max(max(up, dn), max(seen(0) - p.x, p.x - seen(${N})));
-      let body = clamp(0.5 - out / px, 0.0, 1.0);
-
-      // distances on the panel
-      let bot = y - ${LOW}.0; let tp = ${HIGH}.0 - y; let odd = i % 2;
-      let hill = select(al, ${PW}.0 - al, odd == 1); let dale = ${PW}.0 - hill;                 // from the fold in front, from the fold behind
-      let outer = select(1e4, min(select(1e4, al, i == 0), select(1e4, ${PW}.0 - al, i == ${N - 1})), i == 0 || i == ${N - 1});
-      let rim = min(min(bot, tp), outer); let side = min(al, ${PW}.0 - al); let near = min(rim, side);
-
-      // ---- the lacquer: black, deep, not quite flat
-      let at = vec2f(al + f32(i) * 170.0, y);
-      let wave = vec2f(noise(at * 0.021) - 0.5, noise(at * 0.021 + 7.0) - 0.5) * 0.030 + vec2f(noise(at * 0.09) - 0.5, noise(at * 0.09 + 3.0) - 0.5) * 0.006;
-      let frame = smoothstep(7.5, 6.5, rim) * (rim - 3.2) / 3.6;                                    // the frame is rounded
-      let bend = vec2f(0.0, select(-1.0, 1.0, tp < bot)) * frame * 0.55 * step(rim, min(bot, tp) + 0.01);
-      let n = normalize(nn + T * wave.x + vec3f(0.0, wave.y + bend.y, 0.0));
-      let r = reflect(ray, n); let fres = 0.09 + 0.55 * pow(1.0 - clamp(-dot(ray, n), 0.0, 1.0), 3.0);
-      let grit = hash21(floor(at * 2.4)); let mote = hash22(floor(at / 9.0) + 3.0); let dust = step(0.90, mote.x) * (1.0 - smoothstep(0.25, 0.75, length(at - (floor(at / 9.0) + 0.2 + 0.6 * vec2f(mote.y, fract(mote.x * 40.0))) * 9.0)));
-      let shine = 0.85 * room(r, 0.0) + 0.35 * room(r, 0.25);
-      let depth = fbm(at * vec2f(0.012, 0.02), 3);
-      var c = vec3f(0.026, 0.016, 0.014) + vec3f(0.022, 0.008, 0.005) * depth;
-      c += vec3f(1.0, 0.90, 0.78) * shine * (fres * 2.7) * (0.94 + 0.12 * grit) + vec3f(0.10, 0.085, 0.07) * dust * (0.3 + shine);
-      // the candle one holds near it with the pointer
-      let lamp = vec3f(u.lamp.xy, 150.0); let P = eye + ray * dist; let toL = lamp - P; let L = normalize(toL); let H = normalize(L - ray);
-      let glint = pow(clamp(dot(n, H), 0.0, 1.0), 260.0) * u.lamp.z;
-      c += vec3f(1.0, 0.80, 0.50) * glint * 0.26;
-
-      // the panel it leans towards is seen in it
-      let j = i + 1 - 2 * odd; let B = foldAt(j); let g = foldAt(j + 1) - B; let bo = B - P.xz;
-      let dd = r.x * g.y - r.z * g.x; let tt = (bo.x * g.y - bo.y * g.x) / dd; let sj = (bo.x * r.z - bo.y * r.x) / dd; let yj = P.y + r.y * tt;
-      let hits = step(0.0, tt) * step(0.0, sj) * step(sj, 1.0) * step(${LOW + 8}.0, yj) * step(yj, ${HIGH - 8}.0);
-      let mv = vec2f((f32(j) + sj) / ${N}.0, (yj - ${LOW}.0) / ${TALL}.0);
-      let clip = smoothstep(0.004, -0.010, mv.x - u.come); let m0 = laid(mv); let m1 = laid(mv + vec2f(0.0016, 0.003)); let m2 = laid(mv - vec2f(0.0016, 0.002));
-      let seenGold = clip * (m0.r * m0.a + m1.r * m1.a + m2.r * m2.a) / 3.0;
-      c += (vec3f(0.80, 0.50, 0.16) * seenGold * 0.75 - c * 0.35) * hits * smoothstep(${PW}.0 * 0.55, 0.0, dale) * 0.62;
-
-      // ---- the drawing underneath, in red-brown lacquer, waiting for its gold
-      let uv = vec2f((f32(i) + s) / ${N}.0, bot / ${TALL}.0); let ex = vec2f(1.0 / 2250.0, 0.0); let ey = vec2f(0.0, 1.0 / 960.0);
-      let inner = smoothstep(7.4, 8.4, rim);
-      let w = tex.plan(uv); let wk = w.b / max(w.a, 0.001); let wg = vec2f(tex.plan(uv - ex).g - tex.plan(uv + ex).g, tex.plan(uv - ey).g - tex.plan(uv + ey).g);
-      let sunAt = (uv - vec2f(${(SUN.u / N).toFixed(5)}, ${SUN.v})) * vec2f(${((N * PW) / TALL).toFixed(4)}, 1.0); var disc = ${SUN.r} - length(sunAt) + 0.0022 * (noise(uv * vec2f(500.0, 210.0)) - 0.5);
-      // cloud drawn across it, as slits where the lacquer stays bare
-      let su = uv * vec2f(${N}.0, 1.0); var slit = 9.0;
-      for (var b = 0; b < 4; b++) { let bar = slitAt(b); let far = (su.x - bar.x) / bar.y; slit = min(slit, abs(su.y - bar.z - 0.004 * sin(su.x * 5.0 + bar.x)) - bar.w * (1.0 - far * far)); }
-      disc = min(disc, slit);
-      let isLeaf = smoothstep(0.93, 0.97, wk); let trim = mix(1.0, smoothstep(-0.0006, 0.0006, disc), isLeaf);
-      let lines = smoothstep(0.35, 0.5, wk);
-      let sketch = w.a * trim * mix(0.10, mix(0.62, 0.34, isLeaf), lines) * inner * smoothstep(0.02, 0.12, wk);
-      c = mix(c, vec3f(0.135, 0.044, 0.026) + shine * 0.10, sketch * 0.80) + vec3f(0.20, 0.115, 0.075) * clamp(dot(wg, vec2f(-0.5, 0.8)), -0.4, 1.0) * lines * trim * inner * 0.75;
-
-      // ---- the gold
-      let front = p.x - u.front; let grain = hash22(floor(uv * vec2f(2250.0, 960.0) / 1.9));
-      let q = tex.art(uv); let qa = max(q.a, 0.001); let tone = q.r / qa; let kind = q.b / qa;
-      let leafy = smoothstep(0.93, 0.97, kind); let loose = 1.0 - smoothstep(0.35, 0.55, kind); let come = smoothstep(0.7, -0.7, front + mix(5.0, 46.0, loose) * pow(grain.y, 3.0));
-      let on = smoothstep(0.08, 0.55, q.a) * smoothstep(0.03, 0.14, kind) * mix(come, smoothstep(-0.0006, 0.0006, disc), leafy) * inner;
-      let slope = vec2f(tex.art(uv - ex).g - tex.art(uv + ex).g, tex.art(uv - ey).g - tex.art(uv + ey).g);
-      let f = tex.foil(uv * vec2f(1.172, 1.0) - vec2f(0.25, 0.0)); 
-      var tilt = slope * 1.15 * mix(1.0, 0.35, leafy) + (f.xy - 0.5) * 1.5 * leafy + (grain - 0.5) * mix(0.18, 0.95, loose) * (1.0 - leafy);
-      let gn = normalize(nn + T * tilt.x + vec3f(0.0, tilt.y, 0.0)); let gr = reflect(ray, gn);
-      let candle = u.lamp.z * exp(-dot(toL.xy, toL.xy) / 9000.0);
-      var lit = 0.20 + 0.46 * tone + 0.40 * room(gr, 0.42) * (0.55 + 0.6 * tone) + 0.55 * (dot(gn, normalize(vec3f(-0.45, 0.62, 0.64))) - dot(nn, normalize(vec3f(-0.45, 0.62, 0.64)))) + candle * (0.16 + 0.3 * grain.x * loose);
-      lit += leafy * (0.10 * (f.z - 0.5)) - (1.0 - leafy) * 0.05;
-      // highs make the powder glitter
-      let tw = fract(grain.x * 7.0 + u.now * (0.35 + grain.y * 0.8)); lit += loose * smoothstep(0.86, 1.0, grain.y) * smoothstep(0.80, 1.0, tw) * (0.12 + 1.5 * u.high) * 0.9;
-      // on each beat light runs along the lines
-      let isLine = smoothstep(0.42, 0.48, kind) * (1.0 - smoothstep(0.52, 0.58, kind));
-      let spot = uv.x * 4.0 - u.bar * 4.0 + (noise(vec2f(uv.x * 9.0, uv.y * 60.0)) - 0.5) * 0.30; let comet = fract(-spot); // 0 at its head, 1 far behind
-      let pulse = isLine * exp(-comet * 7.0) * smoothstep(0.0, 0.02, comet) * u.beam;
-      lit += pulse * 0.80;
-      lit += exp(-max(-front, 0.0) / 26.0) * (0.08 + 0.40 * isLine) * (0.55 + 0.45 * u.play);
-      var au = gold(lit);
-      au = mix(au, au * vec3f(1.05, 0.90, 0.74), 0.35 * smoothstep(0.6, 0.2, tone));
-      // relief throws a small shadow on the lacquer
-      let under = come * (1.0 - leafy * step(disc, 0.0)) * smoothstep(0.1, 0.6, tex.art(uv + vec2f(-1.6, 2.2) * vec2f(1.0 / 2250.0, 1.0 / 960.0)).a) * (1.0 - on) * inner; c *= 1.0 - 0.5 * under;
-      let wearG = noise(at * 0.35) * 0.6 + noise(at * 1.3) * 0.4;
-      c = mix(c, au, on * smoothstep(0.0, 0.5, side - 0.6 - 2.6 * wearG * wearG));
-
-      // where the powder falls just now
-      let col = floor(p.x / 1.25); let cell = vec2f(p.x / 1.25, (p.y + u.now * (60.0 + 60.0 * hash1(col)) + 90.0 * hash1(col + 7.0)) / 3.4); let fh = hash22(floor(cell));
-      let speck = 1.0 - smoothstep(0.10, 0.46, length((fract(cell) - 0.5 - (vec2f(fract(fh.x * 91.0), fh.y) - 0.5) * vec2f(0.3, 0.5)) * vec2f(1.0, 1.3)));
-      let falling = speck * step(1.0 - 0.42 * exp(-pow((front + 5.0) / select(10.0, 14.0, front < -5.0), 2.0)) * (0.30 + 0.70 * smoothstep(${HIGH}.0, ${LOW}.0, y)), fh.x) * inner * (0.35 + 0.65 * u.play);
-      c = mix(c, gold(0.55 + 0.6 * fh.y), falling);
-
-      // ---- thin gold round the edge; along the lower rim it is laid by the song
-      let lower = step(bot, min(tp, outer)); let line = 1.0 - smoothstep(0.55, 1.15, abs(rim - 8.2)); let worn = smoothstep(0.24, 0.34, noise(at * vec2f(0.10, 0.10) + 11.0) + 0.3 * noise(at * 0.7));
-      c = mix(c, gold(0.40 + 0.30 * room(reflect(ray, nn), 0.35) + 0.2 * (grit - 0.5)), line * (1.0 - lower) * worn);
-      let track = abs(bot - 7.0); let past = smoothstep(0.6, -0.6, front) * lower; let thick = 1.35 + 0.9 * u.seek;
-      c = mix(c, vec3f(0.33, 0.115, 0.065) * (0.8 + 0.4 * grit), (1.0 - smoothstep(0.4, 1.1, track)) * lower * 0.85);
-      c = mix(c, vec3f(0.0), (1.0 - smoothstep(thick, thick + 2.0, abs(bot - 6.2))) * past * 0.7);
-      let bulge = (bot - 7.0) / thick; c = mix(c, gold(0.66 + 0.34 * bulge + 0.16 * (grit - 0.5) + 0.35 * exp(-abs(front) * 0.05) + 0.25 * u.beam * exp(-comet * 9.0)), (1.0 - smoothstep(thick - 0.4, thick + 0.4, track)) * past);
-      let head = length(vec2f(front, (bot - 7.0) * 1.0)); c = mix(c, gold(0.98 - 0.5 * smoothstep(-1.0, 3.6, dot(vec2f(front, bot - 7.0), vec2f(0.6, -0.8)) * 1.3)), 1.0 - smoothstep(2.5 + 1.5 * u.seek, 3.2 + 1.5 * u.seek, head));
-
-      // ---- worn through to the red coats at edges and corners
-      let corner = exp(-(side + min(bot, tp)) * 0.055); let scuff = fbm(at * vec2f(0.12, 0.10), 4); let fine = noise(at * vec2f(1.6, 0.35));
-      let reach = 0.7 + 3.4 * smoothstep(0.52, 0.80, scuff) + 9.0 * corner * smoothstep(0.35, 0.7, scuff) + 1.2 * smoothstep(0.6, 0.9, fine);
-      let bare = smoothstep(reach + 0.7, reach - 0.7, near) * (0.55 + 0.45 * fine);
-      c = mix(c, mix(vec3f(0.40, 0.125, 0.070), vec3f(0.235, 0.070, 0.040), scuff + 0.3 * grit) * (0.75 + 0.7 * shine), bare * 0.92);
-
-      // ---- the seal that is the play button, on the first panel
-      if (i == 0) {
-        let z = vec2f(al - ${SEAL.a}.0, y - ${SEAL.y}.0); let chip = 2.2 * (noise(z * 0.22 + 3.0) - 0.5) + 1.3 * (noise(z * 0.8) - 0.5);
-        let d = sdBox(z, vec2f(${SEAL.w}.0, ${SEAL.h}.0), 3.0) + chip * 0.55; let th = smoothstep(0.0, -2.4, d);
-        c *= 1.0 - 0.8 * smoothstep(3.5, -1.5, sdBox(z + vec2f(-1.4, 2.2), vec2f(${SEAL.w}.0, ${SEAL.h}.0), 4.0));
-        let lip = (1.0 - th) * select(clamp(sign(z.y), -1.0, 1.0), -clamp(sign(z.x), -1.0, 1.0) * 0.7, abs(z.x) / ${SEAL.w}.0 > abs(z.y) / ${SEAL.h}.0);
-        let coat = fbm(z * 0.09 + 3.0, 3); var red = mix(vec3f(0.60, 0.135, 0.070), vec3f(0.40, 0.075, 0.042), smoothstep(0.25, 0.75, coat) * 0.8 + 0.12 * grit) * (0.94 + 0.12 * u.hover);
-        // it is glossy too: a soft light from the upper left, broken by the brush
-        red += vec3f(1.0, 0.74, 0.56) * (0.26 * exp(-pow((z.y - 0.55 * z.x - 19.0 + 3.0 * noise(z * 0.1)) / 9.0, 2.0)) + 0.10 * shine + 0.45 * glint + 0.16 * max(lip, 0.0)) * (0.9 + 0.2 * noise(vec2f(z.x * 0.06, z.y * 1.3))); red *= 1.0 + 0.55 * min(lip, 0.0);
-        red = mix(red, vec3f(0.13, 0.035, 0.022), smoothstep(0.50, 0.72, noise(z * 0.30 + 5.0) + 0.35 * noise(z * 1.1) - 0.10) * smoothstep(-5.0, -0.5, d) * 0.85);   // rubbed at the edge
-        let ring = 1.0 - smoothstep(0.25, 0.85, abs(sdBox(z, vec2f(${SEAL.w - 4.5}, ${SEAL.h - 4.5}), 1.5))); red = mix(red, vec3f(0.17, 0.030, 0.020), ring * 0.75); red += vec3f(0.30, 0.10, 0.06) * (1.0 - smoothstep(0.2, 0.8, abs(sdBox(z + vec2f(-0.7, 0.9), vec2f(${SEAL.w - 4.5}, ${SEAL.h - 4.5}), 1.5)))) * 0.5;
-        // the sign, in raised gold
-        let b = z / vec2f(0.98, 1.0); let bars = min(sdBox(b - vec2f(-5.6, 0.0), vec2f(2.9, 11.0), 0.8), sdBox(b - vec2f(5.6, 0.0), vec2f(2.9, 11.0), 0.8));
-        let tri = max(-(b.x + 7.2), dot(vec2f(b.x + 7.2, abs(b.y)) - vec2f(0.0, 11.8), normalize(vec2f(11.8, 18.6)))) ;
-        let sd = mix(tri, bars, u.on); let sh = mix(max(-(b.x + 5.7), dot(vec2f(b.x + 5.7, abs(b.y + 1.6)) - vec2f(0.0, 11.8), normalize(vec2f(11.8, 18.6)))), min(sdBox(b - vec2f(-4.4, -1.6), vec2f(2.9, 11.0), 0.8), sdBox(b - vec2f(6.8, -1.6), vec2f(2.9, 11.0), 0.8)), u.on);
-        red *= 1.0 - 0.6 * smoothstep(0.8, -0.8, sh);
-        red = mix(red, gold(0.80 + 0.10 * (hash21(floor(z * 2.2)) - 0.5) + 0.012 * b.y + 0.20 * smoothstep(-1.8, -0.3, sd) * clamp(b.y * 0.5 - b.x * 0.3, -1.0, 1.0) + 0.12 * u.hover), smoothstep(0.5, -0.5, sd));
-        c = mix(c, red, smoothstep(0.5, -0.5, d));
-      }
-
-      // ---- the folds: a dark gap, a lit edge in front
-      c *= 1.0 - 0.80 * (1.0 - smoothstep(0.5, 1.5, side)) * step(side, outer - 0.01);
-      c *= 1.0 - 0.38 * exp(-dale / 15.0) * step(dale, 200.0);
-      c += vec3f(0.30, 0.20, 0.13) * (1.0 - smoothstep(0.3, 0.9, abs(hill - 1.8))) * f32(odd) * step(1.0, outer);
-      c *= 1.0 - 0.7 * smoothstep(1.6, 0.0, rim);
-
-      // the thickness of the boards, seen at both ends
-      let tl = vec2f(foldAt(0).x - ${(9 * Math.sin(TURN)).toFixed(2)}, foldAt(0).y - ${(9 * Math.cos(TURN)).toFixed(2)}); let tr = vec2f(foldAt(${N}).x + ${(9 * Math.sin(TURN)).toFixed(2)}, tl.y); let kb = ${FAR}.0 / (${FAR}.0 - tl.y);
-      let bl = u.eye.x + (tl.x - u.eye.x) * kb; let br = u.eye.x + (tr.x - u.eye.x) * kb;
-      let ql = clamp((seen(0) - p.x) / max(seen(0) - bl, 0.5), 0.0, 1.0); let qr = clamp((p.x - seen(${N})) / max(br - seen(${N}), 0.5), 0.0, 1.0); let qq = max(ql, qr); let ks = mix(${FAR}.0 / (${FAR}.0 - foldAt(0).y), kb, qq);
-      let eo = max(min(p.x - seen(0), seen(${N}) - p.x), max(max(p.y - (eye.y + (${HIGH}.0 - eye.y) * ks), (eye.y + (${LOW}.0 - eye.y) * ks) - p.y), max(bl - p.x, p.x - br))); let edge = clamp(0.5 - eo / px, 0.0, 1.0);
-      let ew = noise(vec2f(p.y * 0.12, qq * 2.0 + ql * 9.0)); var ec = mix(vec3f(0.075, 0.040, 0.030), vec3f(0.36, 0.115, 0.065), smoothstep(0.45, 0.8, ew + 0.25 * noise(p * 0.9))) * mix(1.25, 0.7, qq) * mix(1.25, 0.8, step(0.01, qr));
-      let sides = edge * (1.0 - body);
-      return vec4f(clamp(mix(ec, c, body), vec3f(0.0), vec3f(1.0)), max(body, edge));
-    }`, { w: 800, h: 440, x: MID - 4, y: 19, uniforms: { eye: EYE, look: [0, 0], lamp: [0, 0, 0], front: 0, come: 0, beam: 0, hover: 0, seek: 0, on: 0 }, textures: { art: art.texture, plan: plan.texture, foil: foil.texture } });
-
-  // the maker's name, above his seal
-  const NAME = { vertical: true, font: "brush", weight: 600, color: "#e9c271", relief: 0.7, rough: 0.5 };
-  const title = kit.text(back, song.title || " ", { ...NAME, size: 21, spacing: 0.03 }), artist = kit.text(back, song.artist || " ", { ...NAME, size: 11.5, weight: 400, spacing: 0.02, color: "#c99a4c" });
-  for (const [t, max] of [[title, 112], [artist, 100]]) if (t.h > max) t.scale.setScalar(max / t.h);
-  const nameAt = (t, a, y, ex, ey) => { const [x, yy] = seen(a / PW, y, ex, ey); t.position.set(x, yy - t.h * t.scale.x / 2, 0); };
-  const clock = kit.text(back, "0:00", { font: "didot", size: 15, color: "#f7deA0", outline: 2.2, outlineColor: "#0d0706", alpha: 0 });
-
-  // ================ the chorus: gold leaves the screen on the wind ================
-  const parts = song.sections.filter((x) => x.kind === "chorus"), own = Math.abs(end - 259) < 4 && lines.length > 40;
-  const gusts = own ? [[75.2, 105.6, 0.62], [191.5, 202.9, 0.72], [208, 244.4, 1]] : parts.map((x, i) => [x.start, x.end, i === parts.length - 1 ? 1 : 0.62]);
-  const wind = (t) => gusts.reduce((a, [s, e, k]) => Math.max(a, k * kit.ease.smooth((t - s + 0.2) / 1.6) * (1 - kit.ease.smooth((t - e) / 1.8))), 0);
-  const gale = kit.layer();
-  const powder = kit.shade(gale, GOLD.slice(0, GOLD.indexOf("// the room")) + `
-    fn paint(p0: vec2f, uv: vec2f) -> vec4f {
-      let p = p0 + vec2f(140.0, 0.0); let x = p.x + 60.0; let out = smoothstep(-190.0, 350.0, p.x); let gone = 1.0 - smoothstep(395.0, 458.0, p.x + 18.0 * noise(vec2f(p.y * 0.03, u.t)));
-      var a = 0.0; var c = gold(0.6);
-      let tall = 1.0 - smoothstep(70.0 + 130.0 * out, 130.0 + 150.0 * out, abs(p.y - 30.0 - 40.0 * out)); let most = out * gone * tall * u.force * (1.0 - smoothstep(196.0, 252.0, abs(p.y) + 16.0 * noise(vec2f(p.x * 0.03 - u.t * 5.0, 3.0))));
-      if (most < 0.004) { return vec4f(0.0); }
-      for (var i = 0; i < 6; i++) {
-        let k = f32(i); let v = 210.0 + 70.0 * k; let size = 1.35 + 0.22 * k;
-        let way = 26.0 * sin(p.x * 0.011 + k * 1.7 + u.t * 0.7) + 11.0 * sin(p.x * 0.027 - u.t * 1.3 + k);
-        let q = vec2f(p.x - u.t * v, p.y - way * out - 0.05 * x * out);
-        let cloud = 0.62 * noise(vec2f(q.x * 0.0075, q.y * 0.026) + k * 9.0) + 0.38 * noise(vec2f(q.x * 0.021, q.y * 0.075) + k * 5.0);
-        let dens = most * smoothstep(0.60 - 0.20 * u.force, 0.84 - 0.12 * u.force, cloud) * (0.62 - 0.05 * k);
-        let row = floor(q.y / size); let g = vec2f(q.x / (size * (1.5 + 0.16 * k)) + 40.0 * hash1(row + k * 17.0), q.y / size); let h = hash22(floor(g) + k * 31.0); let on = step(h.x, dens);
-        let d = length(fract(g) - 0.5 - (vec2f(fract(h.y * 7.0), fract(h.y * 13.0)) - 0.5) * vec2f(0.6, 0.5)); let ink = on * (1.0 - smoothstep(0.10 + 0.20 * h.y, 0.34 + 0.14 * h.y, d));
-        let tw = 0.5 + 0.5 * sin(u.t * (7.0 + 9.0 * h.y) + h.x * 900.0);
-        c = mix(c, gold(0.44 + 0.34 * h.y + 0.34 * tw * (0.4 + u.high)), ink); a = max(a, ink);
+    /** The city as the water shows it: upside down, its roofs towards us. q: a point of the stage. rgb and how much of the sky it hides */
+    fn city(q: vec2f, soft: f32) -> vec4f {
+      let az = (q.x + 20.0) / (430.0 * (1.0 + q.y / 1250.0)); let sl = (300.0 - q.y) / 430.0;
+      let hand = select(-1.0, 1.0, az > 0.0); let aa = max(abs(az), 0.0004);
+      // in a chorus the windows go on in a wave from left to right
+      let front = u.wave - az * 1.1; let many = mix(0.40, 0.84, smoothstep(0.0, 0.22, front) * u.awake); let surge = exp(-pow((front - 0.10) / 0.13, 2.0)) * u.awake;
+      let there = 1.0 - smoothstep(-95.0, -150.0, q.x) * smoothstep(75.0, 105.0, q.y);      // the far bends see the far towers only
+      let gain = 1.0 + 0.30 * u.awake + 0.9 * surge;
+      var c = vec3f(0.0); var a = 0.0;
+      let at = u.city / 30.0; let first = floor(at); let part = at - first;
+      let zb = 900.0 * (1.0 - fract(u.city / 900.0 + 0.62)) + 24.0; var bridge = 1.0;
+      for (var i = 0; i < 12; i++) {
+        let near = i < 10;
+        let zk = select(340.0 + 230.0 * f32(i - 10), (f32(i) + 1.0 - part) * 30.0, near);
+        // the railway bridge over the street, when it is nearer than the next house
+        if (bridge > 0.5 && zb < zk) {
+          bridge = 0.0; let fp = zb / 430.0; let y = sl * zb - 3.0; let x = az * zb;
+          let away = smoothstep(330.0, 290.0, zb);
+          let deck = clamp((y - 39.0) / fp + 0.5, 0.0, 1.0) * clamp((42.0 - y) / fp + 0.5, 0.0, 1.0);
+          let pier = clamp((1.2 - abs(abs(x) - 27.0)) / fp + 0.5, 0.0, 1.0) * clamp((40.0 - y) / fp + 0.5, 0.0, 1.0);
+          let tx = x + 190.0 - 300.0 * (330.0 - zb) / 300.0;
+          let train = clamp((84.0 - abs(tx)) / fp + 0.5, 0.0, 1.0) * clamp((y - 42.0) / fp + 0.5, 0.0, 1.0) * clamp((48.6 - y) / mix(fp, 5.0, soft) + 0.5, 0.0, 1.0);
+          let pane = pulse(tx / 3.4, 0.76, fp / 3.4) * clamp((1.45 - abs(y - 45.8)) / mix(fp, 2.5, soft) + 0.5, 0.0, 1.0) * mix(1.0, step(0.07, fract(tx / 24.0)), 1.0 - soft);
+          let cov = max(max(deck, pier), train) * away;
+          let body = mix(vec3f(0.020, 0.070, 0.115), vec3f(0.16, 0.30, 0.35), train * 0.8) * (1.0 - 0.6 * soft) + vec3f(1.0, 0.89, 0.66) * pane * train * 0.92 + AQUA * 0.55 * clamp((0.22 - abs(y - 41.7)) / fp + 0.5, 0.0, 1.0) * (1.0 - soft);
+          c += (1.0 - a) * cov * body; a += (1.0 - a) * cov;
+        }
+        let fp = zk / 430.0; let y = sl * zk - 3.0; let x = select(az * zk + 700.0 + 60.0 * f32(i) + u.turn * 40.0, aa * zk, near);
+        let id = select(floor(x / 25.0) + 300.0 * f32(i), first + f32(i), near);
+        let h = hash22(vec2f(id, hand * 3.0 * select(0.0, 1.0, near) + 5.0)); let g = hash22(vec2f(id + 70.0, hand * select(0.0, 1.0, near) + 2.0));
+        let x0 = select(25.0 * floor(x / 25.0) + 4.0 * h.x, 18.0 + 20.0 * h.x * h.x, near);
+        let wd = select(23.0 - 8.0 * g.y, 12.0 + 15.0 * h.y, near); let ht = select(58.0 + 125.0 * g.x * g.x + 62.0 * f32(i - 10), 32.0 + 62.0 * g.x, near);
+        let fx = x - x0; let roof = mix(fp, 26.0, soft);
+        // towers step back once under the roof; some carry a mast
+        let tier = ht * (0.74 + 0.16 * h.x); let step1 = wd * 0.17 * step(0.35, h.y) * step(tier, y);
+        var cov = clamp((fx - step1) / fp + 0.5, 0.0, 1.0) * clamp((wd - step1 - fx) / fp + 0.5, 0.0, 1.0) * clamp((ht - y) / roof + 0.5, 0.0, 1.0);
+        let mast = ht * (0.10 + 0.12 * h.x) * select(1.0, 0.45, near) * step(0.42, g.y); let top = ht + mast;
+        cov = max(cov, clamp((0.30 - abs(fx - wd * 0.42)) / fp + 0.5, 0.0, 1.0) * step(ht, y) * clamp((top - y) / fp + 0.5, 0.0, 1.0) * (1.0 - soft));
+        let wall = mix(vec3f(0.020, 0.072, 0.122), vec3f(0.040, 0.150, 0.210), smoothstep(40.0, 420.0, zk)) * (1.0 - 0.60 * soft);
+        let many2 = many * (0.60 + 0.75 * h.y); let close = smoothstep(10.0, 30.0, zk);
+        let pitch = select(vec2f(2.7, 3.5), vec2f(1.9, 2.5), near);
+        var body = wall + windows(vec2f(fx, y) / pitch, vec2f(fp) / pitch, id + hand * 40.0, soft, many2) * gain * close * step(y, ht - 0.8);
+        // a sign near the roof: a disc or an upright bar, without a word on it
+        let sx = fx - wd * 0.5; let sy = mix(y - ht + 9.0, 0.0, soft);
+        let bar = max(abs(sx) - 2.0 + 0.9 * soft, abs(sy) - 6.0); let disc = length(vec2f(sx, sy)) - 4.4 + 2.8 * soft;
+        let shape = mix(clamp(0.5 - select(bar, disc, g.y > 0.86) / fp, 0.0, 1.0), exp(-sx * sx * 0.9), soft) * step(0.72, g.y) * close;
+        body = mix(body, select(AQUA, mix(PINK, vec3f(0.80, 0.52, 0.47), soft), fract(g.y * 31.0) > 0.62) * (1.0 - 0.40 * soft) * (0.62 + 0.38 * smoothstep(0.3, 0.9, -select(bar, disc, g.y > 0.86))), shape);
+        // the wall along the street
+        let zs = x0 / aa;
+        if (near && zs > zk && zs < zk + 13.0 + 9.0 * h.y) {
+          let ys = sl * zs - 3.0; let fs = zs / 430.0; let fz = min(zs * zs / (x0 * 430.0), 30.0);
+          cov = clamp((zk + 13.0 + 9.0 * h.y - zs) / fz + 0.5, 0.0, 1.0) * clamp((select(ht, tier, h.y > 0.35) - ys) / mix(fs, 26.0, soft) + 0.5, 0.0, 1.0);
+          body = wall * 0.72 + windows(vec2f((zs - zk) / 2.6, ys / 2.5), vec2f(fz / 2.6, fs / 2.5), id + hand * 90.0, soft, many2) * gain * 0.85 * close;
+        }
+        let come = select(1.0, there * smoothstep(300.0, 262.0, zk) * smoothstep(0.0, 12.0, zk), near);   // houses come and go without a jump
+        cov = cov * come;
+        // a lamp on the roof
+        let lp = length(vec2f(fx - wd * 0.42, y - top - 0.5)) / max(0.9, fp * 1.6);
+        c += (1.0 - a) * select(WARM, vec3f(1.0, 0.42, 0.40), h.x > 0.45) * (1.0 - smoothstep(0.55, 1.15, lp)) * (0.62 + 0.6 * u.beat) * step(0.42, g.y) * (1.0 - soft) * come;
+        c += (1.0 - a) * cov * body; a += (1.0 - a) * cov;
+        if (a > 0.985) { break; }
       }
       return vec4f(c, a);
-    }`, { w: 660, h: 520, x: 140, y: 0, uniforms: { force: 0 } });
-  const FLAKES = 210, chip = kit.canvas(80, 80, (g) => {
-    // a torn scrap of leaf, crumpled: five corners, ragged between them
-    const corner = [[9, 24], [40, 8], [70, 20], [66, 58], [24, 70]];
-    g.beginPath(); corner.forEach(([x, y], k) => { const [a, b] = corner[(k + 1) % 5]; for (let i = 0; i < 9; i++) g.lineTo(lerp(x, a, i / 9) + 4.5 * drift(k * 9 + i, 91), lerp(y, b, i / 9) + 4.5 * drift(k * 9 + i, 92)); }); g.closePath(); g.clip();
-    const f = g.createLinearGradient(12, 8, 66, 70); f.addColorStop(0, "#f8e0a0"); f.addColorStop(0.3, "#d9a648"); f.addColorStop(0.5, "#f0cd80"); f.addColorStop(0.72, "#a86f20"); f.addColorStop(1, "#dcab50"); g.fillStyle = f; g.fillRect(0, 0, 80, 80);
-    for (let i = 0; i < 26; i++) { const x = 80 * hash(i + 11), y = 80 * hash(i + 23), a = 6 * hash(i + 5), l = 6 + 13 * hash(i + 2); g.strokeStyle = i % 2 ? "rgba(255,244,208,0.6)" : "rgba(104,58,12,0.42)"; g.lineWidth = 0.8 + hash(i) * 1.6; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + Math.cos(a) * l * 0.6 + 4, y + Math.sin(a) * l * 0.6 - 3, x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); }
-  }, 1.5);
-  let force = 0;
-  const flakes = kit.particles(gale, FLAKES, { shape: chip }, (p, i, m) => {
-    // each flake comes loose somewhere on the gold, again and again; all from the song's time
-    const h = (k) => hash(i * 1.913 + k), life = 1.5 + 1.6 * h(1), n = Math.floor(m.t / life + h(2)), q = (m.t / life + h(2)) % 1, r = (k) => hash(i * 7.7 + n * 3.1 + k), on = r(1) < force * 1.05;
-    const x0 = lerp(-120, 325, r(2) ** 0.6), y0 = lerp(-20, 205, r(3)), far = (150 + 330 * r(4)) * (0.35 + 0.65 * q) * q * 1.6;
-    p.vx = p.vy = p.spin = 0; p.x = x0 + far; p.y = y0 + 34 * q * (r(5) - 0.25) * 2 + 13 * Math.sin(q * 7 + r(6) * 6) * q; p.size = 4 + (12 + 12 * force) * r(7) ** 3;
-    p.stretch = 0.25 + 0.75 * Math.abs(Math.cos(q * (9 + 12 * r(8)) + r(9) * 6)); p.rot = r(10) * 6 + q * 7 * (r(11) - 0.5);
-    p.color = p.stretch > 0.8 ? "#ffffff" : p.stretch > 0.45 ? "#e8d2ae" : "#b99a70";
-    p.alpha = on ? clamp(q * 9) * clamp((1 - q) * 4) * clamp((462 - p.x) / 40) * clamp((250 - Math.abs(p.y)) / 20) : 0;
-  });
+    }
+    fn gravel(q: vec2f, cell: f32, many: f32) -> vec2f {   // crushed stone: how bright, and where there is one
+      let v = voronoi(q * cell + 0.35 * noise(q * cell * 2.3));
+      return vec2f(fract(v.z * 7.3), smoothstep(0.03, 0.17, v.y - v.x) * step(v.z, many));
+    }
+    fn paint(p: vec2f, uv: vec2f) -> vec4f {
+      let mpp = max(fwidth(uv.x) * HALF, 0.0005); let along = max(fwidth(uv.y), 0.0005);
+      let code = floor(uv.x / 10.0 + 0.25);
+      if (code > 0.5) {
+        // the saw cut: a wet skin, dense black asphalt, crushed grey stone
+        let front = code < 1.5;
+        let d = select(fract(uv.x / 10.0) * 10.0, uv.y, front) * ${THICK};
+        let l = select(uv.y + u.grit, (uv.x - 10.0) * HALF, front);
+        let rush = select(u.fast, 0.0, front); let fine = select(clamp(1.3 - along * 9.0, 0.0, 1.0), 1.0, front);
+        let q = vec2f(l * mix(1.0, 0.10, rush), d);
+        let bed = 0.128 + 0.014 * (noise(vec2f(l * 5.0, 3.0)) - 0.5) + 0.012 * (noise(vec2f(l * 23.0, 8.0)) - 0.5);
+        let a = gravel(q, 52.0, 0.55); let b = gravel(q + 3.0, 25.0, 0.62); let c1 = gravel(q + 9.0, 58.0, 0.85);
+        let dust = noise(q * 130.0);
+        var tar = vec3f(0.046, 0.049, 0.056) + vec3f(0.030) * dust;
+        tar = mix(tar, vec3f(0.19, 0.196, 0.206) * (0.45 + 0.9 * a.x), a.y * 0.60 * fine);
+        var rock = vec3f(0.36, 0.365, 0.372) * (0.80 + 0.36 * dust);
+        rock = mix(rock, vec3f(0.52, 0.525, 0.53) * (0.70 + 0.60 * c1.x), c1.y * 0.80 * fine);
+        rock = mix(rock, vec3f(0.66, 0.667, 0.672) * (0.62 + 0.58 * b.x) * (0.92 + 0.16 * dust), b.y * fine);
+        var c = mix(tar, rock, smoothstep(bed - 0.006, bed + 0.006, d));
+        c = c * (0.93 + 0.14 * noise(vec2f(l * 0.8 + d * 5.0, d * 150.0)));                       // the marks of the blade
+        c = c * (1.10 - 0.85 * d) * select(0.46, 1.0, front);
+        c = mix(c, select(vec3f(0.42, 0.44, 0.46), vec3f(0.84, 0.87, 0.89), front), smoothstep(0.022, 0.012, d) * (0.7 + 0.3 * dust));
+        c = mix(c, c * vec3f(1.20, 1.04, 0.84), smoothstep(u.day, u.day + 9.0, select(uv.y, 0.0, front)) * u.dawn * 0.8);
+        return vec4f(c, 1.0);
+      }
+      let x = uv.x; let s = uv.y; let r = s + u.run; let m = vec2f(x * HALF, r); let z = s + u.grit; let n = vec2f(m.x, z);
 
-  // ================ the words: gold leaf laid across everything, black lacquer on it ================
-  const front = kit.layer(), FACE = '"Toppan Bunkyu Midashi Mincho", "Hiragino Mincho ProN", "Orgel Mincho", serif', EM = 48, ROOM = 728, CW = 780, AT = -42, CH = 84;
-  const slots = [0, 1].map(() => {
-    const slot = { line: null, at: [], size: 1 };
-    slot.words = kit.canvas(CW, CH, (g) => {
-      slot.at = [];
-      const l = slot.line; if (!l) return;
-      g.textAlign = "center"; g.textBaseline = "alphabetic"; g.fillStyle = "#fff";
-      let size = EM, w = [], sum = 0;
-      for (let k = 0; k < 3; k++) { g.font = `800 ${size}px ${FACE}`; const gap = size * 0.03; w = l.chars.map((c) => g.measureText(c.c).width + gap); sum = w.reduce((a, b) => a + b, 0); if (sum <= ROOM) break; size *= ROOM / sum; }
-      let x = CW / 2 - sum / 2;
-      l.chars.forEach((c, i) => { g.fillText(c.c, x + w[i] / 2, CH / 2 + size * 0.36); slot.at.push([x - CW / 2 + AT, x + w[i] - CW / 2 + AT]); x += w[i]; });
-    });
-    slot.leaf = kit.shade(front, FOLDS + GOLD + `
-      fn blend(b: vec4f, t: vec4f) -> vec4f { let a = t.a + b.a * (1.0 - t.a); return vec4f((t.rgb * t.a + b.rgb * b.a * (1.0 - t.a)) / max(a, 0.0001), a); }
-      // where a flake of the leaf is missing
-      fn flake(p: vec2f) -> vec4f { let i = floor(p); let f = fract(p); var a = 9.0; var b = 9.0; var w = vec2f(0.0); for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { let g = vec2f(f32(x), f32(y)); let h = hash22(i + g); let d = length(g + h - f); if (d < a) { b = a; a = d; w = i + g + h; } else if (d < b) { b = d; } } } return vec4f(w, b - a, 0.0); }
-      fn paint(p0: vec2f, uv0: vec2f) -> vec4f {
-        let px = max(fwidth(p0.x), 0.01); let sd = u.seed;
-        // it lies on the folds: nearer in front, farther behind
-        var i = 0; for (var k = 1; k < ${N}; k++) { if (p0.x > seen(k)) { i = k; } }
-        let x0 = seen(i); let x1 = seen(i + 1); let sx = clamp((p0.x - x0) / (x1 - x0), 0.0, 1.0); let odd = i % 2; let toHill = select(sx, 1.0 - sx, odd == 1);
-        let k = mix(mix(1.077, 0.933, sx), mix(0.933, 1.077, sx), f32(odd)); let kk = 1.0 + (k - 1.0) * 0.62;
-        let p = vec2f(p0.x, (p0.y + ${BAND.y}.0 - 40.0) / kk + 40.0 - ${BAND.y}.0);
-        let past = max(seen(0) - p0.x, p0.x - seen(${N})); let free = smoothstep(-2.0, 8.0, past);
+      // the stone: grains at rest, streaks at speed, longer ones at double speed
+      let lod = clamp(1.45 - mpp * 24.0, 0.0, 1.0);
+      let stones = noise(n * 36.0) * 0.55 + noise(n * 78.0) * 0.45;
+      let hurry = mix(noise(vec2f(m.x * 40.0, z * 2.8)), noise(vec2f(m.x * 43.0, z * 0.8 + 5.0)), u.power) * 0.6 + noise(vec2f(m.x * 88.0, z * 3.6 + 9.0)) * 0.4;
+      let g = mix(stones, hurry, u.fast * 0.86);
+      let bite = mix(0.5, g, lod);
+      let near = u.band * smoothstep(4.4, 3.2, s) * smoothstep(0.25, 0.55, s);
 
-        let jag = vec2f(noise(p * 0.10 + sd) - 0.5, noise(p * 0.10 + sd + 5.0) - 0.5) * 13.0 + vec2f(noise(p * 0.45 + sd) - 0.5, noise(p * 0.45 + sd + 5.0) - 0.5) * 4.0;
-        let fl = flake((p + jag) / vec2f(17.0, 13.0) + sd * 3.0); let mid = (fl.xy - sd * 3.0) * vec2f(17.0, 13.0); let luck = hash21(floor(fl.xy * 7.0) + sd);
-        let ends = min(mid.x - u.ends.x, u.ends.y - mid.x); let edges = ${BAND.h}.0 - abs(mid.y);
-        let lost = max(step(ends, 46.0 * luck * luck), step(edges, 7.0 * step(0.86, luck)));
-        let crack = smoothstep(0.015 + 0.04 * px, 0.0, fl.z - 0.04 * smoothstep(50.0, 0.0, ends) * luck);
-        let d = max(max(u.ends.x + 5.0 * jag.y * 0.3 - p.x, p.x - u.ends.y - 5.0 * jag.y * 0.3), abs(p.y) - ${BAND.h}.0 - 0.13 * jag.x - 1.2 * (noise(vec2f(p.x * 0.05, sd)) - 0.5) * 4.0);
-        var a = clamp(0.5 - d / px, 0.0, 1.0) * (1.0 - lost);
-        // laid quickly from the left; blown off to the right
-        let tip = mix(u.ends.x - 30.0, u.ends.y + 40.0, u.drawn) + 26.0 * (noise(vec2f(p.y * 0.045, sd)) - 0.5) + 9.0 * (noise(vec2f(p.y * 0.2, sd)) - 0.5) - p.x;
-        a *= clamp(0.5 + tip / px, 0.0, 1.0);
-        a *= 1.0 - step((mid.x - u.ends.x) / (u.ends.y - u.ends.x) * 0.62 + 0.36 * luck, u.gone * 1.02 - 0.01);
+      // ---- the water: smooth, a little uneasy; rings where the beat hits
+      var ring = 0.0;
+      for (var i = 0; i < 3; i++) {
+        let hh = hash22(vec2f(u.count, f32(i) * 9.0 + 2.0)); let far1 = hash21(vec2f(u.count, f32(i) + 77.0));
+        let d = length(vec2f(m.x - (hh.x - 0.5) * 6.6, (s - 1.0 - 9.0 * hh.y) * 0.9)); let big = u.ring * (1.3 + 1.6 * far1);
+        ring += (exp(-pow((d - big) / (0.045 + mpp), 2.0)) - 0.7 * exp(-pow((d - big + 0.15) / (0.06 + mpp), 2.0)) + 0.30 * exp(-pow((d - big + 0.30) / (0.05 + mpp), 2.0))) * (1.0 - u.ring) * smoothstep(0.0, 0.12, u.ring);
+      }
+      let swim = vec2f(noise(vec2f(m.x * 1.5, r * mix(0.70, 0.36, u.power))) - 0.5, noise(vec2f(m.x * 0.8 + 9.0, r * 0.5)) - 0.5) * (1.0 + 4.0 * u.bass) * (0.45 + 0.022 / mpp) * u.stir;
+      let q = p + swim + vec2f(0.35, 1.0) * ring * (1.0 + 0.040 / mpp);
 
-        // beaten gold
-        // another part of the baked sheet for every line, turned over at random, never across its border
-        let over = vec2f(step(0.5, fract(sd * 0.37)), step(0.5, fract(sd * 0.73))) * 2.0 - 1.0;
-        let f = tex.foil(vec2f(0.5) + over * vec2f((p.x + 34.0) / 1000.0 + 0.06 * (fract(sd * 0.29) - 0.5), p.y / 500.0 + 0.7 * (fract(sd * 0.61) - 0.5))); let slope = (f.xy - 0.5) * 2.0 * over;
-        let sq = (p.x + 20.0 * fract(sd * 0.7) * 4.0) / 92.0; let one = hash21(vec2f(floor(sq), sd)); let seam = fract(sq) * 92.0; let lap = smoothstep(0.0, 0.8, seam) * smoothstep(5.4, 4.6, seam + 1.4 * (noise(vec2f(p.y * 0.3, floor(sq))) - 0.5));
-        let calm = smoothstep(${BAND.h}.0, 24.0, abs(p.y)) * smoothstep(20.0, 120.0, min(p.x - u.ends.x, u.ends.y - p.x));
-        let nn = normalize(vec3f(slope * 0.55 + vec2f(select(-0.52, 0.52, odd == 0) * (1.0 - 0.7 * free), 0.0), 1.0)); let rr = reflect(normalize(vec3f(p0 + vec2f(0.0, ${BAND.y}.0) - u.eye, -${FAR}.0)), nn);
-        let glare = room(rr, 0.30); let sheen = fbm(vec2f(p.x * 0.010 + p.y * 0.012, p.y * 0.006) + sd * 5.0, 3) - 0.5;
-        var lit = 0.60 + 0.26 * glare + 0.34 * sheen + dot(slope, vec2f(-0.40, 0.62)) * mix(1.1, 0.6, calm) + 0.12 * (f.z - 0.5) + 0.09 * (one - 0.5) + 0.07 * lap;
-        lit += 0.42 * pow(clamp(dot(normalize(vec3f(slope * 1.3, 1.0)), normalize(vec3f(-0.42, 0.60, 0.68))) , 0.0, 1.0), 14.0) * (1.0 - 0.4 * calm);
-        lit += 0.09 * u.beam * exp(-pow((p.x - mix(-560.0, 560.0, u.bar)) / 60.0, 2.0));
-        lit -= 0.16 * exp(-abs(seam) * 0.9) * 0.5 + 0.10 * (1.0 - smoothstep(0.0, 0.09, 1.0 - toHill)) * (1.0 - free);
-        lit += 0.10 * smoothstep(0.05, 0.0, toHill) * (1.0 - free) + 0.12 * smoothstep(2.2, 0.0, -d) * sign(p.y + 0.001) - 0.10 * smoothstep(0.10, 0.0, fl.z) * smoothstep(90.0, 0.0, ends);
-        lit += 0.35 * exp(-max(tip, 0.0) / 5.0) - 0.25 * exp(-pow((tip - 13.0) / 7.0, 2.0)) * step(u.drawn, 0.999);
-        var c = gold(clamp(lit, 0.40, 1.08));
-        let ph = hash22(floor(p / 5.0) + sd); let hole = length((fract(p / 5.0) - 0.25 - 0.5 * vec2f(ph.y, fract(ph.x * 57.0))) * 5.0 * vec2f(1.0, 0.7 + ph.y));
-        c = mix(c, vec3f(0.33, 0.13, 0.06), step(0.90, ph.x) * smoothstep(0.42, 0.56, noise(p * 0.035 + sd)) * (1.0 - smoothstep(0.25, 0.85, hole)) * 0.6);   // pinholes
-
-        // the letters: clear amber lacquer while they wait, black and thick once sung
-        let tq = vec2f((p.x - ${AT}.0) / ${CW}.0 + 0.5, p.y / ${CH}.0 + 0.5); let ink = tex.words(tq).a; let box = step(abs(tq.x - 0.5), 0.5) * step(abs(tq.y - 0.5), 0.5);
-        let gx = tex.words(tq - vec2f(1.0 / ${CW}.0, 0.0), 1.6).a - tex.words(tq + vec2f(1.0 / ${CW}.0, 0.0), 1.6).a; let gy = tex.words(tq - vec2f(0.0, 1.0 / ${CH}.0), 1.6).a - tex.words(tq + vec2f(0.0, 1.0 / ${CH}.0), 1.6).a;
-        let ln = normalize(vec3f(gx * 1.2, gy * 1.2, 1.0)); let sung = smoothstep(3.0, -3.0, p.x - u.sung);
-        let drop = tex.words(tq + vec2f(-0.8 / ${CW}.0, 1.3 / ${CH}.0), 0.8).a; c *= 1.0 - 0.30 * drop * box * (1.0 - ink) * sung;
-        let amber = c * vec3f(0.56, 0.40, 0.28) + vec3f(0.02, 0.0, 0.0);
-        let gloss = pow(clamp(dot(ln, normalize(vec3f(-0.42, 0.66, 0.62))), 0.0, 1.0), 9.0);
-        let black = vec3f(0.050, 0.022, 0.016) + vec3f(1.0, 0.86, 0.66) * (gloss * 0.62 + 0.07 * smoothstep(-0.2, 1.0, p.y / 24.0) * (0.5 + f.z) + 0.22 * exp(-abs(p.x - u.sung) / 9.0));
-        c = mix(c, mix(amber, black, sung), ink * box);
-        // its shadow on the lacquer just below
-        let under = (1.0 - smoothstep(0.0, 6.0, d)) * mix(0.22, 0.45, smoothstep(-3.0, 0.0, d)) * (1.0 - free) * step(0.0, tip) * (1.0 - u.gone) * smoothstep(0.0, 40.0, min(p.x - u.ends.x, u.ends.y - p.x));
-        return blend(vec4f(0.16, 0.065, 0.02, under), vec4f(clamp(c, vec3f(0.0), vec3f(1.0)), a * (1.0 - 0.7 * crack * smoothstep(60.0, 0.0, ends))));
-      }`, { w: 944, h: 150, y: BAND.y, uniforms: { eye: EYE, look: [0, 0], ends: [-440, 380], drawn: 0, gone: 0, seed: 0, sung: -999, beam: 0 }, textures: { foil: foil.texture, words: slot.words } });
-    slot.leaf.visible = false;
-    return slot;
-  });
-  const fill = (slot, l) => { if (slot.line === l) return; slot.line = l; slot.words.redraw(); const h = (k) => hash(l.i * 5.7 + k); slot.leaf.set({ ends: [-462 + 14 * h(1), 368 + 26 * h(2)], seed: 1 + ((l.i * 7) % 23) }); };
-  const lead = (l) => { const p = lines[l.i - 1]; return p ? clamp(l.start - p.end + 0.07, 0.17, 0.42) : 0.42; }, LAY = 0.27, REST = 1.2;
-  const leaves = (l) => { const n = lines[l.i + 1]; return !n || n.start - l.end > 2.2; };
-  /** which leaf lies there now, how far it is laid, and how much of it is gone: all from the song's time */
-  const words = (t) => {
-    let l = null;
-    for (const x of lines) { if (x.start - lead(x) > t) break; l = x; }
-    if (!l) return { l };
-    const before = lines[l.i - 1];
-    return { l, drawn: kit.ease.inOut(0.12 + 0.88 * clamp((t - l.start + lead(l)) / LAY)), gone: leaves(l) ? clamp((t - l.end - REST) / 0.8) : 0, before: before && !leaves(before) ? before : null };
-  };
-  /** the x up to which it has been sung */
-  const sungTo = (slot, t) => { let x = -999; slot.line.chars.forEach((c, i) => { const a = slot.at[i]; if (a && t >= c.start) x = lerp(a[0], a[1], clamp((t - c.start) / Math.max(0.03, c.end - c.start))); }); return x; };
-
-  const look = [0, 0]; let hover = 0, seek = 0, lampOn = 0, wasTime = "";
-  return {
-    frame(m) {
-      look[0] = kit.follow(look[0], m.pointer.inside ? m.pointer.x / 440 : 0, 0.28, m.dt); look[1] = kit.follow(look[1], m.pointer.inside ? m.pointer.y / 270 : 0, 0.28, m.dt);
-      lampOn = kit.follow(lampOn, m.pointer.inside ? 1 : 0, 0.3, m.dt); hover = kit.follow(hover, m.hover === "play" ? 1 : 0, 0.08, m.dt); seek = kit.follow(seek, m.hover === "seek" ? 1 : 0, 0.08, m.dt);
-      const eye = [EYE[0] + look[0] * 46, EYE[1] + look[1] * 26], a = seen(0.04, LOW + 7, ...eye), b = seen(N - 0.04, LOW + 7, ...eye), mid = (seen(2.5, LOW + 7, ...eye)[1]), at = lerp(a[0], b[0], m.p), beam = m.play * clamp(0.35 + 0.75 * m.level);
-      art.show(upTo(1.02 * m.p));
-      screen.set({ eye, look, lamp: [m.pointer.inside ? m.pointer.x : look[0] * 440, m.pointer.inside ? m.pointer.y : look[1] * 270, lampOn], front: at, come: uAt(m.p) / N, beam, hover, seek, on: m.playing ? 1 : 0 });
-      const c = seen(SEAL.a / PW, SEAL.y, ...eye);
-      kit.controls({ play: { x: c[0], y: c[1], w: 56, h: 60 }, seek: { from: [a[0], mid], to: [b[0], mid], reach: 21 } });
-      nameAt(title, SEAL.a, HIGH - 20, ...eye); nameAt(artist, SEAL.a + 27, HIGH - 26, ...eye);
-      const now = kit.time(m.t); clock.alpha = seek; if (seek > 0.02 && now !== wasTime) clock.set((wasTime = now));
-      clock.position.set(at + (m.p < 0.9 ? 1 : -1) * (13 + clock.w / 2), seen(uAt(m.p), LOW + 21, ...eye)[1], 0);
-
-      const w = words(m.t);
-      slots.forEach((s) => { s.leaf.visible = false; });
-      if (w.l) {
-        if (w.before && w.drawn < 1) { const s = slots[w.before.i % 2]; fill(s, w.before); s.leaf.renderOrder = 1; s.leaf.visible = true; s.leaf.set({ eye, look, drawn: 1, gone: 0, beam, sung: sungTo(s, m.t) }); }
-        else if (lines[w.l.i + 1]) fill(slots[(w.l.i + 1) % 2], lines[w.l.i + 1]); // the next one is ready before it is needed
-        const s = slots[w.l.i % 2]; fill(s, w.l); s.leaf.renderOrder = 2; s.leaf.visible = w.gone < 1; s.leaf.set({ eye, look, drawn: w.drawn, gone: w.gone, beam, sung: sungTo(s, m.t) });
+      // ---- the city in it: sharp where the water is far enough away, drawn out into long lines of light in front of us
+      let sl = (300.0 - q.y) / 430.0; let sky = night(sl);
+      let pull = 1.0 - smoothstep(-115.0, 30.0, p.y);
+      let town = city(q, 0.0);
+      var c = sky * (1.0 - town.a) + town.rgb;
+      // the moon, over the open end of the street
+      let mo = q - vec2f(${MOON}); let disc = length(mo) - 12.5;
+      let seas = 1.0 - 0.14 * smoothstep(0.45, 0.70, noise(mo * 0.17 + 5.0));
+      c = mix(c, vec3f(1.0, 0.955, 0.84) * seas, smoothstep(0.9, -0.6, disc) * (1.0 - town.a));
+      if (p.y < 130.0) {
+        let soon = smoothstep(130.0, 60.0, p.y); let one = city(q + vec2f(0.0, 34.0), 1.0); let two = city(q + vec2f(0.0, 104.0), 1.0);
+        let long1 = one.rgb * 0.62 + two.rgb * 0.50;
+        c = mix(c, sky * (1.0 - 0.40 * one.a) + town.rgb * 0.22 * smoothstep(-215.0, -90.0, p.y), smoothstep(0.0, 0.9, pull));
+        let run1 = long1 * (0.16 * soon + 0.84 * pull);
+        c = c * (1.0 - clamp(max(run1.r, max(run1.g, run1.b)) * 1.2, 0.0, 0.92)) + run1;
+        let mm = p.x - ${MOON[0]}.0 - (p.y - ${MOON[1]}.0) * 0.08 + swim.x * 1.4; let mw = 7.5 + 0.045 * max(${MOON[1]}.0 - p.y, 0.0);
+        let md = max(${MOON[1]}.0 - 9.0 - p.y, 0.0);
+        c = c + vec3f(1.0, 0.94, 0.80) * exp(-mm * mm / (mw * mw)) * exp(-md / 105.0) * smoothstep(0.0, 9.0, md) * 0.50 * smoothstep(10.0, 14.0, length(p - vec2f(${MOON})) );
       }
 
-      force = wind(m.t) * (0.8 + 0.3 * m.level);
-      powder.visible = flakes.mesh.visible = force > 0.01; powder.set({ force: Math.min(1, force) });
-      kit.post({ shadow: 0.46 - 0.16 * force }); // powder in the air throws hardly any
+      // ---- lamps and cars: long smooth columns that run down towards us
+      var L = array<vec4f, ${LIGHTS}>(${Array.from({ length: LIGHTS }, (_, i) => "u.l" + i).join(", ")});
+      var tones = array<vec3f, 5>(vec3f(1.0, 0.97, 0.91), WARM, AMBER, AQUA, vec3f(1.0, 0.44, 0.45));
+      var shine = vec3f(0.0);
+      for (var i = 0; i < ${LIGHTS}; i++) {
+        let a = L[i]; let kind = floor(a.w / 10.0); let gain = a.w - kind * 10.0; let t = p.y - a.y;
+        let mid = a.x + (a.x - N.x) / (a.y - N.y) * t;
+        let w = (a.z * (0.75 + 0.0035 * max(-t, 0.0)) + 0.5) * select(1.0, 0.72, kind > 3.5);
+        let dx = (p.x - mid + swim.x * 1.3) / w;
+        let len = 60.0 + 0.55 * max(a.y + 230.0, 0.0);
+        let fall = select(exp(-t * t / (26.0 + a.z * a.z)), exp(-pow(max(-t, 0.0) / len, 1.35)), t < 0.0);
+        let tone = tones[i32(kind)];
+        shine += (tone * exp(-dx * dx * 0.55) * 0.80 + (vec3f(1.0, 0.98, 0.94) - tone * 0.35) * exp(-dx * dx * 4.5) * fall) * fall * gain;
+      }
+      let lit = u.lights * (1.0 - 0.55 * near);
+      let cover = clamp(max(shine.r, max(shine.g, shine.b)) * lit * 1.15, 0.0, 0.94);
+      c = c * (1.0 - 0.26 * near) * (1.0 - cover) + shine * lit;
+
+      // the stone under the water: just enough of it to be a road
+      let grit = bite - 0.5;
+      c = c * (1.0 + 0.20 * grit) + vec3f(0.030, 0.050, 0.062) * grit * 1.6;
+      c = c * (1.0 - 0.38 * smoothstep(0.86, 1.0, abs(x)));
+      c = c + vec3f(0.55, 0.72, 0.76) * max(ring, 0.0) * 0.26;
+
+      // a street lamp goes over us once a bar: every wet grain answers once
+      let wave = exp(-pow((s - u.lamp) / (1.1 + 0.10 * u.lamp), 2.0)) * (1.0 - u.dawn);
+      let cell = n * vec2f(9.0, mix(9.0, 3.2, u.fast)); let seed = hash22(floor(cell)); let star = step(0.90, seed.x) * (0.4 + 0.6 * seed.y) * smoothstep(1.0, 0.25, length((fract(cell) - 0.5) / vec2f(0.11 + mpp * 7.0, 0.13)));
+      c = c + vec3f(1.0, 0.93, 0.80) * wave * (0.050 + 0.75 * star * lod) * (1.0 - 0.6 * near);
+      c = c + mix(WARM, AQUA, step(0.7, seed.y)) * star * lod * (0.05 + 0.45 * u.high) * (1.0 - near) * (1.0 - u.dawn);
+
+      // ---- first light: it lies on the water from the far end on, and comes nearer
+      let dawn = smoothstep(u.day, u.day + 7.0 + 0.2 * max(u.day, 0.0), s + 1.6 * (noise(m * vec2f(0.5, 0.2)) - 0.5)) * u.dawn;
+      let high = smoothstep(-225.0, 215.0, p.y); let drift = p.y + swim.y * 1.5;
+      var morning = mix(vec3f(0.98, 0.785, 0.565), vec3f(0.985, 0.80, 0.545), smoothstep(0.0, 0.40, high));
+      morning = mix(morning, vec3f(0.99, 0.815, 0.55), smoothstep(0.24, 0.70, high)); morning = mix(morning, vec3f(1.0, 0.93, 0.77), smoothstep(0.70, 1.0, high));
+      // long thin clouds, lit from below
+      let warp = vec2f(p.x * 0.0036 + 0.9 * noise(vec2f(p.x * 0.007, drift * 0.03)), drift * 0.062 + 0.5 * noise(vec2f(p.x * 0.011 + 9.0, drift * 0.02)));
+      let cloud = 0.54 * noise(warp) + 0.29 * noise(warp * vec2f(2.7, 2.2) + 7.0) + 0.17 * noise(warp * vec2f(7.0, 4.6) + 3.0);
+      let below = 0.54 * noise(warp - vec2f(0.0, 0.17)) + 0.29 * noise((warp - vec2f(0.0, 0.17)) * vec2f(2.7, 2.2) + 7.0) + 0.17 * noise(warp * vec2f(7.0, 4.6) + 3.0);
+      morning = morning * (1.0 - vec3f(0.13, 0.17, 0.19) * smoothstep(0.44, 0.62, cloud)) + vec3f(0.34, 0.22, 0.10) * smoothstep(0.02, 0.14, cloud - below) * smoothstep(0.40, 0.52, cloud) * smoothstep(0.0, 0.45, high);
+      // the same city, now only its outline
+      morning = mix(morning, vec3f(0.235, 0.370, 0.440) * (0.82 + 0.40 * high), town.a * mix(0.34, 0.72, smoothstep(-190.0, 40.0, p.y))) + vec3f(0.32, 0.20, 0.07) * smoothstep(0.35, 0.9, luma(town.rgb));
+      // the sun has just come up: its path on the water, broken into flat bits
+      let path = abs(p.x - 40.0 - (p.y - 70.0) * 0.075); let wide = 5.0 + 0.125 * max(170.0 - p.y, 0.0);
+      let flat1 = noise(vec2f(p.x * 0.045, drift * 0.52)) * 0.6 + noise(vec2f(p.x * 0.11 + 5.0, drift * 1.1)) * 0.4;
+      let spark = smoothstep(0.0, 0.10, flat1 - 0.14 - 0.62 * path / wide * smoothstep(190.0, 60.0, p.y)) * smoothstep(wide * 1.3, wide * 0.7, path) * (0.65 + 0.35 * smoothstep(-225.0, 0.0, p.y));
+      morning = morning * (1.0 - 0.035 * smoothstep(0.50, 0.72, bite) * lod);
+      morning = mix(morning, vec3f(1.0, 0.95, 0.78), spark);
+      c = mix(c, morning, dawn * (0.96 - 0.50 * near));
+
+      // ---- paint on the stone: edge lines, one dash a beat
+      let aa = mpp / HALF; let flash = clamp(wave * 1.2 + 0.25 * u.power, 0.0, 1.0);
+      let chip = smoothstep(0.24, 0.40, bite + 0.25 * noise(m * vec2f(6.0, 1.5)));
+      let edge = 1.0 - smoothstep(0.017, 0.017 + aa * 1.4, abs(abs(x) - 0.935));
+      let f = fract(r / ${DASH}.0); let blur = 0.010 + 0.022 * u.fast + 0.03 * u.power;
+      let dash = (1.0 - smoothstep(0.019, 0.019 + aa * 1.4, abs(x))) * smoothstep(0.0, blur, f) * (1.0 - smoothstep(0.46, 0.46 + blur, f)) * (1.0 - u.band * smoothstep(4.6, 3.9, s));
+      c = mix(c, mix(vec3f(0.60, 0.68, 0.73), u.white, max(0.25 + 0.75 * flash, dawn)) * (0.90 + 0.12 * bite), edge * mix(chip, 1.0, 0.35 + 0.4 * u.fast));
+      c = mix(c, u.white * (0.86 + 0.14 * bite), dash * mix(chip, 1.0, 0.6));
+
+      // ---- the words: thick paint with glass beads in it; worn while it waits, blazing when it is sung
+      for (var k = 0; k < 2; k++) {
+        let w = select(u.lineB, u.lineA, k == 0);   // how far off, sung to in the far row, in the near row, there
+        let t = vec2f(x * HALF / ${SHEET.wide} + 0.5, (s - ${SHEET.near} - w.x) / ${SHEET.span});
+        let on = step(0.0, t.x) * step(t.x, 1.0) * step(0.0, t.y) * step(t.y, 1.0) * w.w;
+        let a = select(tex.wordsB(t).rg, tex.wordsA(t).rg, k == 0) * on;
+        let e = t + vec2f(-0.0011, 0.0075);
+        let b = select(tex.wordsB(e).r, tex.wordsA(e).r, k == 0) * on;
+        let sung = select(w.z, w.y, t.y > 0.44);
+        let lit2 = 1.0 - smoothstep(sung - 0.005, sung + 0.005, t.x);
+        // what is sung shines in the water in front of it: one thin amber edge, softly gone
+        var under = 0.0;
+        for (var j = 1; j < 9; j++) { let v = t + vec2f(0.0, f32(j) * 0.0042); under += select(tex.wordsB(v).r, tex.wordsA(v).r, k == 0) * (0.34 - f32(j) * 0.036); }
+        c = mix(c, vec3f(0.018, 0.070, 0.118), a.g * 0.86);
+        c = c + vec3f(1.0, 0.64, 0.34) * min(under, 1.0) * on * lit2 * (1.0 - a.r) * 0.95;
+        let wear = smoothstep(0.13, 0.26, stones * 0.75 + 0.35 * noise(vec2f(x * 17.0, s * 5.0)));
+        let bead = hash21(floor(vec2f(x * HALF, s) * vec2f(62.0, 46.0))); let twinkle = smoothstep(0.80, 1.0, fract(bead * 9.0 + u.now * (0.3 + bead)));
+        let dull = vec3f(0.520, 0.625, 0.700) * (0.90 + 0.20 * stones) + 0.06 * flash;
+        let blaze = u.white * (0.955 + 0.045 * stones) + vec3f(0.3) * step(0.72, bead) * twinkle;
+        let ink = smoothstep(0.40, 0.60, a.r);
+        var paintC = mix(dull, blaze, lit2) + vec3f(0.14) * clamp(a.r - b, 0.0, 1.0);
+        paintC = paintC * (1.0 - 0.32 * clamp(1.0 - a.r, 0.0, 1.0));
+        c = mix(c, paintC, ink * mix(wear, 1.0, lit2 * 0.94));
+      }
+
+      // ---- the line across the near edge: how much of the song has been driven, and a cat's eye where we are
+      let bar = vec2f(x * HALF, s - 0.33); let to = mix(-0.80, 0.80, u.progress) * HALF;
+      let ld = abs(bar.y) - 0.055 + 0.005 * (noise(vec2f(bar.x * 14.0, 2.0)) - 0.5);
+      let on = smoothstep(along, -along * 0.3, ld) * step(abs(x), 0.80);
+      let past = step(bar.x, to);
+      let coat = mix(vec3f(0.36, 0.45, 0.52) * (0.88 + 0.24 * stones), mix(AMBER, vec3f(0.92, 0.45, 0.19), dawn) * (0.95 + 0.08 * stones), past) + vec3f(0.16) * smoothstep(0.02, 0.05, bar.y);
+      c = mix(c, coat, on * mix(smoothstep(0.20, 0.32, stones), 1.0, 0.4 + 0.6 * past));
+      let k = bar - vec2f(to, 0.0); let box = sdBox(k, vec2f(0.165, 0.115), 0.04);
+      c = mix(c, vec3f(0.02), smoothstep(0.05, 0.0, sdBox(k + vec2f(-0.02, 0.05), vec2f(0.165, 0.115), 0.04)) * 0.7);
+      c = mix(c, mix(vec3f(0.30, 0.31, 0.32), vec3f(0.82, 0.84, 0.85), smoothstep(-0.05, 0.10, k.y)), smoothstep(mpp, 0.0, box));
+      let lens = sdBox(vec2f(abs(k.x) - 0.075, k.y + 0.012), vec2f(0.052, 0.050), 0.02);
+      let ray = 0.72 + 0.28 * u.eye;
+      c = mix(c, mix(AMBER, vec3f(1.0, 0.97, 0.90), smoothstep(-0.012, -0.040, lens) * ray), smoothstep(mpp, 0.0, lens));
+      return vec4f(clamp(c, vec3f(0.0), vec3f(1.0)), 1.0);
+    }`, {
+    geometry: shape, textures: { wordsA: sheets[0].map, wordsB: sheets[1].map },
+    uniforms: { white: WHITE, run: 0, grit: 0, fast: 1, power: 0, stir: 1, lights: 1, lamp: 0, turn: 0, city: 0, wave: -3, awake: 0, count: 0, ring: 1, band: 0, dawn: 0, day: 60, eye: 0, lineA: [0, 0, 0, 0], lineB: [0, 0, 0, 0], ...Object.fromEntries(Array.from({ length: LIGHTS }, (_, i) => ["l" + i, [0, 0, 1, 0]])) },
+  });
+
+  // ---- light that does not take the bend: long exposures of everything that passes, in the chorus
+  const fan = (() => {
+    const pos = [], uv = [], index = [];
+    const trail = (x, h, a, b, out, wide, away, id) => {
+      const way = b > a ? 1 : -1, pts = [];
+      for (let s = a; way > 0 ? s < b : s > b; s += 0.4 * way) pts.push(seen(point(s, x, h)));
+      for (let l = 0; l <= out; l += 0.4) pts.push(seen(point(b, x, h, way * l)));
+      const base = pos.length / 3, n = pts.length, code = id * 4 + (away ? 2000 : 0);
+      pts.forEach((q, i) => {
+        const u = pts[Math.max(0, i - 1)], v = pts[Math.min(n - 1, i + 1)], l = Math.hypot(v[0] - u[0], v[1] - u[1]) || 1, w = Math.max(0.90, wide * EYE.f / Math.max(2, q[2]));
+        const nx = -(v[1] - u[1]) / l * w, ny = (v[0] - u[0]) / l * w;
+        pos.push(q[0] + nx, q[1] + ny, 0, q[0] - nx, q[1] - ny, 0); uv.push(code + 1, i / (n - 1), code - 1, i / (n - 1));
+        if (i) index.push(base + i * 2 - 2, base + i * 2 - 1, base + i * 2, base + i * 2, base + i * 2 - 1, base + i * 2 + 1);
+      });
+    };
+    // cars in pairs of lamps, each pair at its own height, and a few high ones: lorries, buses
+    for (let i = 0; i < 54; i++) {
+      const h = (k) => hash(i * 3.7 + k), up = i % 6 === 0 ? 1.0 + 0.6 * h(1) : 0.2 + 0.7 * h(1) ** 1.6, lane = 0.16 + 0.56 * h(2), fine = i % 6 === 0 ? 0.026 + 0.014 * h(3) : 0.009 + 0.009 * h(3);
+      for (const [k, side] of [-0.09, 0.09].entries()) {
+        trail(lane + side, up, 38 + 5 * h(4), 21.2 - 4.4 * h(5), 14 + 6 * h(6), fine, false, i * 2 + k);
+        trail(-lane - side, up, 4.8 + 5 * h(7), 32.5 - 8 * h(8), 15 + 10 * h(9), fine * 1.25, true, i * 2 + k);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(index);
+    return g;
+  })();
+  const trails = kit.shade(flat, `
+    fn paint(p: vec2f, uv: vec2f) -> vec4f {
+      let away = step(1000.0, uv.x); let code = uv.x - away * 2000.0; let id = floor((code + 2.0) / 4.0); let w = abs(code - id * 4.0);
+      let car = floor(id / 2.0); let h = hash22(vec2f(car, away * 5.0 + 1.0)); let v = uv.y;
+      // each car draws its line, the shutter stays open for two bars, then the line runs out after it
+      let turn = u.beats / 8.0 + h.x; let ph = fract(turn); let lot = hash21(vec2f(floor(turn), car + 90.0 * away));
+      let head = ph / 0.13; let tail = (ph - 0.72) / 0.20;
+      let on = smoothstep(head, head - 0.03, v) * smoothstep(tail - 0.02, tail + 0.10, v) * step(lot, u.many);
+      let bright = 0.62 + 0.38 * noise(vec2f(v * 26.0 - u.beats * 1.7, id));
+      // a bouquet: warm white, amber, aqua, pink; each with a white-hot middle and a deeper edge of its own colour
+      let pick = hash21(vec2f(car * 3.0 + 1.0, away * 7.0 + 2.0)) + 0.16 * away;
+      var tone = vec3f(1.0, 0.90, 0.70); var deep = vec3f(0.88, 0.60, 0.26);
+      if (pick > 0.30) { tone = vec3f(1.0, 0.68, 0.30); deep = vec3f(0.86, 0.40, 0.08); }
+      if (pick > 0.55) { tone = vec3f(0.36, 0.90, 0.86); deep = vec3f(0.05, 0.56, 0.58); }
+      if (pick > 0.84) { tone = vec3f(1.0, 0.44, 0.55); deep = vec3f(0.86, 0.17, 0.34); }
+      let c = mix(mix(deep, tone, smoothstep(0.95, 0.55, w)), vec3f(1.0, 0.985, 0.95), smoothstep(0.42, 0.05, w) * smoothstep(0.70, 0.95, bright) * 0.9);
+      let rim = min(452.0 - abs(p.x), 246.0 - abs(p.y));
+      let a = on * smoothstep(1.0, 0.45, w) * smoothstep(0.0, 110.0, rim + 30.0 * (h.y - 0.5)) * smoothstep(0.0, 0.12, v) * (1.0 - smoothstep(0.90, 1.0, v));
+      return vec4f(c, a * bright * u.show);
+    }`, { geometry: fan, uniforms: { beats: 0, many: 1, show: 0 } });
+
+  // ---- the road sign on the shoulder: play, and whose song it is
+  const FOOT = spot(4.1, 0.972), DISC = { x: FOOT[0] + 5, y: 112, r: 28 }, SIGN = { w: 160, h: DISC.y - FOOT[1] + 56 }, black = "#15181b";
+  const name = kit.text(flat, song.title || " ", { font: "gothic", weight: 700, size: 13.5, lineHeight: 1.16, max: 176, color: black });
+  const by = kit.text(flat, song.artist || " ", { font: "gothic", weight: 600, size: 9.5, color: "#3a4046" });
+  const fit = (t) => t.scale.setScalar(Math.min(1, 118 / Math.max(1, t.w)));
+  fit(name); fit(by);
+  const PLATE = { w: clamp(Math.max(name.w * name.scale.x, by.w * by.scale.x, 74) + 16, 80, 134), h: 21.5 + name.h * name.scale.y };
+  PLATE.y = DISC.y - DISC.r - 7.5 - PLATE.h / 2;
+  name.position.set(DISC.x, PLATE.y + PLATE.h / 2 - 5.4 - name.h * name.scale.y / 2, 0); by.position.set(DISC.x, PLATE.y - PLATE.h / 2 + 8.9, 0);
+  name.renderOrder = by.renderOrder = 999;
+  const sign = kit.shade(flat, `
+    fn paint(p0: vec2f, uv: vec2f) -> vec4f {
+      let p = p0 + vec2f(0.0, ${((DISC.y + FOOT[1]) / 2 + 6 - DISC.y).toFixed(2)});     // from the middle of the disc
+      let foot = ${(FOOT[1] - DISC.y).toFixed(2)};
+      // the post: galvanised tube, standing in a steel shoe
+      let bend = p.x + 5.0 * clamp(p.y / foot, 0.0, 1.0);
+      let r = clamp(bend / 2.7, -1.0, 1.0);
+      let zinc = 0.86 + 0.16 * voronoi(p * vec2f(0.5, 0.22)).z;
+      var steel = mix(vec3f(0.80, 0.82, 0.83), vec3f(0.27, 0.285, 0.30), smoothstep(-0.55, 1.0, r)) * zinc;
+      steel += vec3f(0.22) * exp(-pow((r + 0.45) * 3.4, 2.0)) + vec3f(0.35, 0.39, 0.42) * u.flash * (0.5 - 0.5 * r);
+      var o = vec4f(steel, inside(max(abs(bend) - 2.7, max(p.y - 4.0, foot - p.y))));
+      let shoe = sdBox(p - vec2f(-5.0, foot + 2.5), vec2f(6.5, 3.2), 1.4);
+      o = over(o, vec4f(mix(vec3f(0.30, 0.315, 0.33), vec3f(0.74, 0.76, 0.78), smoothstep(2.0, 5.5, p.y - foot)), inside(shoe)));
+      // reflecting sheet: a honeycomb of beads that throws the light back where it came from
+      let hex = voronoi(p * 0.42).y - voronoi(p * 0.42).x; let cell = 0.90 + 0.10 * smoothstep(0.02, 0.14, hex);
+      let sweep = exp(-pow((p.x * 0.8 + p.y * 0.35 - (1.0 - u.sweep) * 90.0 + 45.0) / 13.0, 2.0)) * u.flash;
+      // the plate under it
+      let pl = sdBox(p - vec2f(0.0, ${(PLATE.y - DISC.y).toFixed(2)}), vec2f(${(PLATE.w / 2).toFixed(2)}, ${(PLATE.h / 2).toFixed(2)}), 3.0);
+      var sheet = vec3f(0.905, 0.920, 0.930) * (0.975 + 0.05 * (cell - 0.9) * 10.0 * 0.5) * (0.95 + 0.05 * p0.y / 100.0) + 0.10 * sweep;
+      sheet = mix(sheet, vec3f(0.085, 0.095, 0.105), inside(abs(pl + 3.1) - 0.55));
+      o = over(o, vec4f(mix(vec3f(0.42, 0.44, 0.46), sheet, inside(pl + 0.9)), inside(pl)));
+      // the disc
+      let d = length(p) - ${DISC.r}.0 * u.big;
+      var c = mix(vec3f(0.024, 0.085, 0.140), vec3f(0.050, 0.150, 0.215), smoothstep(-28.0, 28.0, p.y - p.x * 0.6)) * cell;
+      c = mix(c, u.pink * cell * (1.0 + 0.10 * u.flash), inside(abs(d + 5.6) - 2.3));
+      let bar = min(sdBox(p - vec2f(-5.9, 0.0), vec2f(3.1, 10.2), 0.8), sdBox(p - vec2f(5.9, 0.0), vec2f(3.1, 10.2), 0.8));
+      let q = p - vec2f(1.8, 0.0); let tri = max(-q.x - 7.6, abs(q.y) * 0.866 + q.x * 0.5 - 6.1);
+      c = mix(c, vec3f(0.97, 0.985, 0.99) * (0.96 + 0.4 * (cell - 0.9)), inside(mix(tri, bar, u.going)));
+      c = c + vec3f(0.55, 0.62, 0.66) * sweep * (0.35 + 0.65 * luma(c)) + vec3f(0.05) * u.over;
+      c = mix(c, mix(vec3f(0.92, 0.94, 0.95), vec3f(0.52, 0.55, 0.57), smoothstep(12.0, -20.0, p.y - p.x)), inside(abs(d + 0.8) - 0.8));
+      // two bolts
+      let bolt = length(vec2f(p.x, abs(p.y) - 19.0 * u.big)) - 1.3;
+      c = mix(c, vec3f(0.62, 0.65, 0.67) - 0.25 * smoothstep(-1.0, 1.0, p.x - p.y + 19.0 * sign(p.y)), inside(bolt) * 0.9);
+      return over(o, vec4f(c, inside(d)));
+    }`, { w: SIGN.w, h: SIGN.h, x: DISC.x, y: (DISC.y + FOOT[1]) / 2 + 6, uniforms: { pink: PINK, flash: 0, sweep: 0, big: 1, going: 0, over: 0 } });
+
+  const a0 = spot(0.33, -0.8), a1 = spot(0.33, 0.8);
+  kit.controls({ play: { x: DISC.x, y: DISC.y, r: 34 }, seek: { from: [a0[0], a0[1]], to: [a1[0], a1[1]], reach: 14 } });
+  kit.post({ shadow: 0.45 });
+
+  // ---- the lights: where each one stands beside the road now, and where the water shows it
+  const lamp = (s, x, h, wide, gain) => { const q = seen(point(s, x, -h)); return q[2] < 1.2 || gain === 0 ? [0, 0, 1, 0] : [q[0], q[1], Math.max(0.7, wide * EYE.f / q[2]), gain * clamp((s + 1) / 3)]; };
+  const PURE = 0, GLOW = 1, HONEY = 2, SEA = 3, ROSE = 4;                        // the colours of light, as the shader counts them
+  const lights = (T, power, dark, beat, flash) => {
+    const out = {}, put = (i, kind, v) => { out["l" + i] = [v[0], v[1], v[2], kind * 10 + Math.min(9, v[3] * dark)]; };
+    // street lamps, one a beat, left and right in turn
+    for (let i = 0; i < 4; i++) { const k = Math.floor(T / 12) + i + 1; put(i, k % 3 ? GLOW : HONEY, lamp(k * 12 - T, k % 2 ? 1.08 : -1.08, 7.2, 0.15, (0.80 + 0.25 * power) * (1 + 0.35 * beat))); }
+    // signals and signs
+    for (let i = 0; i < 4; i++) { const k = Math.floor(T / 15.5) + i + 1, h = (n) => hash(k * 5.3 + n), hue = [SEA, HONEY, GLOW, SEA, HONEY, GLOW][Math.floor(h(5) * 6)]; put(4 + i, hue, lamp(k * 15.5 - T, (h(1) > 0.5 ? 1 : -1) * (0.62 + 0.9 * h(2)), 2.4 + 3.4 * h(3), 0.10 + 0.20 * h(4), 0.72 + 0.25 * power)); }
+    // cars that come towards us, two lamps each; the second only when it is busy
+    for (let i = 0; i < 2; i++) { const k = (T * 2.1 + i * 37) / 74, s = 66 * (1 - k % 1) - 1, x = 0.40 + 0.18 * hash(Math.floor(k) * 3 + i); for (const d of [0, 1]) put(8 + i * 2 + d, PURE, lamp(s, x + (d ? 0.10 : -0.10), 0.62, 0.10, 1.05 * (i ? 0.30 + 0.70 * power : 1))); }
+    // the one in front of us
+    { const s = 12.5 + 3.5 * Math.sin(T / 61) + 2 * Math.sin(T / 23); for (const d of [0, 1]) put(12 + d, ROSE, lamp(s, -0.44 + (d ? 0.10 : -0.10), 0.75, 0.05, 0.50 + 0.25 * beat)); }
+    // far off, over the crossing
+    put(14, SEA, lamp(27, -2.2 + 0.5 * Math.sin(T / 300), 9, 0.40, 0.30)); put(15, HONEY, lamp(24, 2.6 + 0.6 * Math.sin(T / 260 + 2), 10, 0.40, 0.32));
+    put(16, ROSE, [FOOT[0] - 3, FOOT[1] - 24, 2.4, 0.35 + 0.5 * flash]);
+    return out;
+  };
+
+  const LEAD = 0.42, HOLD = 1.4, NONE = [0, 0, 0, 0];
+  const place = (sheet, l, t) => {
+    const next = lines[l.i + 1], out = Math.min(l.end + HOLD, next ? next.start - LEAD * 0.75 : Infinity), a = clamp((t - l.start + LEAD) / LEAD), b = Math.max(0, t - out);
+    if (t < l.start - LEAD || b > 0.5) return NONE;
+    const sung = sheet.rows.map((marks) => { let to = 0; for (const [x0, x1, s0, s1] of marks) if (t >= s0) to = kit.lerp(x0, x1, clamp((t - s0) / Math.max(0.03, s1 - s0))); return to; });
+    const creep = 0.10 - 0.20 * clamp((t - l.start) / Math.max(0.5, l.end - l.start));
+    return [30 * (1 - a) ** 2.4 + creep * a - 34 * b * b - 3 * b, sung[0] ?? 0, sung[sung.length - 1] ?? 0, 1];
+  };
+  const quiet = lines.length ? lines[lines.length - 1].end + 0.8 : LAST[1];   // from here on nothing has to be read
+  const rest = -(run[run.length - 1] + 12 + 2.7) / DASH;                     // the last dash comes to rest where it is seen whole
+  let hover = 0, seek = 0, note = "", lock = 0, band = 0;
+  return {
+    frame(m) {
+      const t = m.t, power = chorusAt(t), v = pace(t) * m.play, beats = m.bar * 4;
+      // the dashes fall on the beat that is heard
+      const want = (((beats * (power > 0.5 ? 2 : 1) - travel(t) / DASH) % 1) + 1.5) % 1 - 0.5;
+      if (m.playing && t < end - BRAKE && (power === 0 || power === 1)) lock = Math.abs(want - lock) > 0.5 ? want : kit.follow(lock, want, 1.2, m.dt);
+      if (t >= end - BRAKE) lock = kit.follow(lock, rest - Math.round(rest - lock), 1.2, m.dt);
+      const T = travel(t) + lock * DASH + 12;
+
+      let i = -1;
+      for (const l of lines) { if (l.start - LEAD > t) break; i = l.i; }
+      for (const k of [i, i - 1]) if (k >= 0 && sheets[k % 2].line !== lines[k]) { sheets[k % 2].line = lines[k]; sheets[k % 2].map.redraw(); }
+      const now = sheets.map((s) => (s.line && (s.line.i === i || s.line.i === i - 1) ? place(s, s.line, t) : NONE));
+
+      band = kit.follow(band, now.some((q) => q[3] > 0) ? 1 : 0, 0.12, m.dt);
+
+      // night until the last chorus; then the morning comes down the road, and all of it with the last note
+      const d0 = LAST[0], d1 = Math.max(d0 + 1, Math.min(quiet, end - 2)), dawn = smooth((t - d0) / 6);
+      const day = t < d1 ? kit.lerp(62, 5, clamp((t - d0) / (d1 - d0)) ** 0.8) : kit.lerp(5, -14, smooth((t - d1) / Math.max(0.5, end - 0.8 - d1)));
+      const dark = 1 - 0.95 * smooth((t - d1) / Math.max(0.5, (end - d1) * 0.6));
+
+      const bar = 24, over = bar - (T % bar), sweep = clamp((9 - over) / 9), flash = Math.sin(Math.PI * sweep) * dark;
+      hover = kit.follow(hover, m.hover === "play" ? 1 : 0, 0.08, m.dt); seek = kit.follow(seek, m.hover === "seek" ? 1 : 0, 0.08, m.dt);
+      road.set({
+        run: T % 7200, grit: T % 480, fast: clamp(v), power, stir: 0.25 + 0.75 * clamp(v), lights: (0.86 + 0.14 * tightAt(t) + 0.30 * power) * (0.35 + 0.65 * dark), lamp: over - 2, turn: T / 900, city: (T * CITY) % 45000, wave: opened(t), awake: power, count: Math.floor(t * bpm / 60 + 1e-3) % 512, ring: beats % 1,
+        band, dawn, day, eye: Math.max(m.beat, seek), lineA: now[0], lineB: now[1], ...lights(T, power, dark, m.beat, flash),
+      });
+      const show = CHORUS.some((x) => t >= x[0] - 0.4 && t < x[1] + 1.8);
+      trails.visible = show;
+      if (show) trails.set({ beats: t * bpm / 60, many: t >= LAST[0] - 0.4 ? 1 : 0.72, show: power });
+
+      sign.set({ flash, sweep, going: m.playing ? 1 : 0, over: hover, big: 1 + 0.05 * hover });
+      const says = m.pointer.inside ? `${kit.time(t)} / ${kit.time(m.duration)}` : song.artist || " ";
+      if (says !== note) { note = says; by.set(says); fit(by); }
     },
   };
 }

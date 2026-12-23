@@ -8,9 +8,11 @@ import { Meter } from "./meter.ts";
 import type { Analysis } from "./analysis.ts";
 import type { Song } from "./song.ts";
 import type { Warp } from "./warp.ts";
+import { between, inside, type Button, type Deck, type Host } from "./deck.ts";
 
 export { W, H };
-export interface Opening { cover?: KitInput["cover"]; seed?: number; clock?: Warp | null }
+export interface Opening { cover?: KitInput["cover"]; seed?: number; clock?: Warp | null; deck?: Deck; memo?: Record<string, any> }
+const nameOf = (b: Button) => b.name ?? (typeof b.do === "string" ? b.do : "button");
 
 export class Play {
   readonly kit: Kit; readonly meter: Meter;
@@ -27,18 +29,56 @@ export class Play {
   step(t: number, dt: number, playing: boolean) {
     const m = this.meter.at(t, dt, playing);
     m.hover = this.hit(m.pointer.x, m.pointer.y, m.pointer.inside);
+    m.press = this.held?.name ?? null; m.row = m.hover === "rows" ? this.rowAt(m.pointer.y) : -1;
     this.kit.before(m);
     this.theme?.frame?.(m);
     this.kit.after(m);
     return m;
   }
-  /** Which control is at a point (stage px). */
-  hit(x: number, y: number, inside = true): "play" | "seek" | null {
-    if (!inside) return null;
-    const { play, seek } = this.kit.controls_;
-    if (play) { if ("r" in play ? Math.hypot(x - play.x, y - play.y) <= Math.max(18, play.r) : Math.abs(x - play.x) <= play.w / 2 && Math.abs(y - play.y) <= play.h / 2) return "play"; }
+  /** Which control is at a point (stage px), by its name. */
+  hit(x: number, y: number, over = true): string | null {
+    if (!over) return null;
+    const { play, seek, buttons, sliders, rows } = this.kit.controls_;
+    for (const b of buttons ?? []) if (inside(b, x, y)) return nameOf(b);
+    if (play && inside(play, x, y, buttons ? 0 : 18)) return "play";
+    for (const s of sliders ?? []) if (between(s.from, s.to, x, y, s.reach ?? 9) !== null) return s.value;
     if (seek && this.along(x, y) !== null) return "seek";
+    if (rows && inside(rows, x, y)) return "rows";
     return null;
+  }
+  /** The row of the list at a height, or -1 where there is none. */
+  rowAt(y: number): number {
+    const r = this.kit.controls_.rows, d = this.kit.deck;
+    if (!r) return -1;
+    const i = Math.floor(d.scroll + (r.y + r.h / 2 - y) / r.row);
+    return i >= 0 && i < d.list.length ? i : -1;
+  }
+  /** What is held: its name, and what a slider or the progress line stands at. */
+  held: { name: string; value: number | null } | null = null;
+  down(x: number, y: number): string | null {
+    const name = this.hit(x, y);
+    this.held = name ? { name, value: null } : null;
+    if (name) this.drag(x, y);
+    return name;
+  }
+  /** While it is held. Sliders act at once. */
+  drag(x: number, y: number, host?: Host) {
+    const h = this.held;
+    if (!h) return;
+    if (h.name === "seek") h.value = this.along(x, y, true) ?? h.value;
+    const s = this.kit.controls_.sliders?.find((s) => s.value === h.name);
+    if (s) { h.value = between(s.from, s.to, x, y, Infinity); host?.slide(s.value, h.value!); }
+  }
+  /** Let go: a button counts when the pointer is still on it. */
+  up(x: number, y: number, host: Host) {
+    const h = this.held;
+    this.held = null;
+    if (!h) return;
+    if (h.name === "seek") { if (h.value !== null) host.seek(h.value); return; }
+    if (this.hit(x, y) !== h.name) return;
+    if (h.name === "rows") { const i = this.rowAt(y); if (i >= 0) host.pick(i); return; }
+    const b = this.kit.controls_.buttons?.find((b) => nameOf(b) === h.name);
+    if (b) { if (typeof b.do === "function") b.do(); else host.order(b.do); } else if (h.name === "play") host.order("play");
   }
   /** The place in the song a point on the progress line stands for, 0..1; null away from it. `loose`: while dragging. */
   along(x: number, y: number, loose = false): number | null {
@@ -63,8 +103,8 @@ export class Play {
   /** What is plainly wrong with the picture of this moment, in words for the theme's author. */
   notes(): string[] {
     const out: string[] = [], a = new THREE.Vector3();
-    const { play, seek } = this.kit.controls_;
-    if (!play) out.push("no play button is registered with kit.controls");
+    const { play, seek, buttons } = this.kit.controls_;
+    if (!play && !buttons?.some((b) => b.do === "play")) out.push("no play button is registered with kit.controls");
     if (!seek) out.push("no progress line is registered with kit.controls");
     for (const l of this.kit.layers) l.traverseVisible((o: any) => {
       if (!o.isOrgelText || o.alpha < 0.25) return;
@@ -178,7 +218,7 @@ export class Stage {
   /** Opens a theme in place of the one that shows. A theme that throws leaves the old one where it is. */
   open(fn: ThemeFn, song: Song, table: Analysis | null, o: Opening = {}): Play { return this.put(this.make(fn, song, table, o)); }
   make(fn: ThemeFn, song: Song, table: Analysis | null, o: Opening = {}): Play {
-    return new Play(fn, song, table, { cover: o.cover ?? null, seed: o.seed ?? 4711, density: Math.min(2.5, this.density) }, o.clock ?? null);
+    return new Play(fn, song, table, { cover: o.cover ?? null, seed: o.seed ?? 4711, density: Math.min(2.5, this.density), deck: o.deck, memo: o.memo }, o.clock ?? null);
   }
   put(next: Play): Play { if (this.play !== next) this.play?.dispose(); return (this.play = next); }
   /** Has the GPU ready for everything a theme will show, also what only appears later in the song, so that no frame

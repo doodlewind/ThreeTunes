@@ -37,7 +37,7 @@ test("the examples load, name themselves and carry a picture and the times of th
     const m = moments({ song: standIn(e), sections: standIn(e).parts! });
     assert.ok(m.length >= 4 && m.every((x) => x.t > 0 && x.t < e.duration));
   }
-  loadTheme(read("assets/themes/workbench.js"));
+  loadTheme(read("tools/fixtures/trial.js"));
   assert.ok(calm({ song: DEMO, sections: partsOf(DEMO.lines, DEMO.duration) }) > 0);
 });
 
@@ -88,9 +88,9 @@ test("boxes are plain files that come back, one step of undo included", async ()
   assert.equal(disk.get(`${id}/theme.before.js`), source);
   assert.notEqual(await freeId(mac, song), id);
   disk.set("broken/box.json", "{"); disk.set("broken/theme.js", "x");
-  const s = await shelf(mac, []);
+  const s = await shelf(mac);
   assert.deepEqual([s.boxes.length, s.boxes[0].song.artist, s.boxes[0].box, s.broken.map((x) => x.name)], [1, "me", [1, 2, 3, 4], ["broken"]]);
-  assert.equal(readdirSync(join(root, "assets/themes")).filter((f) => f.endsWith(".js")).length, 7);
+  assert.equal(readdirSync(join(root, "assets/themes")).filter((f) => f.endsWith(".js")).length, 6);
 });
 
 test("the example for a song is found under its other names", () => {

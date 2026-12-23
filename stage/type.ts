@@ -18,6 +18,7 @@ export const FONTS: Record<string, string> = {
   futura: 'Futura, "Avenir Next", "Hiragino Sans", "Orgel Gothic", sans-serif',
   condensed: '"DIN Condensed", "Avenir Next Condensed", "Hiragino Sans", "Orgel Gothic", sans-serif',
   typewriter: '"American Typewriter", "Courier New", "Klee", "Orgel Hand", monospace',
+  tahoma: 'Tahoma, Verdana, "PingFang SC", "Hiragino Sans", "Orgel Gothic", sans-serif',
   mono: 'Menlo, "SF Mono", "Hiragino Sans", "Orgel Gothic", monospace',
 };
 

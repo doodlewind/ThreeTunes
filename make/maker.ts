@@ -1,5 +1,5 @@
-// Makes a theme for one song: tells Claude about the song, runs what it writes, hands back errors and pictures, and
-// applies its corrections. It knows neither the app nor how Claude is reached: `Session` talks, `Bench` runs themes.
+// Makes a theme for one song: tells a coding agent about the song, runs what it writes, hands back errors and pictures, and
+// applies its corrections. It knows neither the app nor how the agent is reached: `Session` talks, `Bench` runs themes.
 import type { Section, Song } from "../stage/song.ts";
 import { lint } from "../stage/load.ts";
 
@@ -26,7 +26,7 @@ export class MakeError extends Error {
 
 const stamp = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
 
-/** What Claude is told about the song. */
+/** What the agent is told about the song. */
 export function dossier(f: Facts): string {
   const { song } = f;
   const rows = [
@@ -148,7 +148,7 @@ export class Maker {
     const first: Part[] = [{ type: "text", text: dossier(this.facts) }];
     if (this.facts.cover) first.push({ type: "image", mime: this.facts.cover.mime, data: this.facts.cover.data });
     const answer = await this.say(first, "thinking"), got = applyAnswer("", answer);
-    if (!got.source) throw new MakeError(answer.trim().slice(0, 400) || "Claude sent no theme", "theme");
+    if (!got.source) throw new MakeError(answer.trim().slice(0, 400) || "no theme came back", "theme");
     const at = moments(this.facts);
     let good = await this.untilItRuns(got.source, got.wrong, at);
     for (let r = 1; r <= (this.o.looks ?? 2); r++) {

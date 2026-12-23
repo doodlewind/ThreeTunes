@@ -611,6 +611,8 @@ function frame() {
   stage.view = shown.w === 960 && !shown.x && !shown.y ? null : { x: shown.x / 960, y: shown.y / 540, w: shown.w / 960, h: shown.h / 540 };
   room.step(view !== "player", piece ? thing(piece).theme.about.palette : null, box ? { x: MIDDLE, half: ((box[2] - box[0]) * want.w) / 1920 } : null, dt);
   if (worn && view === "player" && t0 > near && !pane && !dragVolume) ui.querySelector(".player")?.classList.add("off");
+  // a list that has just got longer leaves no empty rows below
+  goal = Math.min(goal, lowest());
   deck.scroll += (goal - deck.scroll) * (1 - Math.exp(-dt / 0.09)); if (Math.abs(goal - deck.scroll) < 0.002) deck.scroll = goal;
   if (t0 - tick > 130) { tick = t0; if (notice && t0 > notice.until) { notice = null; if (view === "songs") render(); } offerNow(); shape.tell(hidden ? null : shown, view === "player", view === "player" ? [] : [PANEL]); }
   if (t0 - slow > 1000) { slow = t0; progress(true); if (sound && !aside && queue.item?.kind === "file") store.set("place", { id: queue.item.id, at: Math.round(sound.time()) }); }
@@ -642,7 +644,7 @@ function frame() {
 }
 
 // (for tools/app.ts: pressing what is drawn on the canvas, and asking what is there)
-if (!inClient()) Object.assign(globalThis, { devPress: (o: Order) => host.order(o), devState: () => ({ title: now()?.title ?? "", worn: worn?.id ?? null, dressed: dressed === turn && view === "player", playing: !!sound?.playing(), offer: deck.offer }) });
+if (!inClient()) Object.assign(globalThis, { devPress: (o: Order) => host.order(o), devState: () => ({ where: Object.fromEntries((stage.play?.kit.controls_.buttons ?? []).map((b) => [b.name ?? String(b.do), [Math.round(b.x + 480), Math.round(270 - b.y)]])), title: now()?.title ?? "", worn: worn?.id ?? null, dressed: dressed === turn && view === "player", playing: !!sound?.playing(), offer: deck.offer }) });
 
 // ---- Begin
 

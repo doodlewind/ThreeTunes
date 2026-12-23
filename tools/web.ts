@@ -85,7 +85,7 @@ async function pictures() {
   // for the ThreeRT library, the README and links
   await p.setViewportSize({ width: 1280, height: 720 });
   const gunjou = index.find((e) => e.id === "gunjou")!;
-  await p.setContent(`<style>*{margin:0}body{width:1280px;height:720px;background:${sweep(loadTheme(read("assets/themes/gunjou.js")).about.palette)};position:relative;overflow:hidden;font-family:-apple-system,"PingFang SC",sans-serif;color:#1d1d1f}b{position:absolute;left:72px;top:262px;font-size:76px;font-weight:600;line-height:1;letter-spacing:-.02em}u{position:absolute;left:76px;top:356px;font-size:25px;line-height:1.5;color:#1d1d1fb0;text-decoration:none}</style>${thing(gunjou.id, 286, 80, 990)}<b>Orgel</b><u>A player made<br>for one song only</u>`);
+  await p.setContent(`<style>*{margin:0}body{width:1280px;height:720px;background:${sweep(loadTheme(read("assets/themes/gunjou.js")).about.palette)};position:relative;overflow:hidden;font-family:system-ui,sans-serif;color:#1d1d1f}b{position:absolute;left:72px;top:262px;font-size:76px;font-weight:600;line-height:1;letter-spacing:-.02em}u{position:absolute;left:76px;top:356px;font-size:25px;line-height:1.5;color:#1d1d1fb0;text-decoration:none}</style>${thing(gunjou.id, 286, 80, 990)}<b>Orgel</b><u>A player made<br>for one song only</u>`);
   await p.waitForTimeout(300); writeFileSync(at("docs/poster.jpg"), await p.screenshot({ type: "jpeg", quality: 90 }));
   await chrome.close();
 }

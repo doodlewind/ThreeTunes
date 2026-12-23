@@ -9,7 +9,7 @@
 *{box-sizing:border-box}
 html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}
 canvas{display:block;position:fixed;inset:0;width:100%;height:100%}
-#ui{position:fixed;left:0;top:0;width:960px;height:540px;color:#1d1d1f;font:13px/1.6 -apple-system,"PingFang SC","Hiragino Sans","Noto Sans CJK SC",sans-serif;-webkit-font-smoothing:antialiased;user-select:none;-webkit-user-select:none;cursor:default}
+#ui{position:fixed;left:0;top:0;width:960px;height:540px;color:#1d1d1f;font:13px/1.6 system-ui,-apple-system,"Hiragino Sans","PingFang SC","Noto Sans CJK SC",sans-serif;-webkit-font-smoothing:antialiased;user-select:none;-webkit-user-select:none;cursor:default}
 #ui section{position:absolute;left:0;top:0;width:960px;height:540px;pointer-events:none}
 #ui section>*{pointer-events:auto}
 h1,h2,h3{font:inherit;margin:0}
@@ -50,7 +50,7 @@ input:focus,textarea:focus{background:#fff;box-shadow:0 0 0 1px #1d1d1f80}
 .tile.on i{box-shadow:0 0 0 1.5px #1d1d1f}
 .tile b{display:block;margin-top:4px;font-weight:400;font-size:10.5px;line-height:16px;color:#1d1d1f8c;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tile.on b,.tile.hot b{color:#1d1d1f}
-.tile.new i{background:#ffffff66;font:300 23px/52px -apple-system,sans-serif;text-align:center;color:#1d1d1f99}
+.tile.new i{background:#ffffff66;font:300 23px/52px system-ui,sans-serif;text-align:center;color:#1d1d1f99}
 .tile.new.hot i{background:#ffffffd0;color:#1d1d1f}
 .heard{position:absolute;left:0;right:0;top:31px;margin:0 auto;width:max-content;max-width:560px;font-size:12px;line-height:20px;display:flex;gap:12px;white-space:nowrap;color:#1d1d1f8c}
 .heard button{color:#1d1d1f;font-weight:500}

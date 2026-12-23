@@ -60,3 +60,18 @@ const ready = (async () => {
   for (let f = 90; f >= 0; f--) { stage.frame(t - f / 30, 1 / 30, true); if (f % 12 === 0) await new Promise((r) => setTimeout(r, 0)); }
   return cutOut(await stage.shot(w, h), w, h).toDataURL("image/webp", 0.86);
 };
+
+/** A moving piece of it on a desk: `count` frames from `from` on, handed over in small parcels (tools/reel.ts). */
+let going: { play: unknown; t: number } | null = null;
+(globalThis as any).clip = async (o: { source: string; song: Song; table: number[]; from: number } | null, count: number, fps: number, dark: boolean, w: number, h: number) => {
+  await ready;
+  if (o) {
+    const play = stage.open(loadTheme(o.source).fn, o.song, unpack(Uint8Array.from(o.table)), {});
+    await stage.warm(play, o.from);
+    going = { play, t: o.from - 2 };
+    while (going.t < o.from) { stage.frame(going.t, 1 / 30, true); going.t += 1 / 30; await new Promise((r) => setTimeout(r, 0)); }
+  }
+  const out: string[] = [];
+  for (let i = 0; i < count; i++) { stage.frame(going!.t, 1 / fps, true); going!.t += 1 / fps; out.push(onDesk(await stage.shot(w, h), w, h, dark).toDataURL("image/jpeg", 0.93)); }
+  return { frames: out, errors: [...new Set(errors)] };
+};

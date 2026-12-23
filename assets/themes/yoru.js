@@ -1,1097 +1,532 @@
 export const about = {
-  name: "末班电车",
-  note: "一节剖开的末班电车模型停在桌上，歌词是窗外掠过的霓虹招牌，副歌时整座城的灯光冲出车窗，落在它周围。",
-  palette: ["#0b1d25", "#ffb648", "#e9ecdf", "#ff5a3c"],
+  name: "莳绘屏风",
+  note: "一架黑漆六曲屏风，歌唱到哪里，金粉就撒到哪里；最后一个音落下，金箔的太阳正好升满。",
+  palette: ["#0d0706", "#d9a441", "#f6dfa0", "#7c2a1a"],
 };
 
-// ---------- the journey, in song seconds ----------
-const SPEED = [ // [time, px per second of the things nearest to the track]
-  [0, 500], [15, 700], [17.5, 2200], [31, 1900], [60, 2200], [69, 2900], [75.3, 3000],
-  [105, 2800], [118, 2000], [149, 2400], [160, 2300], [174, 2700], [186, 2600], [191.5, 1100],
-  [203, 1100], [208.2, 3400], [237, 3200], [244, 2200], [255, 0], [600, 0],
-];
-const TUNNELS = [[68.5, 75.25], [186.3, 191.5], [202.9, 208.1]];
-const CHORUS = [[75.3, 105.4], [191.6, 202.9], [208.1, 244]];
-const STREETS = [[16.5, 68.6], [109, 186.4]]; // buildings close to the line
-const STOPS = [0, 15.9, 31.4, 60.5, 75.3, 105.9, 118.4, 149.1, 160.8, 191.6, 208.2, 243.7];
-const BEAT = 60 / 130;
+// ---- the folding screen: six panels in a zigzag, in stage px; the picture plane is z = 0
+const N = 6, PW = 150, TURN = 0.663, MID = -43, LOW = -172, HIGH = 212, TALL = HIGH - LOW, FAR = 640;
+const fold = Array.from({ length: N + 1 }, (_, i) => [MID + (i - N / 2) * PW * Math.cos(TURN), (i % 2 ? -0.5 : 0.5) * PW * Math.sin(TURN)]);
+const EYE = [MID + 58, 40];
+/** Where a point of the unfolded picture (u in panels, 0…6; y in px) is seen from an eye at (ex, ey). */
+const seen = (u, y, ex = EYE[0], ey = EYE[1]) => {
+  const i = Math.min(N - 1, Math.max(0, Math.floor(u))), s = u - i, x = fold[i][0] + (fold[i + 1][0] - fold[i][0]) * s, z = fold[i][1] + (fold[i + 1][1] - fold[i][1]) * s, k = FAR / (FAR - z);
+  return [ex + (x - ex) * k, ey + (y - ey) * k];
+};
+const SEAL = { a: 45, y: 52, w: 25, h: 27 };
+const SUN = { u: 5.22, v: 0.465, r: 0.44 };
+const BAND = { y: -62, h: 50 };
 
-// ---------- the car, in stage px ----------
-const WIN = { x: -90, y: 8, hw: 270, hh: 74 };
-const SIGN_Y = 2;
-const MOVE = 0.32;   // seconds a sign takes to rush in or out
-const TRAVEL = 600;  // and how far it goes
-const ROW_MAX = 478; // widest row of words
-const NEON = ["#ffb648", "#ff6a45", "#86ead0"];
-
-// where the neon pieces come to rest: x, y, turn, size, pictogram
-const LAND = [
-  [50, 214, 0.10, 0.90, 0], [-430, 36, -0.22, 0.74, 1], [290, 206, -0.14, 0.86, 2],
-  [430, 122, 0.20, 0.74, 3], [-310, 208, 0.16, 0.90, 4], [430, -118, -0.18, 0.74, 5],
-  [-30, 218, -0.18, 0.80, 6], [-430, -128, 0.24, 0.74, 3], [210, 212, 0.18, 0.84, 1],
-  [-110, 208, 0.08, 0.84, 5], [370, 200, 0.24, 0.80, 0],
-  [130, 216, -0.10, 0.84, 7], [-396, 188, -0.20, 0.82, 7], [430, 40, 0.10, 0.74, 4],
-  [-430, 116, 0.14, 0.72, 2], [430, -40, -0.24, 0.72, 7], [-430, -46, -0.10, 0.72, 0],
-  [-424, -208, 0.18, 0.74, 6], [424, -200, 0.16, 0.74, 2], [-346, -216, -0.20, 0.62, 4],
-  [350, -218, -0.12, 0.62, 3],
-];
-const FLIGHT = 1.05;
-const RETURN = 0.9;
-const PIECES = [11, 5, 21]; // how many leave the window in each chorus
-const PANES = [40, 14, 84]; // and how many lit windows
-
-export default function ({ THREE, TSL, kit }) {
-  const dur = kit.song.duration || 259;
-  const ramp = (t, a, b) => kit.ease.smooth(kit.clamp((t - a) / (b - a)));
-  const within = (t, spans) => spans.findIndex(([a, b]) => t >= a && t < b);
-
-  // distance travelled, an exact integral of SPEED, so seeking always lands on the right street
-  const sums = [0];
-  for (let i = 1; i < SPEED.length; i++) {
-    const [a, va] = SPEED[i - 1], [b, vb] = SPEED[i];
-    sums.push(sums[i - 1] + (b - a) * (va + vb) / 2);
+const FOLDS = `
+  fn foldAt(i: i32) -> vec2f { return vec2f(${fold[0][0].toFixed(3)} + f32(i) * ${(fold[1][0] - fold[0][0]).toFixed(3)}, select(${fold[0][1].toFixed(3)}, ${fold[1][1].toFixed(3)}, i % 2 == 1)); }
+  fn seen(i: i32) -> f32 { let f = foldAt(i); return u.eye.x + (f.x - u.eye.x) * ${FAR}.0 / (${FAR}.0 - f.y); }
+`;
+const GOLD = `
+  fn gold(x: f32) -> vec3f {
+    var c = mix(vec3f(0.115, 0.050, 0.020), vec3f(0.400, 0.215, 0.060), smoothstep(0.0, 0.28, x));
+    c = mix(c, vec3f(0.735, 0.500, 0.170), smoothstep(0.24, 0.55, x));
+    c = mix(c, vec3f(0.925, 0.755, 0.400), smoothstep(0.50, 0.80, x));
+    return mix(c, vec3f(1.0, 0.955, 0.800), smoothstep(0.78, 1.10, x));
   }
-  const leg = (t) => {
-    let i = 0;
-    while (i < SPEED.length - 2 && t >= SPEED[i + 1][0]) i++;
-    return i;
+  // the room the lacquer looks into: a tall paper window on the left, a smaller one on the right, a pale ceiling
+  fn room(r: vec3f, blur: f32) -> f32 {
+    let el = asin(clamp(r.y, -1.0, 1.0)); let az = atan2(r.x, r.z) - u.look.x * 0.42 + 0.45 * (el - u.look.y * 0.3);
+    let a = vec2f((az + 1.47) / (0.115 + 0.9 * blur), (el - 0.10) / (0.24 + blur)); let b = vec2f((az + 1.06) / (0.060 + 0.8 * blur), (el - 0.05) / (0.20 + blur));
+    let c = vec2f((az - 0.99) / (0.085 + 0.6 * blur), (el - 0.12) / (0.26 + blur)); let d = vec2f((az - 1.52) / (0.05 + 0.5 * blur), (el - 0.05) / (0.24 + blur));
+    return exp(-pow(dot(a, a), 1.4)) + (0.75 * exp(-pow(dot(b, b), 1.4)) + 0.62 * exp(-pow(dot(c, c), 1.4)) + 0.55 * exp(-dot(d, d))) * (1.0 - blur) + 0.10 * smoothstep(-0.3, 0.8, el);
+  }
+`;
+
+export default function ({ THREE, kit }) {
+  const { hash, clamp, lerp, rand } = kit, song = kit.song, lines = song.lines, end = Math.max(1, song.duration);
+  const clean = (t) => t * t * (3 - 2 * t);
+  /** slow chance along a line */
+  const drift = (x, s) => { const i = Math.floor(x), f = clean(x - i); return lerp(hash(i * 1.7 + s * 31.3), hash((i + 1) * 1.7 + s * 31.3), f) * 2 - 1; };
+
+  // ================ the picture, laid from left to right ================
+  // Marks are put on the sheet a little before the front of the powder comes to them; the screen shows them, grain by
+  // grain, where the front has passed. Only the leaves of the sun appear whole, one after the other.
+  const left = seen(0, 0)[0], right = seen(N, 0)[0], when = (u) => (seen(clamp(u, 0, N), 0)[0] - left) / (right - left), AHEAD = 0.07;
+  const marks = [], K = { powder: 0, flakes: 1, line: 2, leaf: 3, blade: 5, mist: 6, moon: 7, house: 9 };
+  /** u in panels, v 0…1 up, length and width in px; `f` 0…1 is the kind's own; `late`: over what else is there */
+  const lay = (u, v, angle, len, wide, tone, kind, f = 0.5, late = 0, seed = rand()) => {
+    const reach = kind === K.leaf ? 0 : Math.abs(Math.cos(angle)) * len / 2 / PW;
+    if (u + reach > 0 && u - reach < N + (kind === K.leaf ? 0.2 : 0)) marks.push([Math.min(kind === K.leaf ? 0.972 : 0.985, when(u - reach) + late - (kind === K.leaf ? 0 : AHEAD)), u / N, v, angle, len / TALL, wide / TALL, clamp(tone), seed, (kind + 0.05 + 0.9 * clamp(f)) / 10]);
   };
-  const speedAt = (t) => {
-    const i = leg(t), [a, va] = SPEED[i], [b, vb] = SPEED[i + 1];
-    return va + (vb - va) * kit.clamp((t - a) / (b - a));
+  /** a curve v(u) in short pieces */
+  const run = (from, to, step, v, wide, tone, late = 0) => {
+    for (let u = from; u < to - 1e-6; u += step) {
+      const b = Math.min(to, u + step), y0 = v(u), y1 = v(b), dx = (b - u) * PW, dy = (y1 - y0) * TALL, w = wide((u + b) / 2);
+      if (w > 0.2) lay((u + b) / 2, (y0 + y1) / 2, Math.atan2(dy, dx), Math.hypot(dx, dy) * 1.05 + 0.5, Math.max(0.75, w), tone(u), K.line, 0.5, late, 0.5);
+    }
   };
-  const distAt = (t) => {
-    const i = leg(t), [a, va] = SPEED[i], [b, vb] = SPEED[i + 1], x = t - a;
-    return sums[i] + va * x + (vb - va) * x * x / (2 * (b - a));
-  };
+  const soft = (x, a, b) => clean(clamp((x - a) / (b - a)));
 
-  const base = kit.layer();    // track, wheels
-  const outside = kit.layer(); // the city, only behind the panes
-  const signs = kit.layer();   // the words
-  const cabin = kit.layer();   // the car itself
-  const loose = kit.layer();   // what leaves the window
+  // far: powder in the air
+  for (let i = 0; i < 520; i++) {
+    const u = rand(0, N), v = rand(0.46, 1), thick = 0.5 + 0.5 * drift(u * 1.1 + v * 2.2, 3) * drift(v * 4 + u * 0.4, 4);
+    if (thick > 0.44) lay(u, v, 0, rand(40, 90), rand(24, 56), rand(0.25, 0.6), K.powder, (thick - 0.36) * rand(0.1, 0.4));
+  }
+  // clouds in long bands, as on old screens: a clear edge, thinner within
+  for (const [a, b, v, h, k] of [
+    [0.72, 2.02, 0.935, 30, 0.62], [1.12, 2.55, 0.872, 32, 0.7], [0.94, 1.66, 0.812, 20, 0.52], [2.78, 4.18, 0.940, 34, 0.7], [3.08, 4.34, 0.868, 30, 0.62], [3.4, 4.12, 0.808, 18, 0.5],
+    [1.35, 2.22, 0.752, 18, 0.55], [1.66, 2.04, 0.712, 12, 0.45], [0.62, 1.3, 0.688, 12, 0.42], [3.52, 4.2, 0.772, 11, 0.42]]) lay((a + b) / 2, v, 0, (b - a) * PW, h, k, K.mist, 0.5, 0.004);
+  // the moon, past the full
+  lay(2.46, 0.835, -0.42, 92, 92 / 1.25 / 0.8 * 0.8, 0.9, K.moon, 0.5, 0.002);
+  lay(2.33, 0.772, 0, 150, 17, 0.6, K.mist, 0.5, 0.012);
 
-  // ---------- headlight beam, only in the choruses ----------
-  const beam = kit.shade(base, `
-    fn paint(p: vec2f, uv: vec2f) -> vec4f {
-      let spread = 7.0 + uv.x * 30.0;
-      let across = 1.0 - smoothstep(spread * 0.45, spread, abs(p.y + uv.x * 8.0));
-      let along = pow(1.0 - uv.x, 1.4);
-      return vec4f(1.0, 0.80, 0.42, across * along * 0.62 * u.on);
-    }`, { w: 82, h: 90, x: 431, y: -62, uniforms: { on: 0 } });
+  // a low city far away; windows of cut foil
+  for (const [far, y0, tall] of [[1, 0.585, 60], [0, 0.565, 42]]) for (let u = far ? 1.12 : 1.0; u < 4.05; ) {
+    const mid = clamp(1 - Math.abs(u - (far ? 2.9 : 2.5)) / 1.75), w = rand(9, 22), h = 10 + tall * mid * rand(0.15, 1) ** 1.5;
+    lay(u + w / PW / 2, y0 + h / TALL / 2, 0, w, h / 1.25 * 1.25, far ? rand(0.26, 0.4) : rand(0.42, 0.62), K.house, far ? 0.25 : 0.75, far ? 0.006 : 0.010);
+    if (far && rand() < 0.3) lay(u + w / PW / 2, y0 + (h + 6) / TALL, Math.PI / 2, rand(8, 18), 0.8, 0.45, K.line, 0.5, 0.008, 0.5);
+    u += (w + rand(-3, far ? 5 : 16)) / PW;
+  }
+  for (let i = 0; i < 110; i++) { const u = rand(0.75, 4.2); lay(u, 0.562 + rand(-0.012, 0.008), 0, rand(40, 90), rand(10, 20), 0.5, K.powder, rand(0.15, 0.55), 0.014); }
 
-  // ---------- a short piece of track, bogies, wheels ----------
-  const chassis = kit.shade(base, `
-    fn paint(local: vec2f, uv: vec2f) -> vec4f {
-      let p = local + vec2f(0.0, -180.0);
-      var r = vec4f(0.0);
+  // the road at night: trails of light, thick and near, that draw together where the land ends
+  for (let i = 0; i < 22; i++) {
+    const q = i / 21, s = 20 + i, y0 = lerp(-0.06, 0.40, q ** 0.7), from = i % 3 ? rand(0, 0.5) : 0, to = rand(3.6, 4.1);
+    const path = (u) => { const x = clamp(u / 4.15), e = 1 - (1 - x) ** 2.1; return lerp(y0, 0.447, e) + 0.06 * Math.sin(x * 4.6 + 0.4) * (1 - x) * (1.15 - q) + 0.003 * drift(u * 2, s); };
+    run(from, to, 0.1, path, (u) => (1.0 + 3.4 * (1 - q) * hash(s) ** 1.5) * (1 - u / 4.4) * (0.75 + 0.35 * drift(u * 1.3, s + 50)) * soft(u, from - 0.2, from + 0.25), () => 0.36 + 0.5 * hash(s + 4), 0.004);
+  }
 
-      // ballast with a broken edge
-      let wide = 414.0 + 18.0 * smoothstep(-198.0, -232.0, p.y);
-      let rough = 7.0 * (noise(p * 0.16) - 0.5) + 3.0 * (noise(p * 0.55) - 0.5);
-      let bed = sdBox(p - vec2f(0.0, -216.0), vec2f(wide, 16.0), 5.0) + rough;
-      let v = voronoi(p / 7.5);
-      var stone = mix(vec3f(0.30, 0.325, 0.31), vec3f(0.60, 0.61, 0.55), fract(v.z * 7.13));
-      stone *= 0.55 + 0.45 * smoothstep(0.02, 0.22, v.y - v.x);
-      stone *= 0.62 + 0.5 * smoothstep(-234.0, -200.0, p.y);
-      stone *= 1.0 - 0.45 * smoothstep(-212.0, -200.0, p.y) * (1.0 - smoothstep(330.0, 405.0, abs(p.x)));
-      stone += vec3f(1.0, 0.62, 0.26) * 0.20 * u.glow * (1.0 - smoothstep(180.0, 420.0, abs(p.x + 40.0)));
-      r = over(r, vec4f(stone, inside(bed)));
-
-      // sleepers seen from their ends
-      let sx = (fract(p.x / 36.0) - 0.5) * 36.0;
-      let sleeper = max(sdBox(vec2f(sx, p.y + 202.0), vec2f(10.0, 6.5), 1.5), abs(p.x) - 408.0);
-      var wood = mix(vec3f(0.20, 0.155, 0.12), vec3f(0.44, 0.34, 0.25), smoothstep(-208.0, -196.0, p.y));
-      wood *= 0.85 + 0.3 * noise(vec2f(p.x * 0.6, p.y * 1.4));
-      r = over(r, vec4f(wood, inside(sleeper)));
-
-      // the rail: foot, web, polished head
-      let foot = sdBox(p - vec2f(2.0, -195.0), vec2f(420.0, 1.8), 0.6);
-      let web = sdBox(p - vec2f(2.0, -192.0), vec2f(418.0, 3.0), 0.4);
-      let head = sdBox(p - vec2f(2.0, -189.0), vec2f(420.0, 2.4), 1.0);
-      r = over(r, vec4f(vec3f(0.33, 0.27, 0.23), inside(min(foot, web))));
-      r = over(r, vec4f(mix(vec3f(0.42, 0.45, 0.45), vec3f(0.90, 0.92, 0.87), smoothstep(-190.0, -187.0, p.y)), inside(head)));
-
-      // couplers at both ends
-      let cq = vec2f(abs(p.x - 3.0), p.y + 139.0);
-      let coup = min(sdBox(cq - vec2f(394.0, 0.0), vec2f(18.0, 4.0), 1.5), sdBox(cq - vec2f(411.0, 0.0), vec2f(6.0, 8.0), 2.0));
-      r = over(r, vec4f(mix(vec3f(0.20, 0.23, 0.23), vec3f(0.56, 0.59, 0.55), smoothstep(-146.0, -132.0, p.y)), inside(coup)));
-
-      // wheels, turning with the distance
-      let bc = select(-259.0, 265.0, p.x > 3.0);
-      let wc = bc + select(-38.0, 38.0, p.x > bc);
-      let q = p - vec2f(wc, -161.5);
-      let len = length(q);
-      let ang = atan2(q.y, q.x) + u.spin;
-      let a5 = (fract(ang / TAU * 5.0) - 0.5) * TAU / 5.0;
-      let hole = length(len * vec2f(cos(a5), sin(a5)) - vec2f(12.5, 0.0)) - 3.6;
-      var wheel = vec3f(0.27, 0.30, 0.30) + vec3f(0.14) * clamp((q.y - q.x) / 34.0, -0.8, 1.0);
-      wheel = mix(wheel, vec3f(0.07, 0.09, 0.09), inside(hole));
-      wheel = mix(wheel, vec3f(0.70, 0.73, 0.69) + vec3f(0.18) * clamp((q.y - q.x) / 34.0, -1.0, 1.0), inside(abs(len - 22.5) - 2.2));
-      wheel = mix(wheel, vec3f(0.86, 0.32, 0.20), inside(len - 5.5));
-      wheel = mix(wheel, vec3f(0.96, 0.72, 0.55), inside(length(q - vec2f(-1.5, 1.5)) - 1.6));
-      r = over(r, vec4f(wheel, inside(len - 25.0)));
-
-      // bogie frame with springs
-      let bq = vec2f(abs(p.x - bc), p.y);
-      var frame = sdBox(bq - vec2f(0.0, -152.0), vec2f(58.0, 5.5), 3.0);
-      frame = min(frame, sdBox(bq - vec2f(0.0, -160.0), vec2f(15.0, 11.0), 3.0));
-      let metal = mix(vec3f(0.17, 0.20, 0.20), vec3f(0.47, 0.51, 0.48), smoothstep(-170.0, -146.0, p.y));
-      r = over(r, vec4f(metal, inside(frame)));
-      let spring = sdBox(bq - vec2f(17.0, -141.0), vec2f(6.0, 7.0), 1.5);
-      let coil = 0.62 + 0.38 * sin((p.y + bq.x * 0.25) * 2.0);
-      r = over(r, vec4f(vec3f(0.92, 0.66, 0.26) * coil, inside(spring)));
-
-      // underframe and its equipment boxes
-      let sill = sdBox(p - vec2f(2.0, -131.0), vec2f(374.0, 6.0), 1.5);
-      var box = sdBox(p - vec2f(-92.0, -149.0), vec2f(52.0, 17.0), 3.0);
-      box = min(box, sdBox(p - vec2f(0.0, -145.0), vec2f(26.0, 13.0), 3.0));
-      box = min(box, sdBox(p - vec2f(86.0, -148.0), vec2f(44.0, 14.0), 13.0));
-      var kitCol = mix(vec3f(0.20, 0.235, 0.23), vec3f(0.50, 0.545, 0.51), smoothstep(-168.0, -134.0, p.y));
-      let slit = inside(abs((fract(p.x / 8.0) - 0.5) * 8.0) - 1.1) * inside(sdBox(p - vec2f(-92.0, -150.0), vec2f(40.0, 9.0), 1.0));
-      kitCol = mix(kitCol, vec3f(0.09, 0.11, 0.11), slit);
-      kitCol *= 1.0 - 0.35 * smoothstep(-3.0, 0.0, box);
-      r = over(r, vec4f(kitCol, inside(box)));
-      r = over(r, vec4f(vec3f(0.15, 0.18, 0.18), inside(sill)));
-      return r;
-    }`, { w: 880, h: 130, y: -180, uniforms: { spin: 0, glow: 0 } });
-
-  // ---------- the city ----------
-  const city = kit.shade(outside, `
-    fn aa(d: f32) -> f32 { return clamp(0.5 - d * 1.0, 0.0, 1.0); }
-
-    // a box of width w smeared sideways over b px: motion blur without extra samples
-    fn blurBox(x: f32, w: f32, b: f32) -> f32 {
-      let e = max(b, 1.0);
-      return clamp((0.5 * (w + e) - abs(x)) / min(w, e), 0.0, 1.0) * min(1.0, w / e);
+  // two who run: two ribbons of light. They cross, part, cross again, and do not stop where the land stops
+  const rise = (u) => 0.30 * soft(u, 3.75, 5.75) ** 1.15, beat = 0.31;
+  const core = (o) => (u) => 0.497 + (o ? -1 : 1) * (0.030 + 0.014 * soft(u, 3.6, 5)) * Math.sin(2.2 * u + 0.35) + rise(u) + 0.006 * Math.abs(Math.sin((u / beat + o * 0.5) * Math.PI)) * (1 - soft(u, 3.9, 4.3));
+  for (const o of [0, 1]) {
+    const c = core(o), over = 0.05, wide = (u) => (6.5 + 5.5 * drift(u * 0.8, o + 61)) * (1 + 0.8 * soft(u, 4, 6)), turn = (u) => 1.5 * u + o * 2.1 + 0.8 * drift(u * 0.7, o + 71);
+    const dark = (u) => soft(u, 4.0, 4.2) * 0.9;
+    for (let i = 0; i < 13; i++) {
+      const f = i / 12 * 2 - 1, s = 100 + i + o * 40, off = (u) => (f * Math.cos(turn(u)) + (f * f - 0.4) * 0.8 * Math.sin(turn(u))) * wide(u) / TALL;
+      for (let a = i % 3 ? rand(-0.3, 0.5) : 0; a < N; ) {
+        const b = Math.min(N + 0.03, a + rand(2, 5)), from = Math.max(0, a);
+        run(from, b, 0.075, (u) => c(u) + off(u), (u) => (0.75 + 0.9 * hash(s * 3)) * Math.min(1, (u - a) * 4 + 0.35, (b - u) * 4 + 0.35), (u) => lerp(0.42 + 0.45 * hash(s), 0.12, dark(u)), soft(from, 3.3, 3.9) > 0.5 ? over + AHEAD : 0.018);
+        a = b + rand(0.05, 0.3);
+      }
     }
+    // the raised edge of the ribbon, then thinner far out
+    for (const [a, b, late] of [[0, 3.75, 0.022], [3.75, N + 0.03, over + AHEAD + 0.004]]) run(a, b, 0.05, (u) => c(u) + (Math.cos(turn(u)) + 0.48 * Math.sin(turn(u))) * wide(u) / TALL, (u) => 3.3 + 0.9 * drift(u * 3, o + 7), (u) => lerp(o ? 0.98 : 0.84, o ? 0.16 : 0.08, dark(u)), late);
+  }
 
-    fn lampCol(h: f32) -> vec3f {
-      var c = vec3f(1.0, 0.75, 0.41);
-      c = select(c, vec3f(0.96, 0.92, 0.78), h > 0.45);
-      c = select(c, vec3f(0.72, 0.93, 0.86), h > 0.76);
-      c = select(c, vec3f(1.0, 0.43, 0.27), h > 0.95);
-      return c;
+  // near, in thick relief: grass in the wind, up to where the land ends
+  const land = 4.08;
+  for (let i = 0; i < 520; i++) {
+    const u = rand(-0.08, land), far = hash(i * 3.3), edge = 1 - 0.6 * soft(u, 3.3, land), len = lerp(128, 30, far ** 0.55) * rand(0.6, 1.1) * edge, a = 1.2 - rand(0, 0.5) - 0.28 * drift(u * 1.9, 8);
+    lay(u + Math.cos(a) * len / 2 / PW, -0.02 + rand(0, 0.025) + Math.sin(a) * len / 2 / TALL, a, len, lerp(5.6, 1.6, far) * rand(0.7, 1.2), lerp(0.88, 0.36, far) * rand(0.75, 1.1), K.blade, 0.5, 0.016 + 0.02 * (1 - far), rand(0, 0.2));
+  }
+  // pampas grass: a stalk, and a plume the wind has combed over
+  for (const [u0, h, k] of [[0.60, 0.60, 1], [0.84, 0.47, 0.8], [1.66, 0.54, 0.9], [1.93, 0.44, 0.7], [2.78, 0.58, 1], [3.02, 0.45, 0.75], [3.52, 0.5, 0.85]]) {
+    const at = (q) => [u0 + 0.10 * q + 0.24 * q ** 3.2, h * (1.0 * q - 0.10 * q ** 5)], dir = (q) => { const [a, b] = at(q), [c, d] = at(q + 0.02); return Math.atan2((d - b) * TALL, (c - a) * PW); };
+    for (let q = 0; q < 1.1; q += 0.07) { const [x, y] = at(q + 0.035), [a, b] = at(q), [c, d] = at(q + 0.07); lay(x, y, dir(q + 0.035), Math.hypot((c - a) * PW, (d - b) * TALL) * 1.08, (2.8 - 1.6 * q) * k + 0.3, 0.8, K.line, 0.5, 0.034, 0.5); }
+    for (let i = 0; i < 74; i++) {
+      const q = lerp(0.74, 1.17, i / 74), [x, y] = at(q), len = lerp(30, 13, (q - 0.74) / 0.43) * k * rand(0.7, 1.15), a = dir(q) + (i % 2 ? 1 : -1) * rand(0.10, 0.42) - 0.12;
+      lay(x + Math.cos(a) * len / 2 / PW, y + Math.sin(a) * len / 2 / TALL, a, len, rand(1.3, 2.7) * k, rand(0.5, 1), K.blade, 0.5, 0.036, i % 2 ? rand(0, 0.2) : rand(0.1, 0.45));
     }
+  }
 
-    // distant towers whose upper floors dissolve into the night haze
-    fn towers(under: vec3f, q: vec2f, sx: f32, cw: f32, seed: f32, lo: f32, hi: f32, win: vec2f, base: vec3f, lit: f32, blur: f32) -> vec3f {
-      let x = q.x + sx;
-      let id = floor(x / cw);
-      let fx = x - (id + 0.5) * cw;
-      let r = hash22(vec2f(id, seed));
-      let hw = cw * (0.32 + 0.17 * r.x);
-      let top = mix(lo, hi, r.y);
-      let fade = 1.0 - smoothstep(top - 40.0, top, q.y);
-      let body = aa(abs(fx) - hw) * fade;
-      let g = vec2f(fx + hw, q.y + 200.0) / win;
-      let f = fract(g) - vec2f(0.5);
-      let h = hash22(floor(g) + vec2f(id * 13.0, seed * 7.0));
-      let amount = lit * (0.72 + 0.5 * r.x);
-      let on = smoothstep(h.x - 0.03, h.x + 0.03, amount);
-      let pane = blurBox(f.x * win.x, win.x * 0.62, blur) * aa((abs(f.y) - 0.28) * win.y) * aa(abs(fx) - hw + 2.0);
-      var c = mix(under, base * (0.85 + 0.35 * r.x), body * 0.95);
-      c = mix(c, lampCol(h.y), pane * on * fade * (0.4 + 0.6 * fract(h.y * 7.3)));
-      return c;
+  // the sun, laid leaf by leaf; its edge is cut clean on the screen
+  for (let i = 0; i < 300; i++) { const a = rand(0, Math.PI * 2), r = SUN.r * TALL - 6 + 74 * rand() ** 1.7; lay(SUN.u + Math.cos(a) * r / PW, SUN.v + Math.sin(a) * r / TALL, 0, rand(20, 54), rand(16, 40), rand(0.4, 0.8), i % 7 ? K.powder : K.flakes, i % 7 ? rand(0.12, 0.55) : 0.14, 0.10 + AHEAD); }
+  const leaf = 34;
+  for (let x = -6; x <= 6; x++) for (let y = -6; y <= 6; y++) {
+    const px = (x + (y % 2) * 0.10 + 0.3) * leaf, py = y * leaf;
+    if (Math.hypot(Math.max(0, Math.abs(px) - leaf * 0.56), Math.max(0, Math.abs(py) - leaf * 0.56)) < SUN.r * TALL) lay(SUN.u + px / PW, SUN.v + py / TALL, rand(-0.03, 0.03), leaf * 1.13, leaf * 1.13 / 1.25, rand(0.66, 0.98), K.leaf, 0.5, rand(-0.022, 0.004));
+  }
+  for (let i = 0; i < 80; i++) lay(rand(5.4, 6), rand(0, 1), 0, rand(20, 60), rand(20, 50), rand(0.4, 0.8), K.powder, rand(0.1, 0.35));
+
+  /** where on the unfolded picture the front is */
+  const uAt = (p) => { let a = 0, b = N; for (let i = 0; i < 18; i++) { const c = (a + b) / 2; if (when(c) < p) a = c; else b = c; } return a; };
+  marks.sort((a, b) => a[0] - b[0]);
+  const count = Math.min(8000, marks.length), keys = marks.map((x) => x[0]);
+  const MARK = `
+    fn grains(c: vec2f, cell: f32, sd: f32, dens: f32) -> vec3f {
+      let g = c / cell; let id = floor(g); let h = hash22(id + sd); let on = step(hash21(id * 1.31 + sd * 1.7 + 4.1), dens);
+      let d = length((fract(g) - 0.5 - (h - 0.5) * 0.45) * vec2f(1.0, 0.75 + 0.5 * h.x)); let r = 0.16 + 0.30 * h.y;
+      return vec3f(on * (1.0 - smoothstep(r - 0.14, r + 0.20, d)), h.x, h.y);
     }
-
-    fn paint(local: vec2f, uv: vec2f) -> vec4f {
-      let p = vec2f(local.x * 1.9 - 42.0, (local.y - 10.0) * 1.9 - 37.0 + u.sway);
-      let day = u.dawn;
-      let lit = u.lit * (1.0 - day * 0.86);
-
-      // the river: everything beyond the bank is seen a second time, upside down and shaken
-      let wet = aa(p.y - u.wl);
-      let depth = max(0.0, u.wl - p.y);
-      let n1 = noise(vec2f((p.x + u.d * 0.30) * 0.012, p.y * 0.22 + u.now * 0.9));
-      let n2 = noise(vec2f((p.x + u.d * 0.55) * 0.022, p.y * 0.5 - u.now * 0.7));
-      let rip = (n1 - 0.5) + (n2 - 0.5) * 0.6;
-      let mirrored = vec2f(p.x + rip * (9.0 + depth * 0.20), u.wl + abs(depth * 0.95 + rip * 11.0));
-      let q = select(p, mirrored, wet > 0.5);
-
-      // sky
-      let h = clamp((q.y + 100.0) / 230.0, 0.0, 1.0);
-      let shut = mix(vec3f(0.085, 0.155, 0.170), vec3f(0.028, 0.070, 0.090), h);
-      let clear = mix(vec3f(0.15, 0.42, 0.45), vec3f(0.035, 0.170, 0.270), sqrt(h));
-      var c = mix(shut, clear, u.open);
-      var morning = mix(vec3f(0.98, 0.85, 0.60), vec3f(0.63, 0.78, 0.76), smoothstep(0.0, 0.5, h));
-      morning = mix(morning, vec3f(0.27, 0.49, 0.60), smoothstep(0.4, 1.0, h));
-      c = mix(c, morning, day);
-      c += vec3f(1.0, 0.62, 0.28) * exp(-h * 5.0) * (0.08 + 0.22 * lit) * (1.0 - day);
-
-      let field = fbm(vec2f((q.x + u.d * 0.004) * 0.0035 + u.now * 0.003, q.y * 0.010), 4);
-      let gap = u.open * max(0.12, 0.62 - 0.0008 * abs(q.x + 42.0));
-      let cloud = smoothstep(0.42, 0.74, field + 0.20 - gap);
-      let sc = floor(q / 24.0);
-      let sh = hash22(sc);
-      let sp = (fract(q / 24.0) - 0.2 - 0.6 * sh) * 24.0;
-      let bright = step(0.52, hash21(sc + vec2f(7.0, 3.0)));
-      let tw = 0.7 + 0.3 * sin(u.now * (1.0 + 2.0 * sh.x) + sh.y * TAU);
-      let star = (1.0 - smoothstep(0.4, 1.6 + sh.x * (0.9 + 0.8 * u.big), length(sp))) * bright * tw * smoothstep(0.15, 0.6, h);
-      c += vec3f(0.92, 0.97, 0.90) * star * u.open * (1.0 - cloud) * (1.0 - day);
-      // last chorus: a pale river of stars, and the whole horizon glows
-      let milky = exp(-pow((q.y - 74.0 - q.x * 0.10) / 34.0, 2.0)) * smoothstep(0.25, 0.75, field);
-      c += (vec3f(0.30, 0.50, 0.48) * milky + vec3f(0.10, 0.30, 0.30) * exp(-h * 2.6)) * u.big * (1.0 - day);
-      var cloudCol = mix(vec3f(0.27, 0.23, 0.17) * (0.5 + 0.6 * lit), vec3f(0.060, 0.100, 0.112), smoothstep(0.0, 0.7, h));
-      cloudCol = mix(cloudCol, vec3f(0.93, 0.89, 0.76), day);
-      c = mix(c, cloudCol, cloud * mix(0.85, 0.5, day));
-
-      // far bank
-      c = towers(c, q, u.d * 0.030, 46.0, 3.0, -45.0, 56.0, vec2f(6.0, 8.0),
-        mix(vec3f(0.085, 0.155, 0.175), vec3f(0.60, 0.70, 0.70), day), lit * 0.85, u.v * 0.030);
-
-      // the lit suspension bridge
-      let bx = (fract((q.x + u.d * 0.065) / 1900.0) - 0.5) * 1900.0;
-      let ab = abs(bx);
-      let cable = select(52.0 - 118.0 * (ab - 230.0) / 290.0, -48.0 + 100.0 * (ab / 230.0) * (ab / 230.0), ab < 230.0);
-      let span = aa(ab - 520.0);
-      let steel = mix(vec3f(0.13, 0.20, 0.21) + vec3f(0.50, 0.56, 0.48) * lit, vec3f(0.50, 0.60, 0.60), day);
-      let mast = aa(abs(ab - 230.0) - 4.5) * aa(q.y - 58.0);
-      let deckB = span * aa(abs(q.y + 66.0) - 3.5);
-      let hang = span * aa((abs(fract(bx / 23.0) - 0.5) * 23.0) - 0.2) * step(q.y, cable) * step(-66.0, q.y) * 0.35;
-      c = mix(c, steel, clamp(max(mast, max(deckB, hang)), 0.0, 1.0));
-      let bead = vec2f((fract(bx / 13.0) - 0.5) * 13.0, q.y - cable);
-      c = mix(c, vec3f(1.0, 0.95, 0.80), span * (1.0 - smoothstep(1.0, 3.0, length(bead))) * clamp(lit * 1.3, 0.0, 1.0));
-
-      c = towers(c, q, u.d * 0.100, 110.0, 11.0, -62.0, 54.0, vec2f(11.0, 12.0),
-        mix(vec3f(0.050, 0.092, 0.108), vec3f(0.42, 0.54, 0.57), day), lit * 0.80, u.v * 0.100);
-
-      // the sun is just behind the towers and spills around them
-      let sun = length((q - vec2f(90.0, -50.0)) * vec2f(0.55, 1.0));
-      c += vec3f(0.42, 0.30, 0.12) * day * exp(-sun / 75.0);
-
-      // lamps along the bank, each on a long broken column of light in the water
-      let shore = vec2f((fract((q.x + u.d * 0.12) / 52.0) - 0.5) * 52.0, q.y - u.wl - 5.0);
-      c += vec3f(1.0, 0.70, 0.32) * exp(-dot(shore, shore) / 18.0) * (0.35 + 0.65 * lit) * (1.0 - day);
-      let column = exp(-shore.x * shore.x / 16.0) * exp(-depth / 42.0) * smoothstep(0.25, 0.65, n2);
-      c += vec3f(1.0, 0.66, 0.30) * column * wet * (0.18 + 0.55 * lit) * (1.0 - day);
-
-      // buildings right across the street: they run out of the top of the window
-      let bw = u.v * 0.30;
-      let sx = u.d * 0.30;
-      let id = floor((q.x + sx) / 340.0);
-      let mid = (id + 0.5) * 340.0 - sx;
-      let fx = q.x - mid;
-      let r = hash22(vec2f(id, 41.0));
-      let there = step(u.wall.x, mid) * step(mid, u.wall.y) * step(0.14, r.x);
-      let hw = 340.0 * (0.34 + 0.13 * r.y);
-      let body = there * blurBox(fx, hw * 2.0, bw);
-      var face = mix(vec3f(0.075, 0.110, 0.115), vec3f(0.150, 0.140, 0.115), fract(r.x * 9.0));
-      face *= 1.15 - 0.45 * smoothstep(-100.0, 160.0, q.y);
-      let g = vec2f((fx + hw) / 38.0, (q.y + 210.0) / 44.0);
-      let f = fract(g) - vec2f(0.5);
-      let wh = hash22(floor(g) + vec2f(id * 17.0, 5.0));
-      face *= 1.0 + 0.55 * aa((abs(f.y + 0.44) - 0.04) * 44.0);
-      let pane = blurBox(f.x * 38.0, 23.0, bw) * aa(abs(f.y - 0.04) * 44.0 - 13.0) * aa(abs(fx) - hw + 5.0);
-      let on = step(wh.x, 0.40 + 0.35 * u.lit);
-      let blind = mix(1.0, 0.55, step(0.5 - wh.y, f.y) * step(0.4, wh.y));
-      let glassCol = mix(vec3f(0.035, 0.060, 0.070), lampCol(wh.y) * (0.62 + 0.30 * fract(wh.x * 31.0)) * blind, on);
-      face = mix(face, glassCol, pane);
-      // blank neon blades on the corners
-      let bladeY = q.y - mix(-30.0, 70.0, fract(r.y * 5.0));
-      let bladeX = fx - hw + 24.0;
-      let blade = blurBox(bladeX, 24.0, bw) * aa(abs(bladeY) - 58.0) * step(0.42, fract(r.x * 23.0));
-      let strokes = aa(abs(fract(bladeY / 21.0) - 0.5) * 21.0 - 6.0) * blurBox(bladeX, 13.0, bw);
-      let ink = select(vec3f(1.0, 0.36, 0.22), vec3f(0.35, 0.90, 0.76), fract(r.y * 13.0) > 0.55);
-      face = mix(face, mix(ink * 0.28, ink, strokes), blade);
-      c = mix(c, face, body);
-
-      // colour of the water itself
-      var water = c * mix(0.62, 0.86, day) + mix(vec3f(0.004, 0.022, 0.028), vec3f(0.03, 0.04, 0.03), day);
-      water += vec3f(1.0, 0.78, 0.45) * pow(n2, 5.0) * (0.10 + 0.55 * lit) * smoothstep(0.0, 60.0, depth);
-      c = mix(c, water, wet);
-
-      // the elevated road
-      let bv = u.v * 0.55;
-      let sv = u.d * 0.55;
-      let road = step(u.via.x, p.x) * step(p.x, u.via.y);
-      let px = (fract((p.x + sv) / 460.0) - 0.5) * 460.0;
-      c = mix(c, vec3f(0.070, 0.092, 0.095), road * blurBox(px, 40.0, bv) * aa(p.y + 126.0));
-      let lx = (fract((p.x + sv) / 330.0) - 0.5) * 330.0;
-      c = mix(c, vec3f(0.20, 0.22, 0.20), road * blurBox(lx, 4.0, bv) * aa(abs(p.y + 70.0) - 27.0));
-      let deck = road * aa(abs(p.y + 115.0) - 14.0);
-      var deckCol = mix(vec3f(0.095, 0.118, 0.118), vec3f(0.225, 0.225, 0.190), smoothstep(-129.0, -101.0, p.y));
-      deckCol += vec3f(1.0, 0.65, 0.28) * 0.20 * exp(-lx * lx / 7000.0) * smoothstep(-129.0, -101.0, p.y);
-      c = mix(c, deckCol, deck);
-      let lampD = vec2f(max(0.0, abs(lx) - 9.0 - bv * 0.5), p.y + 43.0);
-      let lampA = road * min(1.0, 26.0 / (18.0 + bv));
-      c += vec3f(1.0, 0.66, 0.28) * lampA * (exp(-dot(lampD, lampD) / 9.0) * 1.1 + 0.28 * exp(-length(lampD) / 15.0));
-      let carX = p.x + sv - u.now * 95.0;
-      let carId = floor(carX / 215.0);
-      let ch = hash22(vec2f(carId, 77.0));
-      let carF = carX - (carId + 0.5) * 215.0 - (ch.x - 0.5) * 90.0;
-      let car = road * step(0.3, ch.y) * blurBox(carF, 18.0, bv + 5.0) * exp(-(p.y + 98.0) * (p.y + 98.0) / 7.0);
-      c += select(vec3f(1.0, 0.25, 0.14), vec3f(1.0, 0.95, 0.80), ch.y > 0.66) * car * 1.5;
-
-      // beside the track: poles, signals, parapet
-      let bn = u.v;
-      let nx = p.x + u.d;
-      let dark = mix(vec3f(0.025, 0.040, 0.044), vec3f(0.24, 0.31, 0.32), day);
-      let pole = blurBox((fract(nx / 1500.0) - 0.5) * 1500.0, 17.0, bn);
-      c = mix(c, dark, pole * 0.95);
-      let sigId = floor(nx / 2300.0);
-      let sigX = nx - (sigId + 0.5) * 2300.0 - 420.0;
-      let go = step(0.45, hash1(sigId + 3.0));
-      let sigY = p.y - 74.0;
-      let sig = blurBox(sigX, 13.0, bn) * exp(-sigY * sigY / 26.0) + 0.3 * blurBox(sigX, 34.0, bn) * exp(-abs(sigY) / 11.0);
-      c += mix(vec3f(1.0, 0.23, 0.14), vec3f(0.25, 1.0, 0.68), go) * sig * 1.7;
-
-      // guard lights on the parapet, drawn out into streaks by the speed
-      let gx = (fract(nx / 620.0) - 0.5) * 620.0;
-      let gy = p.y + 154.0;
-      let guard = blurBox(gx, 34.0, bn * 1.7) * (exp(-gy * gy / 6.0) + 0.22 * exp(-abs(gy) / 9.0));
-      c += vec3f(1.0, 0.74, 0.40) * guard * (0.45 + 0.75 * lit) * (1.0 - day);
-
-      let grit = noise(vec2f(nx * 0.010, p.y * 0.7));
-      var wallCol = mix(vec3f(0.050, 0.070, 0.072), vec3f(0.36, 0.41, 0.39), day) * (0.75 + 0.5 * grit);
-      let post = blurBox((fract(nx / 130.0) - 0.5) * 130.0, 12.0, bn);
-      wallCol *= 1.0 + 0.6 * post;
-      c = mix(c, wallCol, aa(p.y + 172.0));
-      let rail = mix(vec3f(0.30, 0.32, 0.27) + vec3f(0.24, 0.17, 0.08) * lit, vec3f(0.78, 0.76, 0.64), day);
-      c = mix(c, rail, aa(abs(p.y + 163.0) - 2.4));
-      c = mix(c, rail * 0.6, post * aa(abs(p.y + 168.0) - 5.0));
-
-      // the tunnel, over everything
-      let inT = step(u.tun.x, p.x) * step(p.x, u.tun.y);
-      let tx = p.x + u.d * 1.2;
-      let soot = noise(vec2f(tx * 0.005, p.y * 0.07));
-      var tc = vec3f(0.050, 0.066, 0.066) * (0.65 + 0.8 * soot);
-      let tl = (fract(tx / 1300.0) - 0.5) * 1300.0;
-      let bt = u.v * 1.2;
-      let lampY = p.y - 84.0;
-      tc += vec3f(0.95, 0.90, 0.68) * 0.085 * exp(-tl * tl / 60000.0) * exp(-abs(lampY) / 95.0);
-      tc = mix(tc, vec3f(0.125, 0.140, 0.130), clamp(aa(abs(p.y + 122.0) - 3.0) + aa(abs(p.y + 136.0) - 2.0), 0.0, 1.0));
-      tc = mix(tc, vec3f(0.030, 0.040, 0.040), 0.7 * blurBox((fract(tx / 420.0) - 0.5) * 420.0, 14.0, bt));
-      tc += vec3f(1.0, 0.95, 0.76) * blurBox(tl, 130.0, bt) * (aa(abs(lampY) - 3.5) * 0.9 + 0.25 * exp(-abs(lampY) / 9.0));
-      let rim = max(exp(-abs(p.x - u.tun.x) / 24.0), exp(-abs(p.x - u.tun.y) / 24.0));
-      tc += vec3f(0.40, 0.38, 0.30) * rim;
-      c = mix(c, tc, inT);
-
-      return vec4f(clamp(c, vec3f(0.0), vec3f(1.0)), 1.0);
-    }`, {
-    w: 652, h: 190, x: -36, y: -2,
-    uniforms: {
-      d: 0, v: 0, sway: 0, wl: -92, lit: 0.2, open: 0, dawn: 0, big: 0,
-      wall: [9000, 9001], via: [9000, 9001], tun: [9000, 9001],
-    },
-  });
-
-  // ---------- signs that carry the words, clipped to the big window ----------
-  const signCode = `
-    fn paint(p: vec2f, uv: vec2f) -> vec4f {
-      let d = sdBox(p, vec2f(u.bw, u.bh), 6.0);
-      let body = inside(d);
-      let clip = inside(abs(p.x + u.px + 90.0) - 275.0);
-      let neon = 1.0 - step(0.5, u.style);
-      let plate = step(0.5, u.style) * (1.0 - step(1.5, u.style));
-      let tunnel = step(1.5, u.style);
-
-      // two legs down to the trackside
-      let lx = abs(p.x) - u.bw * 0.66;
-      let legs = inside(max(abs(lx) - 3.5, p.y + u.bh - 2.0));
-      let legCol = vec3f(0.12, 0.15, 0.15) + vec3f(0.14) * smoothstep(-3.0, 3.0, lx) + u.tint * 0.20 * u.on * exp((p.y + u.bh) / 45.0);
-
-      // neon: black corrugated tin with a bent tube around it
-      var a = vec3f(0.032, 0.056, 0.064) * (1.0 + 0.22 * sin(p.x * 1.1));
-      let tube = abs(d + 7.0);
-      a += u.tint * (0.08 + 0.42 * u.on) * exp(-tube / 4.0);
-      // the sung part of the tubing lights the tin behind it
-      let lead = mix(-u.bw + 18.0, u.bw - 18.0, u.sung);
-      let warm = (1.0 - smoothstep(lead - 24.0, lead + 24.0, p.x)) * step(0.001, u.sung);
-      a += u.tint * u.on * (0.03 + 0.12 * warm * exp(-pow(p.y / (u.bh * 0.6), 2.0)));
-      a = mix(a, mix(u.tint * 0.42, mix(u.tint, vec3f(1.0), 0.45), u.on), 1.0 - smoothstep(0.8, 1.9, tube));
-
-      // station plate: enamel with a lamp behind it; the coloured band fills as the line is sung
-      var b = mix(vec3f(0.56, 0.62, 0.59), vec3f(0.955, 0.965, 0.905), u.on);
-      b *= 1.0 - 0.10 * smoothstep(0.3, 1.0, abs(p.x) / u.bw);
-      let band = inside(abs(p.y + u.bh - 9.5) - 3.5);
-      let reached = step(p.x, mix(-u.bw, u.bw, u.sung));
-      b = mix(b, mix(vec3f(0.36, 0.43, 0.41), u.tint * 0.93, reached), band);
-
-      // tunnel board: green light box
-      var g = mix(vec3f(0.030, 0.220, 0.165), vec3f(0.035, 0.345, 0.250), u.on);
-      g = mix(g, vec3f(0.82, 0.93, 0.86) * (0.55 + 0.45 * u.on), 1.0 - smoothstep(0.6, 1.5, abs(d + 6.0)));
-
-      var c = a * neon + b * plate + g * tunnel;
-      c = mix(c, vec3f(0.24, 0.28, 0.28), 1.0 - smoothstep(1.2, 2.2, abs(d + 0.8)));
-      let light = u.tint * neon + vec3f(0.93, 0.96, 0.86) * plate + vec3f(0.20, 0.75, 0.56) * tunnel;
-      let halo = exp(-max(d, 0.0) / 12.0) * 0.34 * u.on;
-      var res = vec4f(light, halo);
-      res = over(res, vec4f(legCol, legs));
-      res = over(res, vec4f(c, body));
-      return vec4f(res.rgb, res.a * clip);
+    fn mark(q: vec2f, tone: f32, seed: f32, load: f32) -> vec4f {
+      let sx = 1.0 / max(length(vec2f(dpdx(q.x), dpdy(q.x))), 0.0001); let sy = 1.0 / max(length(vec2f(dpdx(q.y), dpdy(q.y))), 0.0001);
+      let k = i32(floor(load * 10.0)); let f = clamp((fract(load * 10.0) - 0.05) / 0.9, 0.0, 1.0);
+      let c = q * vec2f(sx, sy); let v = (q.y - 0.5) * 2.5; let sd = floor(seed * 977.0);
+      if (k <= 1) {                                                         // a pinch of powder; coarse flakes
+        let fall = 1.0 - smoothstep(0.1, 1.0, length((q - 0.5) * 2.0));
+        let g = grains(c, select(2.3, 5.4, k == 1), sd, f * fall);
+        return vec4f(tone + (g.y - 0.5) * 0.5, 0.35 + 0.35 * g.z, select(0.2, 0.3, k == 1), g.x);
+      }
+      if (k == 2) {                                                         // a line
+        let edge = 1.0 - smoothstep(0.55, 1.05, abs(v) + 0.35 * smoothstep(3.0, 9.0, sy) * (hash21(floor(c * 0.8) + sd) - 0.5));
+        return vec4f(tone + 0.14 * (hash21(floor(c * 0.7)) - 0.5), 0.45 + 0.5 * sqrt(max(0.0, 1.0 - v * v)), 0.5, edge);
+      }
+      if (k == 3) {                                                         // a leaf
+        let rag = 1.6 * (noise(c * 0.16 + sd) - 0.5) + 0.8 * (noise(c * 0.6 + sd) - 0.5);
+        let d = min(min(q.x, 1.0 - q.x) * sx, min(q.y, 1.0 - q.y) * sy) - 2.0 + rag * 1.6;
+        return vec4f(tone + 0.12 * smoothstep(9.0, 7.0, d), 0.5 + 0.10 * smoothstep(3.0, 0.0, d), 1.0, smoothstep(-0.6, 0.6, d) * (1.0 - smoothstep(0.945, 0.965, noise(c * 0.13 + sd * 1.3))));
+      }
+      if (k == 5) {                                                         // a blade
+        let w = 0.98 * pow(1.0 - q.x, 0.75) * smoothstep(-0.12, 0.25, q.x) + 0.02; let e = abs(v) / w;
+        return vec4f(tone + 0.10 * (hash21(floor(c * 0.7)) - 0.5) - 0.22 * smoothstep(0.1, -0.8, v / w), 0.4 + 0.6 * w * sqrt(max(0.0, 1.0 - e * e)) - 0.16 * exp(-pow(v / w * 5.0, 2.0)), 0.6, (1.0 - smoothstep(0.8, 1.1, e)) * smoothstep(1.0, 0.94, q.x));
+      }
+      if (k == 6) {                                                         // a band of cloud
+        let long = sx / max(sy * 0.8, 1.0); let endl = max(0.0, 0.5 - q.x * long); let endr = max(0.0, 0.5 - (1.0 - q.x) * long);
+        let bump = 0.10 * (noise(vec2f(c.x * 0.018, sd)) - 0.5) + 0.05 * (noise(c * 0.09 + sd) - 0.5);
+        let d = 0.5 - length(vec2f(max(endl, endr), v * 0.5)) + bump * 0.7 - 0.03;          // 0 at the rounded edge, 0.5 in the middle
+        let swell = 0.45 + 0.75 * noise(vec2f(c.x * 0.010, sd + 4.0)); let up = smoothstep(-0.9, 0.8, v);
+        let dens = smoothstep(0.0, 0.03, d) * swell * (0.85 * (1.0 - smoothstep(0.0, 0.34, d)) * (0.25 + 0.75 * up) + 0.78 * up * up);
+        let g = grains(c, 2.1, sd, dens * 1.05); let thick = smoothstep(0.50, 0.90, dens + 0.35 * (hash21(floor(c * 0.8) + sd) - 0.5));
+        return vec4f(tone + (g.y - 0.5) * 0.35 + 0.12 * thick, 0.4 + 0.3 * g.z + 0.2 * thick, 0.2, max(g.x, thick));
+      }
+      if (k == 9) {                                                         // a house: powder from the roof down, lit windows
+        let e = vec2f(min(q.x, 1.0 - q.x) * sx, (0.5 - abs(v) * 0.5) * sy * 0.8); if (e.y < 0.0) { return vec4f(0.0); }
+        let top = (1.0 - v) * 0.5 * sy * 0.8; let depth = exp(-top / (18.0 + 26.0 * f));
+        let g = grains(c, 2.0, sd, depth * 0.75 + 0.04); let rim = max(1.0 - smoothstep(1.2, 2.2, top), (1.0 - smoothstep(1.0, 1.9, q.x * sx)) * 0.9);
+        let cell = (c - vec2f(4.0, 0.0)) / vec2f(5.2 + 1.6 * fract(sd * 0.37), 6.6); let h = hash21(floor(cell) + sd); let pane = abs(fract(cell) - 0.5);
+        let lit = step(0.70 - 0.25 * f, h) * (1.0 - smoothstep(0.24, 0.36, max(pane.x, pane.y))) * step(3.0, e.x) * step(5.0, top);
+        let au = max(max(g.x * 0.9, rim), lit);
+        return vec4f(max(tone * 0.75 + 0.2 * (g.y - 0.5), max(rim * tone * 1.15, lit * (tone + 0.38))), 0.4 + 0.3 * max(rim, lit), 0.25 * au, 1.0);
+      }
+      let z = (q - 0.5) * 2.0; let r = length(z);                           // the moon: the lit part polished, the rest a breath of powder
+      let lit = (1.0 - smoothstep(0.965, 0.985, r)) * smoothstep(0.0, 0.012, length(z + vec2f(0.46, 0.0)) - 0.92);
+      let g = grains(c, 2.2, 5.0, (0.10 + 0.5 * smoothstep(0.75, 0.96, r)) * (1.0 - smoothstep(0.965, 0.985, r))).x;
+      return vec4f(mix(0.45, tone - 0.14 * smoothstep(0.35, 0.75, fbm(q * 5.0 + 3.0, 4)) - 0.08 * noise(q * 40.0), lit), 0.4 + 0.4 * lit * sqrt(max(0.0, 1.0 - r * r)), mix(0.2, 0.9, lit), max(lit, g));
     }`;
+  const packed = new Float32Array(count * 8); marks.slice(0, count).forEach((x, i) => packed.set(x.slice(1), i * 8));
+  const art = kit.marks(count, packed, { w: 2250, h: 960, mark: MARK }), plan = kit.marks(count, packed, { w: 2250, h: 960, mark: MARK });
+  plan.show(count);
+  /** how many marks lie to the left of the front */
+  const upTo = (k) => { let a = 0, b = count; while (a < b) { const c = (a + b) >> 1; if (keys[c] <= k) a = c + 1; else b = c; } return a; };
 
-  const slots = [0, 1].map(() => ({
-    board: kit.shade(signs, signCode, {
-      w: 620, h: 168,
-      uniforms: { bw: 200, bh: 36, px: 0, style: 0, on: 0, sung: 0, tint: NEON[0] },
-    }),
-    k: -1, clock: [], rows: 1,
-  }));
-  for (const s of slots) {
-    s.neon = [0, 1].map(() => kit.text(signs, " ", { font: "round", weight: 700, size: 40, color: "#ffffff", glow: 0, spacing: 0.02 }));
-    s.plate = [0, 1].map(() => kit.text(signs, " ", { font: "gothic", weight: 700, size: 40, color: "#0f1c22", spacing: 0.02 }));
-  }
-  const hideSign = (s) => {
-    s.board.visible = false;
-    for (const x of [...s.neon, ...s.plate]) x.visible = false;
+  // ---- beaten gold, baked once: slope x, slope y, tone, creases
+  const foil = kit.marks(1, () => [0.5, 0.5, 0, 2, 0.8, 0.5, 0.5, 0.5], { w: 2048, h: 1024, mark: `
+    // a crease lies where a slow noise crosses its middle; how sharply depends on how steep the noise is there
+    fn crease(p: vec2f, w: f32) -> f32 { let n = noise(p) - 0.5; let g = vec2f(noise(p + vec2f(0.03, 0.0)) - 0.5 - n, noise(p + vec2f(0.0, 0.03)) - 0.5 - n) / 0.03; return exp(-pow(n / max(length(g), 0.25) / w, 2.0)); }
+    fn sheet(q: vec2f) -> f32 {
+      let p = q * vec2f(4.0, 2.0); let w = p + 0.05 * vec2f(fbm(p * 5.0, 3), fbm(p * 5.0 + 9.0, 3));
+      var h = 0.30 * fbm(w * 2.6, 2) + 0.045 * fbm(w * 14.0 + 3.0, 3) + 0.010 * noise(w * 60.0);
+      h += 0.0105 * crease(w * vec2f(3.1, 2.2) + 1.0, 0.016) * smoothstep(0.42, 0.62, noise(w * 2.6 + 5.0));
+      h -= 0.0085 * crease(rot(w, 0.5) * vec2f(4.0, 6.5) + 31.0, 0.022) * smoothstep(0.45, 0.65, noise(w * 3.1 + 15.0));
+      h += 0.0060 * crease(rot(w, -0.8) * vec2f(9.0, 6.0) + 51.0, 0.030) * smoothstep(0.45, 0.65, noise(w * 5.0 + 25.0));
+      h -= 0.0040 * crease(rot(w, 1.2) * vec2f(17.0, 12.0) + 71.0, 0.05) * smoothstep(0.50, 0.68, noise(w * 7.0 + 35.0));
+      return h;
+    }
+    fn mark(q: vec2f, tone: f32, seed: f32, load: f32) -> vec4f {
+      let e = 0.0022; let h = sheet(q); let gx = (sheet(q + vec2f(e / 4.0, 0.0)) - h) / e; let gy = (sheet(q + vec2f(0.0, e / 2.0)) - h) / e;
+      let p = q * vec2f(4.0, 2.0);
+      return vec4f(clamp(0.5 - gx * 0.09, 0.0, 1.0), clamp(0.5 - gy * 0.09, 0.0, 1.0), fbm(p * 7.0 + 40.0, 4), 1.0);
+    }` });
+  foil.show(1); foil.texture.wrapS = foil.texture.wrapT = THREE.MirroredRepeatWrapping;
+
+  // ================ the screen itself ================
+  const back = kit.layer();
+  const screen = kit.shade(back, FOLDS + GOLD + `
+    fn slitAt(i: i32) -> vec4f { var s = array<vec4f, 4>(vec4f(4.55, 0.72, 0.660, 0.0135), vec4f(5.42, 0.55, 0.612, 0.0100), vec4f(5.75, 0.80, 0.762, 0.0150), vec4f(4.92, 0.42, 0.560, 0.0065)); return s[i]; }
+    // powder and lines as they lie at a place of the unfolded picture: tone, height, kind, cover
+    fn laid(uv: vec2f) -> vec4f { let t = tex.art(uv); let a = max(t.a, 0.001); return vec4f(t.rgb / a, t.a * smoothstep(0.03, 0.14, t.b / a)); }
+    fn paint(p0: vec2f, uv0: vec2f) -> vec4f {
+      let p = p0 + vec2f(${MID - 4}.0, 19.0); let px = max(fwidth(p.x), 0.01);
+      let eye = vec3f(u.eye, ${FAR}.0); let ray = normalize(vec3f(p - u.eye, -${FAR}.0));
+      var i = 0; for (var k = 1; k < ${N}; k++) { if (p.x > seen(k)) { i = k; } }
+      let x0 = seen(i); let x1 = seen(i + 1);
+      let A = foldAt(i); let e = foldAt(i + 1) - A; let ao = A - eye.xz;
+      let den = ray.x * e.y - ray.z * e.x; let dist = (ao.x * e.y - ao.y * e.x) / den;
+      let s = clamp((ao.x * ray.z - ao.y * ray.x) / den, 0.0, 1.0); let y = eye.y + ray.y * dist;
+      let al = s * ${PW}.0; let T = vec3f(e.x, 0.0, e.y) / ${PW}.0; let nn = vec3f(-T.z, 0.0, T.x);
+
+      // the outline, in stage px
+      let k0 = ${FAR}.0 / (${FAR}.0 - A.y); let k1 = ${FAR}.0 / (${FAR}.0 - foldAt(i + 1).y); let sx = clamp((p.x - x0) / (x1 - x0), 0.0, 1.0); let kk = mix(k0, k1, sx);
+      let up = p.y - (eye.y + (${HIGH}.0 - eye.y) * kk); let dn = (eye.y + (${LOW}.0 - eye.y) * kk) - p.y;
+      let out = max(max(up, dn), max(seen(0) - p.x, p.x - seen(${N})));
+      let body = clamp(0.5 - out / px, 0.0, 1.0);
+
+      // distances on the panel
+      let bot = y - ${LOW}.0; let tp = ${HIGH}.0 - y; let odd = i % 2;
+      let hill = select(al, ${PW}.0 - al, odd == 1); let dale = ${PW}.0 - hill;                 // from the fold in front, from the fold behind
+      let outer = select(1e4, min(select(1e4, al, i == 0), select(1e4, ${PW}.0 - al, i == ${N - 1})), i == 0 || i == ${N - 1});
+      let rim = min(min(bot, tp), outer); let side = min(al, ${PW}.0 - al); let near = min(rim, side);
+
+      // ---- the lacquer: black, deep, not quite flat
+      let at = vec2f(al + f32(i) * 170.0, y);
+      let wave = vec2f(noise(at * 0.021) - 0.5, noise(at * 0.021 + 7.0) - 0.5) * 0.030 + vec2f(noise(at * 0.09) - 0.5, noise(at * 0.09 + 3.0) - 0.5) * 0.006;
+      let frame = smoothstep(7.5, 6.5, rim) * (rim - 3.2) / 3.6;                                    // the frame is rounded
+      let bend = vec2f(0.0, select(-1.0, 1.0, tp < bot)) * frame * 0.55 * step(rim, min(bot, tp) + 0.01);
+      let n = normalize(nn + T * wave.x + vec3f(0.0, wave.y + bend.y, 0.0));
+      let r = reflect(ray, n); let fres = 0.09 + 0.55 * pow(1.0 - clamp(-dot(ray, n), 0.0, 1.0), 3.0);
+      let grit = hash21(floor(at * 2.4)); let mote = hash22(floor(at / 9.0) + 3.0); let dust = step(0.90, mote.x) * (1.0 - smoothstep(0.25, 0.75, length(at - (floor(at / 9.0) + 0.2 + 0.6 * vec2f(mote.y, fract(mote.x * 40.0))) * 9.0)));
+      let shine = 0.85 * room(r, 0.0) + 0.35 * room(r, 0.25);
+      let depth = fbm(at * vec2f(0.012, 0.02), 3);
+      var c = vec3f(0.026, 0.016, 0.014) + vec3f(0.022, 0.008, 0.005) * depth;
+      c += vec3f(1.0, 0.90, 0.78) * shine * (fres * 2.7) * (0.94 + 0.12 * grit) + vec3f(0.10, 0.085, 0.07) * dust * (0.3 + shine);
+      // the candle one holds near it with the pointer
+      let lamp = vec3f(u.lamp.xy, 150.0); let P = eye + ray * dist; let toL = lamp - P; let L = normalize(toL); let H = normalize(L - ray);
+      let glint = pow(clamp(dot(n, H), 0.0, 1.0), 260.0) * u.lamp.z;
+      c += vec3f(1.0, 0.80, 0.50) * glint * 0.26;
+
+      // the panel it leans towards is seen in it
+      let j = i + 1 - 2 * odd; let B = foldAt(j); let g = foldAt(j + 1) - B; let bo = B - P.xz;
+      let dd = r.x * g.y - r.z * g.x; let tt = (bo.x * g.y - bo.y * g.x) / dd; let sj = (bo.x * r.z - bo.y * r.x) / dd; let yj = P.y + r.y * tt;
+      let hits = step(0.0, tt) * step(0.0, sj) * step(sj, 1.0) * step(${LOW + 8}.0, yj) * step(yj, ${HIGH - 8}.0);
+      let mv = vec2f((f32(j) + sj) / ${N}.0, (yj - ${LOW}.0) / ${TALL}.0);
+      let clip = smoothstep(0.004, -0.010, mv.x - u.come); let m0 = laid(mv); let m1 = laid(mv + vec2f(0.0016, 0.003)); let m2 = laid(mv - vec2f(0.0016, 0.002));
+      let seenGold = clip * (m0.r * m0.a + m1.r * m1.a + m2.r * m2.a) / 3.0;
+      c += (vec3f(0.80, 0.50, 0.16) * seenGold * 0.75 - c * 0.35) * hits * smoothstep(${PW}.0 * 0.55, 0.0, dale) * 0.62;
+
+      // ---- the drawing underneath, in red-brown lacquer, waiting for its gold
+      let uv = vec2f((f32(i) + s) / ${N}.0, bot / ${TALL}.0); let ex = vec2f(1.0 / 2250.0, 0.0); let ey = vec2f(0.0, 1.0 / 960.0);
+      let inner = smoothstep(7.4, 8.4, rim);
+      let w = tex.plan(uv); let wk = w.b / max(w.a, 0.001); let wg = vec2f(tex.plan(uv - ex).g - tex.plan(uv + ex).g, tex.plan(uv - ey).g - tex.plan(uv + ey).g);
+      let sunAt = (uv - vec2f(${(SUN.u / N).toFixed(5)}, ${SUN.v})) * vec2f(${((N * PW) / TALL).toFixed(4)}, 1.0); var disc = ${SUN.r} - length(sunAt) + 0.0022 * (noise(uv * vec2f(500.0, 210.0)) - 0.5);
+      // cloud drawn across it, as slits where the lacquer stays bare
+      let su = uv * vec2f(${N}.0, 1.0); var slit = 9.0;
+      for (var b = 0; b < 4; b++) { let bar = slitAt(b); let far = (su.x - bar.x) / bar.y; slit = min(slit, abs(su.y - bar.z - 0.004 * sin(su.x * 5.0 + bar.x)) - bar.w * (1.0 - far * far)); }
+      disc = min(disc, slit);
+      let isLeaf = smoothstep(0.93, 0.97, wk); let trim = mix(1.0, smoothstep(-0.0006, 0.0006, disc), isLeaf);
+      let lines = smoothstep(0.35, 0.5, wk);
+      let sketch = w.a * trim * mix(0.10, mix(0.62, 0.34, isLeaf), lines) * inner * smoothstep(0.02, 0.12, wk);
+      c = mix(c, vec3f(0.135, 0.044, 0.026) + shine * 0.10, sketch * 0.80) + vec3f(0.20, 0.115, 0.075) * clamp(dot(wg, vec2f(-0.5, 0.8)), -0.4, 1.0) * lines * trim * inner * 0.75;
+
+      // ---- the gold
+      let front = p.x - u.front; let grain = hash22(floor(uv * vec2f(2250.0, 960.0) / 1.9));
+      let q = tex.art(uv); let qa = max(q.a, 0.001); let tone = q.r / qa; let kind = q.b / qa;
+      let leafy = smoothstep(0.93, 0.97, kind); let loose = 1.0 - smoothstep(0.35, 0.55, kind); let come = smoothstep(0.7, -0.7, front + mix(5.0, 46.0, loose) * pow(grain.y, 3.0));
+      let on = smoothstep(0.08, 0.55, q.a) * smoothstep(0.03, 0.14, kind) * mix(come, smoothstep(-0.0006, 0.0006, disc), leafy) * inner;
+      let slope = vec2f(tex.art(uv - ex).g - tex.art(uv + ex).g, tex.art(uv - ey).g - tex.art(uv + ey).g);
+      let f = tex.foil(uv * vec2f(1.172, 1.0) - vec2f(0.25, 0.0)); 
+      var tilt = slope * 1.15 * mix(1.0, 0.35, leafy) + (f.xy - 0.5) * 1.5 * leafy + (grain - 0.5) * mix(0.18, 0.95, loose) * (1.0 - leafy);
+      let gn = normalize(nn + T * tilt.x + vec3f(0.0, tilt.y, 0.0)); let gr = reflect(ray, gn);
+      let candle = u.lamp.z * exp(-dot(toL.xy, toL.xy) / 9000.0);
+      var lit = 0.20 + 0.46 * tone + 0.40 * room(gr, 0.42) * (0.55 + 0.6 * tone) + 0.55 * (dot(gn, normalize(vec3f(-0.45, 0.62, 0.64))) - dot(nn, normalize(vec3f(-0.45, 0.62, 0.64)))) + candle * (0.16 + 0.3 * grain.x * loose);
+      lit += leafy * (0.10 * (f.z - 0.5)) - (1.0 - leafy) * 0.05;
+      // highs make the powder glitter
+      let tw = fract(grain.x * 7.0 + u.now * (0.35 + grain.y * 0.8)); lit += loose * smoothstep(0.86, 1.0, grain.y) * smoothstep(0.80, 1.0, tw) * (0.12 + 1.5 * u.high) * 0.9;
+      // on each beat light runs along the lines
+      let isLine = smoothstep(0.42, 0.48, kind) * (1.0 - smoothstep(0.52, 0.58, kind));
+      let spot = uv.x * 4.0 - u.bar * 4.0 + (noise(vec2f(uv.x * 9.0, uv.y * 60.0)) - 0.5) * 0.30; let comet = fract(-spot); // 0 at its head, 1 far behind
+      let pulse = isLine * exp(-comet * 7.0) * smoothstep(0.0, 0.02, comet) * u.beam;
+      lit += pulse * 0.80;
+      lit += exp(-max(-front, 0.0) / 26.0) * (0.08 + 0.40 * isLine) * (0.55 + 0.45 * u.play);
+      var au = gold(lit);
+      au = mix(au, au * vec3f(1.05, 0.90, 0.74), 0.35 * smoothstep(0.6, 0.2, tone));
+      // relief throws a small shadow on the lacquer
+      let under = come * (1.0 - leafy * step(disc, 0.0)) * smoothstep(0.1, 0.6, tex.art(uv + vec2f(-1.6, 2.2) * vec2f(1.0 / 2250.0, 1.0 / 960.0)).a) * (1.0 - on) * inner; c *= 1.0 - 0.5 * under;
+      let wearG = noise(at * 0.35) * 0.6 + noise(at * 1.3) * 0.4;
+      c = mix(c, au, on * smoothstep(0.0, 0.5, side - 0.6 - 2.6 * wearG * wearG));
+
+      // where the powder falls just now
+      let col = floor(p.x / 1.25); let cell = vec2f(p.x / 1.25, (p.y + u.now * (60.0 + 60.0 * hash1(col)) + 90.0 * hash1(col + 7.0)) / 3.4); let fh = hash22(floor(cell));
+      let speck = 1.0 - smoothstep(0.10, 0.46, length((fract(cell) - 0.5 - (vec2f(fract(fh.x * 91.0), fh.y) - 0.5) * vec2f(0.3, 0.5)) * vec2f(1.0, 1.3)));
+      let falling = speck * step(1.0 - 0.42 * exp(-pow((front + 5.0) / select(10.0, 14.0, front < -5.0), 2.0)) * (0.30 + 0.70 * smoothstep(${HIGH}.0, ${LOW}.0, y)), fh.x) * inner * (0.35 + 0.65 * u.play);
+      c = mix(c, gold(0.55 + 0.6 * fh.y), falling);
+
+      // ---- thin gold round the edge; along the lower rim it is laid by the song
+      let lower = step(bot, min(tp, outer)); let line = 1.0 - smoothstep(0.55, 1.15, abs(rim - 8.2)); let worn = smoothstep(0.24, 0.34, noise(at * vec2f(0.10, 0.10) + 11.0) + 0.3 * noise(at * 0.7));
+      c = mix(c, gold(0.40 + 0.30 * room(reflect(ray, nn), 0.35) + 0.2 * (grit - 0.5)), line * (1.0 - lower) * worn);
+      let track = abs(bot - 7.0); let past = smoothstep(0.6, -0.6, front) * lower; let thick = 1.35 + 0.9 * u.seek;
+      c = mix(c, vec3f(0.33, 0.115, 0.065) * (0.8 + 0.4 * grit), (1.0 - smoothstep(0.4, 1.1, track)) * lower * 0.85);
+      c = mix(c, vec3f(0.0), (1.0 - smoothstep(thick, thick + 2.0, abs(bot - 6.2))) * past * 0.7);
+      let bulge = (bot - 7.0) / thick; c = mix(c, gold(0.66 + 0.34 * bulge + 0.16 * (grit - 0.5) + 0.35 * exp(-abs(front) * 0.05) + 0.25 * u.beam * exp(-comet * 9.0)), (1.0 - smoothstep(thick - 0.4, thick + 0.4, track)) * past);
+      let head = length(vec2f(front, (bot - 7.0) * 1.0)); c = mix(c, gold(0.98 - 0.5 * smoothstep(-1.0, 3.6, dot(vec2f(front, bot - 7.0), vec2f(0.6, -0.8)) * 1.3)), 1.0 - smoothstep(2.5 + 1.5 * u.seek, 3.2 + 1.5 * u.seek, head));
+
+      // ---- worn through to the red coats at edges and corners
+      let corner = exp(-(side + min(bot, tp)) * 0.055); let scuff = fbm(at * vec2f(0.12, 0.10), 4); let fine = noise(at * vec2f(1.6, 0.35));
+      let reach = 0.7 + 3.4 * smoothstep(0.52, 0.80, scuff) + 9.0 * corner * smoothstep(0.35, 0.7, scuff) + 1.2 * smoothstep(0.6, 0.9, fine);
+      let bare = smoothstep(reach + 0.7, reach - 0.7, near) * (0.55 + 0.45 * fine);
+      c = mix(c, mix(vec3f(0.40, 0.125, 0.070), vec3f(0.235, 0.070, 0.040), scuff + 0.3 * grit) * (0.75 + 0.7 * shine), bare * 0.92);
+
+      // ---- the seal that is the play button, on the first panel
+      if (i == 0) {
+        let z = vec2f(al - ${SEAL.a}.0, y - ${SEAL.y}.0); let chip = 2.2 * (noise(z * 0.22 + 3.0) - 0.5) + 1.3 * (noise(z * 0.8) - 0.5);
+        let d = sdBox(z, vec2f(${SEAL.w}.0, ${SEAL.h}.0), 3.0) + chip * 0.55; let th = smoothstep(0.0, -2.4, d);
+        c *= 1.0 - 0.8 * smoothstep(3.5, -1.5, sdBox(z + vec2f(-1.4, 2.2), vec2f(${SEAL.w}.0, ${SEAL.h}.0), 4.0));
+        let lip = (1.0 - th) * select(clamp(sign(z.y), -1.0, 1.0), -clamp(sign(z.x), -1.0, 1.0) * 0.7, abs(z.x) / ${SEAL.w}.0 > abs(z.y) / ${SEAL.h}.0);
+        let coat = fbm(z * 0.09 + 3.0, 3); var red = mix(vec3f(0.60, 0.135, 0.070), vec3f(0.40, 0.075, 0.042), smoothstep(0.25, 0.75, coat) * 0.8 + 0.12 * grit) * (0.94 + 0.12 * u.hover);
+        // it is glossy too: a soft light from the upper left, broken by the brush
+        red += vec3f(1.0, 0.74, 0.56) * (0.26 * exp(-pow((z.y - 0.55 * z.x - 19.0 + 3.0 * noise(z * 0.1)) / 9.0, 2.0)) + 0.10 * shine + 0.45 * glint + 0.16 * max(lip, 0.0)) * (0.9 + 0.2 * noise(vec2f(z.x * 0.06, z.y * 1.3))); red *= 1.0 + 0.55 * min(lip, 0.0);
+        red = mix(red, vec3f(0.13, 0.035, 0.022), smoothstep(0.50, 0.72, noise(z * 0.30 + 5.0) + 0.35 * noise(z * 1.1) - 0.10) * smoothstep(-5.0, -0.5, d) * 0.85);   // rubbed at the edge
+        let ring = 1.0 - smoothstep(0.25, 0.85, abs(sdBox(z, vec2f(${SEAL.w - 4.5}, ${SEAL.h - 4.5}), 1.5))); red = mix(red, vec3f(0.17, 0.030, 0.020), ring * 0.75); red += vec3f(0.30, 0.10, 0.06) * (1.0 - smoothstep(0.2, 0.8, abs(sdBox(z + vec2f(-0.7, 0.9), vec2f(${SEAL.w - 4.5}, ${SEAL.h - 4.5}), 1.5)))) * 0.5;
+        // the sign, in raised gold
+        let b = z / vec2f(0.98, 1.0); let bars = min(sdBox(b - vec2f(-5.6, 0.0), vec2f(2.9, 11.0), 0.8), sdBox(b - vec2f(5.6, 0.0), vec2f(2.9, 11.0), 0.8));
+        let tri = max(-(b.x + 7.2), dot(vec2f(b.x + 7.2, abs(b.y)) - vec2f(0.0, 11.8), normalize(vec2f(11.8, 18.6)))) ;
+        let sd = mix(tri, bars, u.on); let sh = mix(max(-(b.x + 5.7), dot(vec2f(b.x + 5.7, abs(b.y + 1.6)) - vec2f(0.0, 11.8), normalize(vec2f(11.8, 18.6)))), min(sdBox(b - vec2f(-4.4, -1.6), vec2f(2.9, 11.0), 0.8), sdBox(b - vec2f(6.8, -1.6), vec2f(2.9, 11.0), 0.8)), u.on);
+        red *= 1.0 - 0.6 * smoothstep(0.8, -0.8, sh);
+        red = mix(red, gold(0.80 + 0.10 * (hash21(floor(z * 2.2)) - 0.5) + 0.012 * b.y + 0.20 * smoothstep(-1.8, -0.3, sd) * clamp(b.y * 0.5 - b.x * 0.3, -1.0, 1.0) + 0.12 * u.hover), smoothstep(0.5, -0.5, sd));
+        c = mix(c, red, smoothstep(0.5, -0.5, d));
+      }
+
+      // ---- the folds: a dark gap, a lit edge in front
+      c *= 1.0 - 0.80 * (1.0 - smoothstep(0.5, 1.5, side)) * step(side, outer - 0.01);
+      c *= 1.0 - 0.38 * exp(-dale / 15.0) * step(dale, 200.0);
+      c += vec3f(0.30, 0.20, 0.13) * (1.0 - smoothstep(0.3, 0.9, abs(hill - 1.8))) * f32(odd) * step(1.0, outer);
+      c *= 1.0 - 0.7 * smoothstep(1.6, 0.0, rim);
+
+      // the thickness of the boards, seen at both ends
+      let tl = vec2f(foldAt(0).x - ${(9 * Math.sin(TURN)).toFixed(2)}, foldAt(0).y - ${(9 * Math.cos(TURN)).toFixed(2)}); let tr = vec2f(foldAt(${N}).x + ${(9 * Math.sin(TURN)).toFixed(2)}, tl.y); let kb = ${FAR}.0 / (${FAR}.0 - tl.y);
+      let bl = u.eye.x + (tl.x - u.eye.x) * kb; let br = u.eye.x + (tr.x - u.eye.x) * kb;
+      let ql = clamp((seen(0) - p.x) / max(seen(0) - bl, 0.5), 0.0, 1.0); let qr = clamp((p.x - seen(${N})) / max(br - seen(${N}), 0.5), 0.0, 1.0); let qq = max(ql, qr); let ks = mix(${FAR}.0 / (${FAR}.0 - foldAt(0).y), kb, qq);
+      let eo = max(min(p.x - seen(0), seen(${N}) - p.x), max(max(p.y - (eye.y + (${HIGH}.0 - eye.y) * ks), (eye.y + (${LOW}.0 - eye.y) * ks) - p.y), max(bl - p.x, p.x - br))); let edge = clamp(0.5 - eo / px, 0.0, 1.0);
+      let ew = noise(vec2f(p.y * 0.12, qq * 2.0 + ql * 9.0)); var ec = mix(vec3f(0.075, 0.040, 0.030), vec3f(0.36, 0.115, 0.065), smoothstep(0.45, 0.8, ew + 0.25 * noise(p * 0.9))) * mix(1.25, 0.7, qq) * mix(1.25, 0.8, step(0.01, qr));
+      let sides = edge * (1.0 - body);
+      return vec4f(clamp(mix(ec, c, body), vec3f(0.0), vec3f(1.0)), max(body, edge));
+    }`, { w: 800, h: 440, x: MID - 4, y: 19, uniforms: { eye: EYE, look: [0, 0], lamp: [0, 0, 0], front: 0, come: 0, beam: 0, hover: 0, seek: 0, on: 0 }, textures: { art: art.texture, plan: plan.texture, foil: foil.texture } });
+
+  // the maker's name, above his seal
+  const NAME = { vertical: true, font: "brush", weight: 600, color: "#e9c271", relief: 0.7, rough: 0.5 };
+  const title = kit.text(back, song.title || " ", { ...NAME, size: 21, spacing: 0.03 }), artist = kit.text(back, song.artist || " ", { ...NAME, size: 11.5, weight: 400, spacing: 0.02, color: "#c99a4c" });
+  for (const [t, max] of [[title, 112], [artist, 100]]) if (t.h > max) t.scale.setScalar(max / t.h);
+  const nameAt = (t, a, y, ex, ey) => { const [x, yy] = seen(a / PW, y, ex, ey); t.position.set(x, yy - t.h * t.scale.x / 2, 0); };
+  const clock = kit.text(back, "0:00", { font: "didot", size: 15, color: "#f7deA0", outline: 2.2, outlineColor: "#0d0706", alpha: 0 });
+
+  // ================ the chorus: gold leaves the screen on the wind ================
+  const parts = song.sections.filter((x) => x.kind === "chorus"), own = Math.abs(end - 259) < 4 && lines.length > 40;
+  const gusts = own ? [[75.2, 105.6, 0.62], [191.5, 202.9, 0.72], [208, 244.4, 1]] : parts.map((x, i) => [x.start, x.end, i === parts.length - 1 ? 1 : 0.62]);
+  const wind = (t) => gusts.reduce((a, [s, e, k]) => Math.max(a, k * kit.ease.smooth((t - s + 0.2) / 1.6) * (1 - kit.ease.smooth((t - e) / 1.8))), 0);
+  const gale = kit.layer();
+  const powder = kit.shade(gale, GOLD.slice(0, GOLD.indexOf("// the room")) + `
+    fn paint(p0: vec2f, uv: vec2f) -> vec4f {
+      let p = p0 + vec2f(140.0, 0.0); let x = p.x + 60.0; let out = smoothstep(-190.0, 350.0, p.x); let gone = 1.0 - smoothstep(395.0, 458.0, p.x + 18.0 * noise(vec2f(p.y * 0.03, u.t)));
+      var a = 0.0; var c = gold(0.6);
+      let tall = 1.0 - smoothstep(70.0 + 130.0 * out, 130.0 + 150.0 * out, abs(p.y - 30.0 - 40.0 * out)); let most = out * gone * tall * u.force * (1.0 - smoothstep(196.0, 252.0, abs(p.y) + 16.0 * noise(vec2f(p.x * 0.03 - u.t * 5.0, 3.0))));
+      if (most < 0.004) { return vec4f(0.0); }
+      for (var i = 0; i < 6; i++) {
+        let k = f32(i); let v = 210.0 + 70.0 * k; let size = 1.35 + 0.22 * k;
+        let way = 26.0 * sin(p.x * 0.011 + k * 1.7 + u.t * 0.7) + 11.0 * sin(p.x * 0.027 - u.t * 1.3 + k);
+        let q = vec2f(p.x - u.t * v, p.y - way * out - 0.05 * x * out);
+        let cloud = 0.62 * noise(vec2f(q.x * 0.0075, q.y * 0.026) + k * 9.0) + 0.38 * noise(vec2f(q.x * 0.021, q.y * 0.075) + k * 5.0);
+        let dens = most * smoothstep(0.60 - 0.20 * u.force, 0.84 - 0.12 * u.force, cloud) * (0.62 - 0.05 * k);
+        let row = floor(q.y / size); let g = vec2f(q.x / (size * (1.5 + 0.16 * k)) + 40.0 * hash1(row + k * 17.0), q.y / size); let h = hash22(floor(g) + k * 31.0); let on = step(h.x, dens);
+        let d = length(fract(g) - 0.5 - (vec2f(fract(h.y * 7.0), fract(h.y * 13.0)) - 0.5) * vec2f(0.6, 0.5)); let ink = on * (1.0 - smoothstep(0.10 + 0.20 * h.y, 0.34 + 0.14 * h.y, d));
+        let tw = 0.5 + 0.5 * sin(u.t * (7.0 + 9.0 * h.y) + h.x * 900.0);
+        c = mix(c, gold(0.44 + 0.34 * h.y + 0.34 * tw * (0.4 + u.high)), ink); a = max(a, ink);
+      }
+      return vec4f(c, a);
+    }`, { w: 660, h: 520, x: 140, y: 0, uniforms: { force: 0 } });
+  const FLAKES = 210, chip = kit.canvas(80, 80, (g) => {
+    // a torn scrap of leaf, crumpled: five corners, ragged between them
+    const corner = [[9, 24], [40, 8], [70, 20], [66, 58], [24, 70]];
+    g.beginPath(); corner.forEach(([x, y], k) => { const [a, b] = corner[(k + 1) % 5]; for (let i = 0; i < 9; i++) g.lineTo(lerp(x, a, i / 9) + 4.5 * drift(k * 9 + i, 91), lerp(y, b, i / 9) + 4.5 * drift(k * 9 + i, 92)); }); g.closePath(); g.clip();
+    const f = g.createLinearGradient(12, 8, 66, 70); f.addColorStop(0, "#f8e0a0"); f.addColorStop(0.3, "#d9a648"); f.addColorStop(0.5, "#f0cd80"); f.addColorStop(0.72, "#a86f20"); f.addColorStop(1, "#dcab50"); g.fillStyle = f; g.fillRect(0, 0, 80, 80);
+    for (let i = 0; i < 26; i++) { const x = 80 * hash(i + 11), y = 80 * hash(i + 23), a = 6 * hash(i + 5), l = 6 + 13 * hash(i + 2); g.strokeStyle = i % 2 ? "rgba(255,244,208,0.6)" : "rgba(104,58,12,0.42)"; g.lineWidth = 0.8 + hash(i) * 1.6; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + Math.cos(a) * l * 0.6 + 4, y + Math.sin(a) * l * 0.6 - 3, x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); }
+  }, 1.5);
+  let force = 0;
+  const flakes = kit.particles(gale, FLAKES, { shape: chip }, (p, i, m) => {
+    // each flake comes loose somewhere on the gold, again and again; all from the song's time
+    const h = (k) => hash(i * 1.913 + k), life = 1.5 + 1.6 * h(1), n = Math.floor(m.t / life + h(2)), q = (m.t / life + h(2)) % 1, r = (k) => hash(i * 7.7 + n * 3.1 + k), on = r(1) < force * 1.05;
+    const x0 = lerp(-120, 325, r(2) ** 0.6), y0 = lerp(-20, 205, r(3)), far = (150 + 330 * r(4)) * (0.35 + 0.65 * q) * q * 1.6;
+    p.vx = p.vy = p.spin = 0; p.x = x0 + far; p.y = y0 + 34 * q * (r(5) - 0.25) * 2 + 13 * Math.sin(q * 7 + r(6) * 6) * q; p.size = 4 + (12 + 12 * force) * r(7) ** 3;
+    p.stretch = 0.25 + 0.75 * Math.abs(Math.cos(q * (9 + 12 * r(8)) + r(9) * 6)); p.rot = r(10) * 6 + q * 7 * (r(11) - 0.5);
+    p.color = p.stretch > 0.8 ? "#ffffff" : p.stretch > 0.45 ? "#e8d2ae" : "#b99a70";
+    p.alpha = on ? clamp(q * 9) * clamp((1 - q) * 4) * clamp((462 - p.x) / 40) * clamp((250 - Math.abs(p.y)) / 20) : 0;
+  });
+
+  // ================ the words: gold leaf laid across everything, black lacquer on it ================
+  const front = kit.layer(), FACE = '"Toppan Bunkyu Midashi Mincho", "Hiragino Mincho ProN", "Orgel Mincho", serif', EM = 48, ROOM = 728, CW = 780, AT = -42, CH = 84;
+  const slots = [0, 1].map(() => {
+    const slot = { line: null, at: [], size: 1 };
+    slot.words = kit.canvas(CW, CH, (g) => {
+      slot.at = [];
+      const l = slot.line; if (!l) return;
+      g.textAlign = "center"; g.textBaseline = "alphabetic"; g.fillStyle = "#fff";
+      let size = EM, w = [], sum = 0;
+      for (let k = 0; k < 3; k++) { g.font = `800 ${size}px ${FACE}`; const gap = size * 0.03; w = l.chars.map((c) => g.measureText(c.c).width + gap); sum = w.reduce((a, b) => a + b, 0); if (sum <= ROOM) break; size *= ROOM / sum; }
+      let x = CW / 2 - sum / 2;
+      l.chars.forEach((c, i) => { g.fillText(c.c, x + w[i] / 2, CH / 2 + size * 0.36); slot.at.push([x - CW / 2 + AT, x + w[i] - CW / 2 + AT]); x += w[i]; });
+    });
+    slot.leaf = kit.shade(front, FOLDS + GOLD + `
+      fn blend(b: vec4f, t: vec4f) -> vec4f { let a = t.a + b.a * (1.0 - t.a); return vec4f((t.rgb * t.a + b.rgb * b.a * (1.0 - t.a)) / max(a, 0.0001), a); }
+      // where a flake of the leaf is missing
+      fn flake(p: vec2f) -> vec4f { let i = floor(p); let f = fract(p); var a = 9.0; var b = 9.0; var w = vec2f(0.0); for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { let g = vec2f(f32(x), f32(y)); let h = hash22(i + g); let d = length(g + h - f); if (d < a) { b = a; a = d; w = i + g + h; } else if (d < b) { b = d; } } } return vec4f(w, b - a, 0.0); }
+      fn paint(p0: vec2f, uv0: vec2f) -> vec4f {
+        let px = max(fwidth(p0.x), 0.01); let sd = u.seed;
+        // it lies on the folds: nearer in front, farther behind
+        var i = 0; for (var k = 1; k < ${N}; k++) { if (p0.x > seen(k)) { i = k; } }
+        let x0 = seen(i); let x1 = seen(i + 1); let sx = clamp((p0.x - x0) / (x1 - x0), 0.0, 1.0); let odd = i % 2; let toHill = select(sx, 1.0 - sx, odd == 1);
+        let k = mix(mix(1.077, 0.933, sx), mix(0.933, 1.077, sx), f32(odd)); let kk = 1.0 + (k - 1.0) * 0.62;
+        let p = vec2f(p0.x, (p0.y + ${BAND.y}.0 - 40.0) / kk + 40.0 - ${BAND.y}.0);
+        let past = max(seen(0) - p0.x, p0.x - seen(${N})); let free = smoothstep(-2.0, 8.0, past);
+
+        let jag = vec2f(noise(p * 0.10 + sd) - 0.5, noise(p * 0.10 + sd + 5.0) - 0.5) * 13.0 + vec2f(noise(p * 0.45 + sd) - 0.5, noise(p * 0.45 + sd + 5.0) - 0.5) * 4.0;
+        let fl = flake((p + jag) / vec2f(17.0, 13.0) + sd * 3.0); let mid = (fl.xy - sd * 3.0) * vec2f(17.0, 13.0); let luck = hash21(floor(fl.xy * 7.0) + sd);
+        let ends = min(mid.x - u.ends.x, u.ends.y - mid.x); let edges = ${BAND.h}.0 - abs(mid.y);
+        let lost = max(step(ends, 46.0 * luck * luck), step(edges, 7.0 * step(0.86, luck)));
+        let crack = smoothstep(0.015 + 0.04 * px, 0.0, fl.z - 0.04 * smoothstep(50.0, 0.0, ends) * luck);
+        let d = max(max(u.ends.x + 5.0 * jag.y * 0.3 - p.x, p.x - u.ends.y - 5.0 * jag.y * 0.3), abs(p.y) - ${BAND.h}.0 - 0.13 * jag.x - 1.2 * (noise(vec2f(p.x * 0.05, sd)) - 0.5) * 4.0);
+        var a = clamp(0.5 - d / px, 0.0, 1.0) * (1.0 - lost);
+        // laid quickly from the left; blown off to the right
+        let tip = mix(u.ends.x - 30.0, u.ends.y + 40.0, u.drawn) + 26.0 * (noise(vec2f(p.y * 0.045, sd)) - 0.5) + 9.0 * (noise(vec2f(p.y * 0.2, sd)) - 0.5) - p.x;
+        a *= clamp(0.5 + tip / px, 0.0, 1.0);
+        a *= 1.0 - step((mid.x - u.ends.x) / (u.ends.y - u.ends.x) * 0.62 + 0.36 * luck, u.gone * 1.02 - 0.01);
+
+        // beaten gold
+        // another part of the baked sheet for every line, turned over at random, never across its border
+        let over = vec2f(step(0.5, fract(sd * 0.37)), step(0.5, fract(sd * 0.73))) * 2.0 - 1.0;
+        let f = tex.foil(vec2f(0.5) + over * vec2f((p.x + 34.0) / 1000.0 + 0.06 * (fract(sd * 0.29) - 0.5), p.y / 500.0 + 0.7 * (fract(sd * 0.61) - 0.5))); let slope = (f.xy - 0.5) * 2.0 * over;
+        let sq = (p.x + 20.0 * fract(sd * 0.7) * 4.0) / 92.0; let one = hash21(vec2f(floor(sq), sd)); let seam = fract(sq) * 92.0; let lap = smoothstep(0.0, 0.8, seam) * smoothstep(5.4, 4.6, seam + 1.4 * (noise(vec2f(p.y * 0.3, floor(sq))) - 0.5));
+        let calm = smoothstep(${BAND.h}.0, 24.0, abs(p.y)) * smoothstep(20.0, 120.0, min(p.x - u.ends.x, u.ends.y - p.x));
+        let nn = normalize(vec3f(slope * 0.55 + vec2f(select(-0.52, 0.52, odd == 0) * (1.0 - 0.7 * free), 0.0), 1.0)); let rr = reflect(normalize(vec3f(p0 + vec2f(0.0, ${BAND.y}.0) - u.eye, -${FAR}.0)), nn);
+        let glare = room(rr, 0.30); let sheen = fbm(vec2f(p.x * 0.010 + p.y * 0.012, p.y * 0.006) + sd * 5.0, 3) - 0.5;
+        var lit = 0.60 + 0.26 * glare + 0.34 * sheen + dot(slope, vec2f(-0.40, 0.62)) * mix(1.1, 0.6, calm) + 0.12 * (f.z - 0.5) + 0.09 * (one - 0.5) + 0.07 * lap;
+        lit += 0.42 * pow(clamp(dot(normalize(vec3f(slope * 1.3, 1.0)), normalize(vec3f(-0.42, 0.60, 0.68))) , 0.0, 1.0), 14.0) * (1.0 - 0.4 * calm);
+        lit += 0.09 * u.beam * exp(-pow((p.x - mix(-560.0, 560.0, u.bar)) / 60.0, 2.0));
+        lit -= 0.16 * exp(-abs(seam) * 0.9) * 0.5 + 0.10 * (1.0 - smoothstep(0.0, 0.09, 1.0 - toHill)) * (1.0 - free);
+        lit += 0.10 * smoothstep(0.05, 0.0, toHill) * (1.0 - free) + 0.12 * smoothstep(2.2, 0.0, -d) * sign(p.y + 0.001) - 0.10 * smoothstep(0.10, 0.0, fl.z) * smoothstep(90.0, 0.0, ends);
+        lit += 0.35 * exp(-max(tip, 0.0) / 5.0) - 0.25 * exp(-pow((tip - 13.0) / 7.0, 2.0)) * step(u.drawn, 0.999);
+        var c = gold(clamp(lit, 0.40, 1.08));
+        let ph = hash22(floor(p / 5.0) + sd); let hole = length((fract(p / 5.0) - 0.25 - 0.5 * vec2f(ph.y, fract(ph.x * 57.0))) * 5.0 * vec2f(1.0, 0.7 + ph.y));
+        c = mix(c, vec3f(0.33, 0.13, 0.06), step(0.90, ph.x) * smoothstep(0.42, 0.56, noise(p * 0.035 + sd)) * (1.0 - smoothstep(0.25, 0.85, hole)) * 0.6);   // pinholes
+
+        // the letters: clear amber lacquer while they wait, black and thick once sung
+        let tq = vec2f((p.x - ${AT}.0) / ${CW}.0 + 0.5, p.y / ${CH}.0 + 0.5); let ink = tex.words(tq).a; let box = step(abs(tq.x - 0.5), 0.5) * step(abs(tq.y - 0.5), 0.5);
+        let gx = tex.words(tq - vec2f(1.0 / ${CW}.0, 0.0), 1.6).a - tex.words(tq + vec2f(1.0 / ${CW}.0, 0.0), 1.6).a; let gy = tex.words(tq - vec2f(0.0, 1.0 / ${CH}.0), 1.6).a - tex.words(tq + vec2f(0.0, 1.0 / ${CH}.0), 1.6).a;
+        let ln = normalize(vec3f(gx * 1.2, gy * 1.2, 1.0)); let sung = smoothstep(3.0, -3.0, p.x - u.sung);
+        let drop = tex.words(tq + vec2f(-0.8 / ${CW}.0, 1.3 / ${CH}.0), 0.8).a; c *= 1.0 - 0.30 * drop * box * (1.0 - ink) * sung;
+        let amber = c * vec3f(0.56, 0.40, 0.28) + vec3f(0.02, 0.0, 0.0);
+        let gloss = pow(clamp(dot(ln, normalize(vec3f(-0.42, 0.66, 0.62))), 0.0, 1.0), 9.0);
+        let black = vec3f(0.050, 0.022, 0.016) + vec3f(1.0, 0.86, 0.66) * (gloss * 0.62 + 0.07 * smoothstep(-0.2, 1.0, p.y / 24.0) * (0.5 + f.z) + 0.22 * exp(-abs(p.x - u.sung) / 9.0));
+        c = mix(c, mix(amber, black, sung), ink * box);
+        // its shadow on the lacquer just below
+        let under = (1.0 - smoothstep(0.0, 6.0, d)) * mix(0.22, 0.45, smoothstep(-3.0, 0.0, d)) * (1.0 - free) * step(0.0, tip) * (1.0 - u.gone) * smoothstep(0.0, 40.0, min(p.x - u.ends.x, u.ends.y - p.x));
+        return blend(vec4f(0.16, 0.065, 0.02, under), vec4f(clamp(c, vec3f(0.0), vec3f(1.0)), a * (1.0 - 0.7 * crack * smoothstep(60.0, 0.0, ends))));
+      }`, { w: 944, h: 150, y: BAND.y, uniforms: { eye: EYE, look: [0, 0], ends: [-440, 380], drawn: 0, gone: 0, seed: 0, sung: -999, beam: 0 }, textures: { foil: foil.texture, words: slot.words } });
+    slot.leaf.visible = false;
+    return slot;
+  });
+  const fill = (slot, l) => { if (slot.line === l) return; slot.line = l; slot.words.redraw(); const h = (k) => hash(l.i * 5.7 + k); slot.leaf.set({ ends: [-462 + 14 * h(1), 368 + 26 * h(2)], seed: 1 + ((l.i * 7) % 23) }); };
+  const lead = (l) => { const p = lines[l.i - 1]; return p ? clamp(l.start - p.end + 0.07, 0.17, 0.42) : 0.42; }, LAY = 0.27, REST = 1.2;
+  const leaves = (l) => { const n = lines[l.i + 1]; return !n || n.start - l.end > 2.2; };
+  /** which leaf lies there now, how far it is laid, and how much of it is gone: all from the song's time */
+  const words = (t) => {
+    let l = null;
+    for (const x of lines) { if (x.start - lead(x) > t) break; l = x; }
+    if (!l) return { l };
+    const before = lines[l.i - 1];
+    return { l, drawn: kit.ease.inOut(0.12 + 0.88 * clamp((t - l.start + lead(l)) / LAY)), gone: leaves(l) ? clamp((t - l.end - REST) / 0.8) : 0, before: before && !leaves(before) ? before : null };
   };
-  slots.forEach(hideSign);
+  /** the x up to which it has been sung */
+  const sungTo = (slot, t) => { let x = -999; slot.line.chars.forEach((c, i) => { const a = slot.at[i]; if (a && t >= c.start) x = lerp(a[0], a[1], clamp((t - c.start) / Math.max(0.03, c.end - c.start))); }); return x; };
 
-  // long lines go on two rows, broken at a space or where a new word is likely to begin
-  const kana = /[\u3041-\u309f]/;
-  const closing = /[」』、。，．！？!?）)ー]/;
-  function rowsOf(text) {
-    const a = Array.from(text), n = a.length;
-    if (n <= 14) return [text];
-    let best = Math.round(n / 2), score = 1e9;
-    for (let i = 4; i <= n - 4; i++) {
-      let s = Math.abs(i - n / 2);
-      if (/\s/.test(a[i])) s -= 8;
-      else if (closing.test(a[i])) s += 20;
-      else s += kana.test(a[i - 1]) && !kana.test(a[i]) ? -3 : 4;
-      if (s < score) { score = s; best = i; }
-    }
-    return [a.slice(0, best).join("").trim(), a.slice(best).join("").trim()];
-  }
-
-  // when each sign rushes in and out; neighbours share one movement, so they never touch
-  const lines = (kit.song.lines || []).filter((l) => l.text && l.text.trim());
-  const plan = lines.map((line, i) => {
-    const prev = lines[i - 1];
-    let enter = line.start - 0.55;
-    if (prev && prev.end > enter) enter = Math.max(enter, Math.min(prev.end - 0.04, line.start - 0.24));
-    const chorus = within(line.start + 0.5, CHORUS) >= 0;
-    const style = within(line.start + 0.5, TUNNELS) >= 0 ? 2 : chorus ? 0 : i % 2;
-    const tint = style === 1 ? (i % 4 === 1 ? "#ff5a3c" : "#e79a24") : NEON[i % 3];
-    return { line, rows: rowsOf(line.text.trim()), enter, leave: line.end + 1.4, chorus, style, tint };
-  });
-  plan.forEach((a, i) => {
-    const b = plan[i + 1];
-    if (b && b.enter < a.leave) a.leave = b.enter;
-  });
-
-  // a singing time for every drawn character
-  function clockOf(chars, line) {
-    const src = line.chars || [];
-    const step = (line.end - line.start) / Math.max(1, chars.length);
-    let j = 0;
-    return chars.map((c, i) => {
-      let q = j;
-      while (q < src.length && src[q].c !== c.c) q++;
-      if (q < src.length) { j = q + 1; return [src[q].start, src[q].end]; }
-      return [line.start + step * i, line.start + step * (i + 1)];
-    });
-  }
-
-  function showSign(s, k, t, sway) {
-    const it = plan[k];
-    const texts = it.style === 0 ? s.neon : s.plate;
-    const rest = it.style === 0 ? s.plate : s.neon;
-    const two = it.rows.length > 1;
-    if (s.k !== k) {
-      s.k = k;
-      it.rows.forEach((r, i) => texts[i].set(r));
-      s.clock = [];
-      s.board.set({ style: it.style, tint: it.tint });
-    }
-    const used = two ? texts : [texts[0]];
-    let total = 0, widest = 1;
-    for (const x of used) { total += x.chars.length; widest = Math.max(widest, x.w); }
-    if (s.clock.length !== total) s.clock = clockOf(used.flatMap((x) => Array.from(x.chars)), it.line);
-
-    const size = Math.min(two ? 0.92 : it.chorus ? 1.18 : 1, ROW_MAX / widest);
-    const rowGap = 46 * size;
-    const hw = Math.max(80, widest * size / 2 + 22);
-    const hh = 20 * size + (two ? rowGap / 2 : 0) + (it.style === 1 ? 17 : 14);
-    const slack = kit.clamp(262 - hw, 0, 30);
-    const go = (from) => kit.ease.out(kit.clamp((t - from) / MOVE)); // shared by both signs, so the gap holds
-    const drift = kit.lerp(slack, -slack, kit.clamp((t - it.enter) / (it.leave - it.enter)));
-    const x = WIN.x + drift + TRAVEL * (1 - go(it.enter)) - TRAVEL * go(it.leave);
-    const y = SIGN_Y + sway;
-    const seen = Math.abs(x - WIN.x) < WIN.hw + hw + 10;
-
-    // the lamp catches with two short stutters, then holds
-    const a = t - it.line.start + 0.05;
-    const on = a < 0 ? 0 : a < 0.07 ? 0.7 : a < 0.12 ? 0.3 : kit.clamp(0.3 + (a - 0.12) * 6);
-    s.board.position.set(x, y, 0);
-    s.board.set({
-      bw: hw, bh: hh, px: x, on,
-      sung: kit.clamp((t - it.line.start) / Math.max(0.1, it.line.end - it.line.start)),
-    });
-    s.board.visible = seen;
-    for (const r of rest) r.visible = false;
-    texts[1].visible = false;
-
-    const off = it.style === 0 ? "#93a8aa" : it.style === 1 ? "#33454a" : "#a9c9ba";
-    const lit = it.style === 0 ? kit.mix(it.tint, "#ffffff", 0.5) : it.style === 1 ? "#08141a" : "#ffffff";
-    let n = 0;
-    used.forEach((text, row) => {
-      text.visible = seen;
-      text.position.set(x, y + (it.style === 1 ? 4 : 0) + (two ? (0.5 - row) * rowGap : 0), 0);
-      text.scale.setScalar(size);
-      for (const c of text.chars) {
-        const [from, to] = s.clock[n++];
-        const sung = kit.clamp((t - from) / Math.max(0.08, Math.min(0.3, to - from)));
-        c.color = kit.mix(off, lit, sung);
-        c.scale = 1 + 0.08 * Math.sin(Math.PI * sung);
-        // a character ends where the window ends; the car hides the last few pixels
-        c.alpha = kit.clamp((282 - Math.abs(x + c.home.x * size - WIN.x)) / 14);
-      }
-    });
-  }
-
-  // ---------- the car: shell, cut edge, inside, glass, pantograph ----------
-  const car = kit.shade(cabin, `
-    fn carD(p: vec2f) -> f32 {
-      let b = sdBox(p - vec2f(3.0, 10.0), vec2f(389.0, 138.0), 24.0);
-      let n = dot(p - vec2f(392.0, -20.0), vec2f(0.978, 0.2095));
-      return -smin(-b, -n, 14.0);
-    }
-    fn cavD(p: vec2f) -> f32 { return sdBox(p - vec2f(-18.0, 21.0), vec2f(356.0, 115.0), 12.0); }
-
-    fn paint(local: vec2f, uv: vec2f) -> vec4f {
-      let p = local + vec2f(0.0, 54.0);
-      let d = carD(p);
-      let cav = cavD(p);
-      let fine = noise(p * 1.3);
-      var r = vec4f(0.0);
-
-      // pantograph, folded when the train rests
-      let up = u.lift;
-      let ax = abs(p.x + 205.0);
-      let knee = vec2f(56.0 - 12.0 * up, 164.0 + 24.0 * up);
-      let ty = 162.0 + 58.0 * up;
-      var arm = min(sdSegment(vec2f(ax, p.y), vec2f(28.0, 158.0), knee), sdSegment(vec2f(ax, p.y), knee, vec2f(9.0, ty))) - 2.0;
-      arm = min(arm, sdSegment(vec2f(ax, p.y), vec2f(0.0, 158.0), vec2f(36.0, 158.0)) - 2.6);
-      arm = min(arm, length(vec2f(ax, p.y) - knee) - 3.6);
-      let shoe = min(sdSegment(vec2f(ax, p.y), vec2f(0.0, ty + 3.0), vec2f(34.0, ty + 3.0)), sdSegment(vec2f(ax, p.y), vec2f(34.0, ty + 3.0), vec2f(47.0, ty - 6.0))) - 2.6;
-      let feet = sdBox(vec2f(ax - 26.0, p.y - 152.0), vec2f(5.0, 7.0), 1.5);
-      r = over(r, vec4f(vec3f(0.80, 0.83, 0.76) * (0.72 + 0.28 * sin(p.y * 2.2)), inside(feet)));
-      let armCol = mix(vec3f(0.93, 0.38, 0.25), vec3f(0.52, 0.15, 0.09), smoothstep(-1.8, 0.0, arm));
-      r = over(r, vec4f(armCol, inside(arm)));
-      let shoeCol = mix(vec3f(0.80, 0.83, 0.77), vec3f(0.30, 0.34, 0.34), smoothstep(-1.8, 0.0, shoe));
-      r = over(r, vec4f(shoeCol, inside(shoe)));
-
-      // things on the roof
-      let ac = sdBox(p - vec2f(62.0, 153.0), vec2f(88.0, 14.0), 5.0);
-      let vents = min(sdBox(p - vec2f(-322.0, 150.0), vec2f(26.0, 9.0), 4.0), sdBox(p - vec2f(258.0, 150.0), vec2f(34.0, 9.0), 4.0));
-      let gear = min(ac, vents);
-      var gc = mix(vec3f(0.36, 0.41, 0.39), vec3f(0.80, 0.83, 0.76), smoothstep(146.0, 168.0, p.y));
-      let louvre = inside(abs((fract(p.x / 7.0) - 0.5) * 7.0) - 1.0) * inside(sdBox(p - vec2f(62.0, 156.0), vec2f(74.0, 5.0), 1.0));
-      gc = mix(gc, vec3f(0.17, 0.20, 0.20), louvre);
-      gc *= 1.0 - 0.3 * smoothstep(-1.6, 0.0, gear);
-      r = over(r, vec4f(gc, inside(gear)));
-
-      // painted skin: cream above, deep green below, an amber line between them
-      var skin = mix(vec3f(0.66, 0.685, 0.61), vec3f(0.905, 0.915, 0.845), smoothstep(-110.0, 110.0, p.y));
-      let rise = max(0.0, p.x - 346.0) * 0.95;
-      let belt = p.y + 92.0 - rise;
-      skin = mix(skin, vec3f(0.95, 0.66, 0.24), inside(belt - 5.0));
-      let green = mix(vec3f(0.030, 0.145, 0.140), vec3f(0.070, 0.270, 0.245), smoothstep(-128.0, -94.0, p.y));
-      skin = mix(skin, green, inside(belt));
-      // the roof rolls away from us
-      let roll = smoothstep(134.0, 149.0, p.y);
-      skin = mix(skin, mix(vec3f(0.72, 0.755, 0.70), vec3f(0.42, 0.47, 0.45), roll), smoothstep(132.0, 134.0, p.y));
-      skin += vec3f(0.17) * exp(-pow((p.y - 139.0) / 2.4, 2.0));
-      // light from the upper left, shade on the far edges
-      let lean = clamp(dot(p - vec2f(3.0, 10.0), vec2f(-0.0026, 0.0030)), -1.0, 1.0);
-      skin += vec3f(0.20) * smoothstep(-4.0, -0.5, d) * max(lean, 0.0);
-      skin *= 1.0 - 0.45 * smoothstep(-9.0, 0.0, d) * max(-lean, 0.0);
-      skin *= 0.975 + 0.05 * fine;
-      // rivets along the sill
-      let rv = vec2f((fract(p.x / 24.0) - 0.5) * 24.0, p.y + 124.0);
-      skin += vec3f(0.13) * inside(length(rv) - 1.2);
-      // cab: side window, windscreen seen from its edge
-      let quarter = max(d + 9.0, max(351.0 - p.x, abs(p.y - 60.0) - 34.0));
-      let screen = max(-(d + 4.5), abs(p.y - 60.0) - 42.0);
-      let cabGlass = mix(vec3f(0.055, 0.115, 0.130), vec3f(0.30, 0.43, 0.43), smoothstep(-6.0, 6.0, p.x * 0.6 + p.y - 296.0) * 0.6);
-      skin = mix(skin, vec3f(0.24, 0.28, 0.27), inside(quarter - 2.5));
-      skin = mix(skin, cabGlass, max(inside(quarter), inside(screen) * step(340.0, p.x)));
-
-      // inside: laminate wall lit from the ceiling, in the shadow of the shell
-      var c = mix(vec3f(0.27, 0.32, 0.30), vec3f(0.53, 0.57, 0.51), smoothstep(-100.0, 130.0, p.y));
-      c *= 0.97 + 0.06 * fine;
-
-      // seat backs in moquette
-      let cell = vec2f((fract((p.x + 366.0) / 55.0) - 0.5) * 55.0, p.y + 96.0);
-      let seat = max(sdBox(cell, vec2f(25.5, 23.0), 7.0), abs(p.x + 91.0) - 275.0);
-      let weave = 0.84 + 0.16 * sin(p.x * 1.9) * sin(p.y * 1.9) + 0.22 * (fine - 0.5);
-      var cloth = mix(vec3f(0.055, 0.235, 0.215), vec3f(0.150, 0.410, 0.350), smoothstep(-94.0, -73.0, p.y)) * weave;
-
-      // the big window
-      let w = p - vec2f(-90.0, 8.0);
-      let wd = sdBox(w, vec2f(270.0, 74.0), 18.0);
-      let frameCol = vec3f(0.60, 0.64, 0.60) * (0.66 + 0.5 * smoothstep(-90.0, 90.0, w.y - w.x * 0.1)) + vec3f(0.14) * (1.0 - smoothstep(0.4, 1.6, abs(wd - 6.5)));
-      c *= 1.0 - 0.35 * exp(-max(wd - 8.0, 0.0) / 4.0);
-      c = mix(c, frameCol, inside(wd - 8.0));
-      c = mix(c, vec3f(0.022, 0.030, 0.032), inside(wd - 3.0));
-      c = mix(c, cloth, inside(seat));
-
-      // the door: two leaves that slide apart
-      let dp = p - vec2f(240.0, -2.0);
-      let lx = abs(dp.x) - 21.0 * u.open;
-      let way = sdBox(dp, vec2f(46.0, 90.0), 3.0);
-      let doorway = inside(way);
-      c = mix(c, vec3f(0.030, 0.040, 0.042), inside(way - 3.0));
-      var leaf = mix(vec3f(0.50, 0.545, 0.515), vec3f(0.74, 0.77, 0.715), smoothstep(-94.0, 90.0, p.y)) * (0.97 + 0.03 * sin(p.x * 3.0));
-      let pane = sdBox(vec2f(lx - 23.0, dp.y - 22.0), vec2f(13.5, 48.0), 6.0);
-      leaf = mix(leaf, vec3f(0.36, 0.40, 0.38), inside(pane - 3.5));
-      leaf = mix(leaf, vec3f(0.022, 0.030, 0.032), inside(pane - 1.6));
-      leaf = mix(leaf, vec3f(0.95, 0.66, 0.24), inside(abs(dp.y + 80.0) - 2.5));
-      leaf = mix(leaf, vec3f(0.06, 0.075, 0.075), inside(lx - 1.6));
-      c = mix(c, leaf, doorway);
-
-      // shadows the cut shell throws inwards, from the upper left
-      c *= 1.0 - 0.55 * smoothstep(-9.0, 3.0, cavD(p + vec2f(-6.0, 8.0)));
-      c *= u.cab;
-      c += vec3f(1.0, 0.72, 0.42) * 0.17 * u.city * exp(-max(wd, 0.0) / 20.0);
-      c += vec3f(0.20, 0.17, 0.10) * u.dawn;
-
-      // the cut itself is painted vermilion, as on a museum model
-      var cut = mix(vec3f(0.73, 0.20, 0.11), vec3f(1.0, 0.43, 0.28), smoothstep(2.0, 5.0, cav));
-      cut = mix(cut, vec3f(0.50, 0.12, 0.07), 1.0 - smoothstep(0.0, 1.4, cav));
-      var shell = mix(skin, cut, inside(cav - 5.0));
-      shell = mix(shell, c, inside(cav));
-      r = over(r, vec4f(shell, inside(d)));
-
-      // headlight and tail light stand a little proud of the skin
-      let hl = (p - vec2f(388.0, -62.0)) * vec2f(1.35, 1.0);
-      let hd = length(hl) - 11.0;
-      let lens = mix(vec3f(0.72, 0.68, 0.55), vec3f(1.0, 0.92, 0.66), u.head);
-      r = over(r, vec4f(vec3f(0.55, 0.59, 0.56) + vec3f(0.25) * clamp((hl.y - hl.x) / 14.0, -1.0, 1.0), inside(hd)));
-      r = over(r, vec4f(mix(lens, vec3f(1.0), 0.6 * exp(-length(hl - vec2f(-2.0, 3.0)) / 3.0)), inside(hd + 3.2)));
-      let tl = sdBox(p - vec2f(-386.0, -64.0), vec2f(4.0, 9.0), 2.5);
-      r = over(r, vec4f(mix(vec3f(0.62, 0.10, 0.06), vec3f(1.0, 0.36, 0.22), smoothstep(-70.0, -56.0, p.y)), inside(tl)));
-
-      // glass: ceiling tubes mirrored in it, and light from outside passing over
-      let r1 = rot(w - vec2f(-40.0, 60.0), 0.020);
-      let t1 = sdBox(r1, vec2f(190.0, 2.0), 2.0);
-      var g = 0.26 * (1.0 - smoothstep(-1.0, 2.0, t1)) + 0.05 * exp(-max(t1, 0.0) / 7.0);
-      let slant = p.x + p.y * 0.6;
-      g += 0.035 * smoothstep(-322.0, -317.0, slant) * (1.0 - smoothstep(-246.0, -241.0, slant));
-      g += 0.025 * smoothstep(-233.0, -229.0, slant) * (1.0 - smoothstep(-212.0, -208.0, slant));
-      let passing = 0.06 * exp(-pow((slant - u.sweep) / 50.0, 2.0));
-      let ga = clamp(g * u.refl + passing, 0.0, 0.5);
-      let tone = mix(vec3f(0.90, 0.97, 0.88), vec3f(1.0, 0.76, 0.44), passing / (ga + 0.001));
-      let rimD = max(wd, -80.0);
-      let rim = 0.55 * smoothstep(-12.0, 0.0, rimD) * inside(wd) + 0.20 * smoothstep(-7.0, 3.0, sdBox(w + vec2f(-4.0, 6.0), vec2f(270.0, 74.0), 18.0)) * inside(wd);
-      let glass = over(vec4f(0.01, 0.02, 0.022, clamp(rim, 0.0, 0.8)), vec4f(tone, ga));
-
-      let gapHole = inside(-lx) * step(0.02, u.open);
-      let hole = clamp(max(inside(wd), doorway * max(inside(pane), gapHole)), 0.0, 1.0);
-      return vec4f(mix(r.rgb, glass.rgb, hole), mix(r.a, glass.a, hole));
-    }`, {
-    w: 860, h: 380, y: 54,
-    uniforms: { lift: 1, open: 0, cab: 1, refl: 1, sweep: 0, city: 0, dawn: 0, head: 0 },
-  });
-
-  // hanging straps, short enough to stay above the signs
-  const strapPic = kit.canvas(176, 304, (g, w, h) => {
-    g.clearRect(0, 0, w, h);
-    g.scale(4, 4);
-    g.fillStyle = "#a9b1a3";
-    g.fillRect(17, 0, 10, 36);
-    g.fillStyle = "#6c766c";
-    g.fillRect(24, 0, 3, 36);
-    g.fillStyle = "#2f3a37";
-    g.fillRect(14.5, 28, 15, 11);
-    g.lineWidth = 6.5;
-    g.strokeStyle = "#c4c9b9";
-    g.beginPath(); g.arc(22, 55, 15, 0, 7); g.stroke();
-    g.lineWidth = 2;
-    g.strokeStyle = "#f4f5e8";
-    g.beginPath(); g.arc(22, 55, 16.4, 3.3, 5.6); g.stroke();
-  });
-  const straps = [-310, -165, -20, 125].map((x) => ({
-    x, mesh: kit.picture(cabin, strapPic, { w: 20, h: 34, x, y: 76 }),
-  }));
-
-  // ---------- route map above window and door = progress ----------
-  const MAP = { w: 662, h: 40, x: -35, y: 112, left: -350, right: 280, line: 115 };
-  const mapX = (t) => MAP.left + (MAP.right - MAP.left) * kit.clamp(t / dur) - MAP.x + MAP.w / 2;
-  const drawMap = (passed) => kit.canvas(MAP.w * 3, MAP.h * 3, (g) => {
-    g.scale(3, 3);
-    g.fillStyle = "#e6e9da";
-    g.fillRect(0, 0, MAP.w, MAP.h);
-    const y = MAP.y + MAP.h / 2 - MAP.line;
-    // the river runs beside the line wherever the chorus is
-    g.lineWidth = 1.8;
-    g.strokeStyle = passed ? "#2b8f8c" : "#9db9b2";
-    for (const [a, b] of CHORUS) {
-      g.beginPath();
-      for (let x = mapX(a); x <= mapX(b); x += 1) {
-        const wy = y + 13 + Math.sin((x - mapX(a)) * 0.6) * 1.7;
-        if (x === mapX(a)) g.moveTo(x, wy); else g.lineTo(x, wy);
-      }
-      g.stroke();
-    }
-    g.lineCap = "round";
-    g.lineWidth = 6;
-    g.strokeStyle = passed ? "#f0a02c" : "#7d8f8c";
-    g.beginPath(); g.moveTo(mapX(0), y); g.lineTo(mapX(dur), y); g.stroke();
-    // tunnels are drawn hollow
-    g.lineCap = "butt";
-    g.lineWidth = 2.8;
-    g.strokeStyle = "#e6e9da";
-    g.setLineDash([3, 2.5]);
-    for (const [a, b] of TUNNELS) {
-      g.beginPath(); g.moveTo(mapX(a), y); g.lineTo(mapX(b), y); g.stroke();
-    }
-    g.setLineDash([]);
-    for (const t of [...STOPS, dur]) {
-      const big = t === 75.3 || t === 208.2;
-      g.fillStyle = "#f7f8ee";
-      g.strokeStyle = big ? "#e2482c" : passed ? "#b86f0e" : "#4d605f";
-      g.lineWidth = big ? 2.6 : 1.8;
-      g.beginPath(); g.arc(mapX(t), y, big ? 6.4 : 4, 0, 7); g.fill(); g.stroke();
-      if (big) {
-        g.fillStyle = "#e2482c";
-        g.beginPath(); g.arc(mapX(t), y, 2.6, 0, 7); g.fill();
-      }
-    }
-  });
-  const map = kit.shade(cabin, `
-    fn paint(p: vec2f, uv: vec2f) -> vec4f {
-      let ahead = tex.ahead(uv).rgb;
-      let passed = tex.passed(uv).rgb;
-      let mx = mix(-315.0, 315.0, u.progress);
-      var c = mix(ahead, passed, step(p.x, mx));
-      c *= u.b * (0.95 + 0.05 * uv.y);
-      // the little train
-      let q = p - vec2f(mx, 3.0);
-      let grow = 1.0 + 0.22 * u.hot;
-      let shape = sdBox(q / grow, vec2f(14.0, 6.5), 4.5) * grow;
-      let win = sdBox(vec2f(abs(q.x / grow - 1.0) - 4.4, q.y / grow - 1.0), vec2f(3.0, 2.0), 0.8);
-      let halo = exp(-max(shape, 0.0) / 4.0) * (0.25 + 0.25 * u.beat * u.play);
-      c = mix(c, vec3f(1.0, 0.62, 0.35), halo * 0.6);
-      c = mix(c, vec3f(0.97, 0.97, 0.92), inside(shape - 1.6));
-      c = mix(c, vec3f(0.89, 0.24, 0.14), inside(shape));
-      c = mix(c, vec3f(1.0, 0.94, 0.76), inside(win));
-      // metal holder
-      let e = sdBox(p, vec2f(331.0, 20.0), 4.0);
-      c = mix(c, vec3f(0.34, 0.38, 0.37), 1.0 - smoothstep(1.2, 2.2, abs(e + 0.8)));
-      return vec4f(c, inside(e));
-    }`, {
-    w: MAP.w, h: MAP.h, x: MAP.x, y: MAP.y,
-    uniforms: { b: 0.94, hot: 0 },
-    textures: { ahead: drawMap(false), passed: drawMap(true) },
-  });
-
-  // lettering on the green sill
-  const SILL = -113;
-  const title = kit.text(cabin, kit.song.title || " ", { font: "gothic", weight: 800, size: 21, color: "#f1f2e4", spacing: 0.12, y: SILL });
-  const artist = kit.text(cabin, kit.song.artist || " ", { font: "gothic", weight: 600, size: 14, color: "#ffc164", spacing: 0.1, y: SILL });
-  const clock = kit.text(cabin, " ", { font: "condensed", weight: 600, size: 16, color: "#dfe6d8", spacing: 0.05, y: SILL });
-  let shownSecond = -1;
-
-  // ---------- door button = play ----------
-  const BTN = { x: 313, y: 6 };
-  const button = kit.shade(cabin, `
-    fn paint(p: vec2f, uv: vec2f) -> vec4f {
-      let plate = sdBox(p, vec2f(21.0, 37.0), 6.0);
-      let len = length(p);
-      var c = mix(vec3f(0.48, 0.52, 0.50), vec3f(0.80, 0.83, 0.78), smoothstep(-37.0, 37.0, p.y)) * (0.97 + 0.03 * sin(p.y * 5.0));
-      c = mix(c, vec3f(0.24, 0.27, 0.27), inside(length(vec2f(p.x, abs(p.y) - 29.0)) - 2.4));
-      c *= u.cab;
-      let led = mix(vec3f(1.0, 0.66, 0.22), vec3f(0.36, 0.95, 0.68), u.play);
-      let glow = 0.74 + 0.2 * u.beat * u.play + 0.3 * u.hot;
-      c = mix(c, vec3f(0.045, 0.060, 0.062), inside(len - 20.0));
-      c += led * 0.28 * glow * exp(-abs(len - 17.5) / 2.5);
-      c = mix(c, led * min(glow, 1.0), 1.0 - smoothstep(1.0, 2.0, abs(len - 17.5)));
-      let cap = mix(vec3f(0.10, 0.135, 0.135), vec3f(0.23, 0.28, 0.27), smoothstep(-13.0, 13.0, p.y)) + vec3f(0.07) * u.hot;
-      c = mix(c, cap, inside(len - 14.0));
-      let q = p - vec2f(1.2, 0.0);
-      let tri = max(-q.x, q.x * 0.5 + abs(q.y) * 0.866) - 4.2;
-      let bars = sdBox(vec2f(abs(p.x) - 3.9, p.y), vec2f(1.9, 6.6), 0.8);
-      c = mix(c, vec3f(0.97, 0.98, 0.91), mix(inside(tri), inside(bars), u.going));
-      let shade = 0.40 * exp(-max(sdBox(p - vec2f(1.5, -2.0), vec2f(21.0, 37.0), 6.0), 0.0) / 2.5);
-      return over(vec4f(0.0, 0.0, 0.0, shade), vec4f(c, inside(plate)));
-    }`, { w: 52, h: 86, x: BTN.x, y: BTN.y, uniforms: { hot: 0, going: 0, cab: 1 } });
-
-  kit.controls({
-    play: { x: BTN.x, y: BTN.y, r: 25 },
-    seek: { from: [MAP.left, MAP.line], to: [MAP.right, MAP.line], reach: 16 },
-  });
-  kit.post({ bloom: [0.14, 0.35, 0.88], grain: 0.05, shadow: 0.45 });
-
-  // ---------- neon pieces: bent tubes on die-cut tin ----------
-  const ICONS = [
-    ["#ffb648", (g) => { // moon
-      g.arc(0, 0, 20, Math.PI * 0.25, Math.PI * 1.55);
-      g.quadraticCurveTo(-12, 5, 14.1, 14.1);
-      g.closePath();
-    }],
-    ["#ff6a45", (g) => { // arrow
-      g.moveTo(-20, -15); g.quadraticCurveTo(12, -19, 9, 16);
-      g.moveTo(-3, 6); g.lineTo(9, 18); g.lineTo(20, 5);
-    }],
-    ["#5fe0c0", (g) => { // glass
-      g.moveTo(-18, -18); g.lineTo(18, -18); g.lineTo(0, 3); g.closePath();
-      g.moveTo(0, 3); g.lineTo(0, 19);
-      g.moveTo(-10, 19); g.lineTo(10, 19);
-    }],
-    ["#ffb648", (g) => { // clock
-      g.moveTo(20, 0); g.arc(0, 0, 20, 0, Math.PI * 2);
-      g.moveTo(0, -12); g.lineTo(0, 0); g.lineTo(8, 5);
-    }],
-    ["#ff6a45", (g) => { // star
-      for (let i = 0; i < 10; i++) {
-        const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 9.5 : 22;
-        if (i) g.lineTo(Math.cos(a) * r, Math.sin(a) * r); else g.moveTo(Math.cos(a) * r, Math.sin(a) * r);
-      }
-      g.closePath();
-    }],
-    ["#5fe0c0", (g) => { // note
-      g.moveTo(-1, 13); g.arc(-7, 13, 6, 0, Math.PI * 2);
-      g.moveTo(-1, 13); g.lineTo(-1, -19); g.quadraticCurveTo(4, -9, 14, -6);
-    }],
-    ["#ff6a45", (g) => { // umbrella
-      g.moveTo(-20, 1); g.arc(0, 1, 20, Math.PI, Math.PI * 2); g.closePath();
-      g.moveTo(0, 1); g.lineTo(0, 15); g.quadraticCurveTo(-1, 21, -8, 18);
-    }],
-    ["#ffc552", (g) => { // sun
-      g.moveTo(9, 0); g.arc(0, 0, 9, 0, Math.PI * 2);
-      for (let i = 0; i < 8; i++) {
-        const a = i * Math.PI / 4;
-        g.moveTo(Math.cos(a) * 15, Math.sin(a) * 15); g.lineTo(Math.cos(a) * 21, Math.sin(a) * 21);
-      }
-    }],
-  ];
-  const iconPics = ICONS.map(([tint, path]) => kit.canvas(288, 288, (g, w, h) => {
-    g.clearRect(0, 0, w, h);
-    g.setTransform(3, 0, 0, 3, 144, 144);
-    g.lineJoin = g.lineCap = "round";
-    const stroke = (width, color, blur = 0) => {
-      g.lineWidth = width;
-      g.strokeStyle = color;
-      g.shadowColor = blur ? tint : "transparent";
-      g.shadowBlur = blur;
-      g.beginPath(); path(g); g.stroke();
-    };
-    stroke(25, "#071013", 26);          // light that falls past the edge
-    g.save(); g.translate(1.2, 2.4); stroke(25, "#04090b"); g.restore(); // thickness
-    stroke(26, "#76858a");              // bright rim
-    stroke(23, "#0d191e");
-    g.fillStyle = "#0d191e";
-    g.beginPath(); path(g); g.fill();
-    stroke(5, tint, 24);
-    stroke(4.4, tint, 10);
-    stroke(1.7, "#fff6e2");
-  }));
-
-  // everything that leaves does so past the words: over the top edge, the rear edge or out of the door
-  function throwTo(o, tx, ty) {
-    o.tx = tx; o.ty = ty;
-    if (ty > 165 && Math.abs(tx) < 398) {
-      o.sx = kit.clamp(tx * 0.72 - 20, -345, 262); o.sy = 80;
-      o.cx = (o.sx + tx) / 2; o.cy = ty + 58;
-    } else if (tx < 0) {
-      o.sx = -355; o.sy = kit.clamp(ty * 0.3, -50, 60);
-      o.cx = -432; o.cy = Math.min(262, Math.max(ty + 120, 60));
-    } else {
-      o.sx = 240; o.sy = 78;
-      o.cx = tx + 36; o.cy = Math.min(262, Math.max(ty + 130, 190));
-    }
-    return o;
-  }
-  const bez = (a, b, c, u) => (1 - u) * (1 - u) * a + 2 * u * (1 - u) * b + u * u * c;
-
-  const TAIL = 24, PTAIL = 6, PANE_MAX = 84, PERIOD = 3.4;
-  const PANE_COL = ["#ffb648", "#ff6a45", "#ffcf7d", "#5fd9bd", "#ffb648"];
-  const pieces = LAND.map(([x, y, rot, size, icon], k) => throwTo({ k, rot, size, icon, tint: ICONS[icon][0] }, x, y));
-  const panes = Array.from({ length: PANE_MAX }, (_, i) => ({ i, age: -1, sx: 0, sy: 0, cx: 0, cy: 0, tx: 0, ty: 0, n: null }));
-
-  let show = -1, clockT = 0; // which chorus is out on the desk, and the time it is drawn for
-  // 0 in the window … 1 on the desk
-  const outAt = (k, t) => {
-    if (show < 0 || k >= PIECES[show]) return 0;
-    const [a, b] = CHORUS[show];
-    const start = a + 0.1 + k * BEAT * (show === 0 ? 1.5 : show === 1 ? 2 : 1);
-    const back = b - 0.2 + k * 0.05;
-    if (t < start) return 0;
-    if (t < back) return kit.ease.inOut(kit.clamp((t - start) / FLIGHT));
-    return 1 - kit.ease.inOut(kit.clamp((t - back) / RETURN));
-  };
-  const landedAt = (k) => CHORUS[show][0] + 0.1 + k * BEAT * (show === 0 ? 1.5 : show === 1 ? 2 : 1) + FLIGHT;
-
-  const paneU = (age) => kit.ease.out(kit.clamp(age / 1.2));
-  const hide = (p) => { p.alpha = 0; p.size = 0.01; };
-
-  // light drawn behind the pieces and behind the flying windows
-  kit.particles(loose, pieces.length * TAIL + PANE_MAX * PTAIL, { shape: "dot", blend: "normal", color: "#ffb648", size: 8 }, (p, i, m, first) => {
-    const own = i < pieces.length * TAIL;
-    if (own) {
-      const a = pieces[Math.floor(i / TAIL)], j = i % TAIL;
-      if (first) p.color = a.tint;
-      const u = outAt(a.k, clockT - (j + 1) * 0.014);
-      if (u <= 0.001 || u >= 0.999) return hide(p);
-      const f = 1 - (j + 1) / (TAIL + 1);
-      p.x = bez(a.sx, a.cx, a.tx, u);
-      p.y = bez(a.sy, a.cy, a.ty, u);
-      p.size = 17 * a.size * f + 1;
-      p.alpha = 0.7 * f;
-      return;
-    }
-    const q = i - pieces.length * TAIL, a = panes[Math.floor(q / PTAIL)], j = q % PTAIL;
-    if (first) p.color = PANE_COL[a.i % PANE_COL.length];
-    const age = a.age - (j + 1) * 0.022;
-    if (a.age < 0 || age <= 0 || age > 1.1) return hide(p);
-    const u = paneU(age), f = 1 - (j + 1) / (PTAIL + 1);
-    p.x = bez(a.sx, a.cx, a.tx, u);
-    p.y = bez(a.sy, a.cy, a.ty, u);
-    p.size = 6 * f + 1;
-    p.alpha = 0.7 * f;
-  });
-
-  // single lit windows of the city
-  kit.particles(loose, PANE_MAX, { shape: "square", blend: "normal", color: "#ffb648", size: 8 }, (p, i, m, first) => {
-    const a = panes[i];
-    if (first) p.color = PANE_COL[i % PANE_COL.length];
-    if (a.age < 0) return hide(p);
-    const u = paneU(a.age);
-    const fade = 1 - kit.clamp((a.age - 2.3) / 0.9);
-    p.x = bez(a.sx, a.cx, a.tx, u);
-    p.y = bez(a.sy, a.cy, a.ty, u);
-    p.rot = (kit.hash(i * 3.1) - 0.5) * 1.2 + (1 - u) * 5;
-    p.size = (6 + 5 * kit.hash(i * 5.7)) * (0.5 + 0.5 * u) * (0.4 + 0.6 * fade);
-    p.alpha = fade * Math.min(1, a.age * 12);
-  });
-
-  for (const a of pieces) {
-    a.mesh = kit.picture(loose, iconPics[a.icon], { w: 96, h: 96 });
-    a.mesh.visible = false;
-  }
-
-  function placeLoose(m, t) {
-    clockT = t;
-    show = CHORUS.findIndex(([a, b]) => t >= a && t < b + 2.4);
-    for (const a of pieces) {
-      const u = outAt(a.k, t);
-      a.mesh.visible = u > 0.02;
-      if (!a.mesh.visible) continue;
-      const rest = t - landedAt(a.k);
-      const hop = rest > 0 && u > 0.999 ? Math.abs(Math.sin(rest * 9)) * Math.exp(-rest * 5) : 0;
-      const s = a.size * (0.22 + 0.78 * u) * (1 + 0.035 * m.beat * m.play * u - 0.10 * hop);
-      a.mesh.position.set(bez(a.sx, a.cx, a.tx, u), bez(a.sy, a.cy, a.ty, u) + hop * 9, 0);
-      a.mesh.rotation.z = a.rot + (1 - u) * (a.k % 2 ? 2.6 : -2.6) + Math.sin(m.now * 1.3 + a.k) * 0.02;
-      a.mesh.scale.set(s, s, 1);
-    }
-    for (const a of panes) {
-      a.age = -1;
-      if (show < 0 || a.i >= PANES[show]) continue;
-      const turn = t / PERIOD + kit.hash(a.i * 1.7 + 2);
-      const n = Math.floor(turn), age = (turn - n) * PERIOD;
-      const born = t - age, [from, to] = CHORUS[show];
-      if (born < from || born > to - 0.4) continue;
-      a.age = age;
-      if (a.n !== n) {
-        a.n = n;
-        const h = kit.hash(a.i * 7.3 + n * 13.1), x = kit.hash(a.i * 3.7 + n * 5.9), y = kit.hash(a.i * 9.1 + n * 2.3);
-        if (h < 0.56) throwTo(a, -390 + 770 * x, 182 + 62 * y);
-        else if (h < 0.78) throwTo(a, -404 - 52 * x, -215 + 370 * y);
-        else throwTo(a, 406 + 50 * x, -215 + 370 * y);
-      }
-    }
-  }
-
-  // ---------- every frame ----------
-  let coast = 0;            // lets the train roll to a stop when paused
-  let hotPlay = 0, hotSeek = 0;
-
+  const look = [0, 0]; let hover = 0, seek = 0, lampOn = 0, wasTime = "";
   return {
     frame(m) {
-      const t = m.t, now = m.now;
-      const v = speedAt(t);
-      const dt = Math.min(m.dt, 0.1);
-      coast += v * dt * (m.playing ? m.play - 1 : m.play);
-      coast *= Math.exp(-dt * 0.02);
-      const road = distAt(t);
-      const d = road + coast;
+      look[0] = kit.follow(look[0], m.pointer.inside ? m.pointer.x / 440 : 0, 0.28, m.dt); look[1] = kit.follow(look[1], m.pointer.inside ? m.pointer.y / 270 : 0, 0.28, m.dt);
+      lampOn = kit.follow(lampOn, m.pointer.inside ? 1 : 0, 0.3, m.dt); hover = kit.follow(hover, m.hover === "play" ? 1 : 0, 0.08, m.dt); seek = kit.follow(seek, m.hover === "seek" ? 1 : 0, 0.08, m.dt);
+      const eye = [EYE[0] + look[0] * 46, EYE[1] + look[1] * 26], a = seen(0.04, LOW + 7, ...eye), b = seen(N - 0.04, LOW + 7, ...eye), mid = (seen(2.5, LOW + 7, ...eye)[1]), at = lerp(a[0], b[0], m.p), beam = m.play * clamp(0.35 + 0.75 * m.level);
+      art.show(upTo(1.02 * m.p));
+      screen.set({ eye, look, lamp: [m.pointer.inside ? m.pointer.x : look[0] * 440, m.pointer.inside ? m.pointer.y : look[1] * 270, lampOn], front: at, come: uAt(m.p) / N, beam, hover, seek, on: m.playing ? 1 : 0 });
+      const c = seen(SEAL.a / PW, SEAL.y, ...eye);
+      kit.controls({ play: { x: c[0], y: c[1], w: 56, h: 60 }, seek: { from: [a[0], mid], to: [b[0], mid], reach: 21 } });
+      nameAt(title, SEAL.a, HIGH - 20, ...eye); nameAt(artist, SEAL.a + 27, HIGH - 26, ...eye);
+      const now = kit.time(m.t); clock.alpha = seek; if (seek > 0.02 && now !== wasTime) clock.set((wasTime = now));
+      clock.position.set(at + (m.p < 0.9 ? 1 : -1) * (13 + clock.w / 2), seen(uAt(m.p), LOW + 21, ...eye)[1], 0);
 
-      // how the song looks at this moment
-      const first = ramp(t, 75.2, 76.7) * (1 - ramp(t, 105.5, 112));
-      const calm = ramp(t, 191.4, 193.4) * (1 - ramp(t, 203.5, 204.5));
-      const last = ramp(t, 208.0, 209.7);
-      const wake = 0.17 + 0.12 * ramp(t, 14, 18);
-      const lit = Math.min(1, Math.max(wake, first * 0.86, calm * 0.52, last) + 0.05 * m.energy * m.play);
-      const open = Math.max(first * 0.78, calm * 0.5, last);
-      const dawn = ramp(t, 222, 252);
-      const dark = Math.max(...TUNNELS.map(([a, b]) => ramp(t, a - 0.15, a + 0.25) * (1 - ramp(t, b - 0.1, b + 0.25))));
-      const rush = kit.clamp(v / 2500);
-      const sway = (Math.sin(now * 2.1) * 0.6 + Math.sin(now * 7.3) * 0.4 * rush) * m.play + m.bass * 0.6 * m.play;
-
-      // which stretch of street and which tunnel we are near
-      const street = STREETS[t < 90 ? 0 : 1];
-      const edge = (at, k) => (distAt(at) - d) * k + 620;
-      let tun = [9000, 9001];
-      for (const [a, b] of TUNNELS) {
-        if (t > a - 1.5 && t < b + 1.5) tun = [(distAt(a) - road) * 1.2, (distAt(b) - road) * 1.2];
+      const w = words(m.t);
+      slots.forEach((s) => { s.leaf.visible = false; });
+      if (w.l) {
+        if (w.before && w.drawn < 1) { const s = slots[w.before.i % 2]; fill(s, w.before); s.leaf.renderOrder = 1; s.leaf.visible = true; s.leaf.set({ eye, look, drawn: 1, gone: 0, beam, sung: sungTo(s, m.t) }); }
+        else if (lines[w.l.i + 1]) fill(slots[(w.l.i + 1) % 2], lines[w.l.i + 1]); // the next one is ready before it is needed
+        const s = slots[w.l.i % 2]; fill(s, w.l); s.leaf.renderOrder = 2; s.leaf.visible = w.gone < 1; s.leaf.set({ eye, look, drawn: w.drawn, gone: w.gone, beam, sung: sungTo(s, m.t) });
       }
-      city.set({
-        d, v: v * m.play / 60, sway, lit, open, dawn, tun, big: last,
-        wl: -92 + first * 6 - last * 14,
-        wall: [edge(street[0], 0.30), edge(street[1], 0.30)],
-        via: [edge(street[0], 0.55), edge(street[1], 0.55)],
-      });
 
-      // signs
-      const want = [-1, -1];
-      for (let k = 0; k < plan.length; k++) {
-        if (t >= plan[k].enter && t < plan[k].leave + MOVE) want[k % 2] = k;
-      }
-      slots.forEach((s, i) => {
-        if (want[i] >= 0) showSign(s, want[i], t, sway * 0.5);
-        else hideSign(s);
-      });
-
-      // the car: its lamps go down when the city lights up; the doors open when it stands
-      const cab = kit.lerp(1 - 0.18 * first - 0.08 * calm - 0.26 * last * (1 - dawn), 1, dark) * (0.98 + 0.02 * Math.sin(now * 1.3));
-      const glow = Math.max(first, last, calm * 0.6) * (1 - dark);
-      const arrived = ramp(t, 255.6, 257.6);
-      car.set({
-        cab, dawn, city: glow * (1 - 0.6 * dawn),
-        lift: kit.lerp(0.22, 0.96, m.play) + (0.02 * Math.sin(now * 6.1) * rush + 0.02 * m.bass) * m.play,
-        open: Math.max(arrived, kit.ease.smooth(1 - m.play)),
-        refl: (0.8 - 0.4 * open + 0.6 * dark) * (1 - 0.6 * dawn),
-        sweep: 700 - ((d * 0.4) % 1700 + 1700) % 1700,
-        head: kit.clamp(0.35 + 0.65 * Math.max(glow, dark)),
-      });
-      beam.set({ on: Math.max(first, last) * (1 - 0.7 * dawn) * (1 - ramp(t, 243, 247)) * (0.9 + 0.1 * m.beat) });
-      chassis.set({ spin: (d * 0.011) % (Math.PI * 2), glow });
-
-      // straps swing with the carriage and lean when it speeds up
-      const pull = (speedAt(t + 0.3) - speedAt(Math.max(0, t - 0.3))) / 0.6;
-      const tilt = kit.clamp(pull / 6000, -0.12, 0.12) * m.play;
-      straps.forEach((s, i) => {
-        const a = tilt + Math.sin(now * 1.75 + i * 0.35) * (0.02 + 0.07 * m.play * (0.3 + 0.7 * rush))
-          + Math.sin(now * 5.3 + i) * 0.012 * m.play;
-        s.mesh.position.set(s.x + Math.sin(a) * 17, 94 - Math.cos(a) * 17, 0);
-        s.mesh.rotation.z = a;
-      });
-
-      // map, button, lettering
-      hotPlay = kit.follow(hotPlay, m.hover === "play" ? 1 : 0, 0.1, m.dt);
-      hotSeek = kit.follow(hotSeek, m.hover === "seek" ? 1 : 0, 0.1, m.dt);
-      map.set({ b: 0.95 - 0.06 * last * (1 - dawn), hot: hotSeek });
-      button.set({ hot: hotPlay, going: m.playing ? 1 : 0, cab: Math.min(1, 0.25 + 0.75 * cab) });
-
-      const left = -366, right = 332;
-      const fit = Math.min(1, 330 / Math.max(1, title.w));
-      title.scale.setScalar(fit);
-      title.position.x = left + title.w * fit / 2;
-      const small = Math.min(1, 200 / Math.max(1, artist.w));
-      artist.scale.setScalar(small);
-      artist.position.x = left + title.w * fit + 16 + artist.w * small / 2;
-      const second = Math.floor(t);
-      if (second !== shownSecond) {
-        shownSecond = second;
-        clock.set(kit.time(t) + " / " + kit.time(dur));
-      }
-      clock.position.x = right - clock.w / 2;
-
-      placeLoose(m, t);
+      force = wind(m.t) * (0.8 + 0.3 * m.level);
+      powder.visible = flakes.mesh.visible = force > 0.01; powder.set({ force: Math.min(1, force) });
+      kit.post({ shadow: 0.46 - 0.16 * force }); // powder in the air throws hardly any
     },
   };
 }

@@ -1,935 +1,536 @@
 export const about = {
-  name: "雾窗留字",
-  note: "一扇起雾的小窗立在桌上，用手指写下的话；一颗柠檬替不在的人亮着。",
-  palette: ["#BCCBCC", "#EBE5D4", "#FBD24E", "#10292F"],
+  name: "残り香の灯",
+  note: "一片切开的果实立在桌上，歌唱到哪里，光就亮到哪里；最后一个音落下，整片都亮了。",
+  palette: ["#ffe81f", "#b38703", "#2f2706", "#0c0b08"],
 };
 
-// The song's shape, set by hand: two choruses at night, the last one in full light.
-const NIGHTS = [[58.1, 86.9], [129.8, 158.6]];
-const SUN = [209.8, 243.6];
-const BRIDGE = [160, 201];
-const CUT_AT = 232.5;
+// ---- measures, in stage px. The slice stands on its edge, seen a little from the right and from above.
+const R = 214, CX = -10, CY = 14, RIM = [21, 9], DEPTH = 44;
+const HALF = 224;                    // the baked pictures of the cut reach this far from its middle
+const RY = -114, RH = 47;            // the ribbon: its height on the stage, half its width
+// where the walls between the segments stand, once round from twelve o'clock; the seeds: place on the way round, distance, lean, size
+const CUTS = [0, 0.094, 0.203, 0.293, 0.407, 0.498, 0.602, 0.694, 0.807, 0.898, 1];
+const SEEDS = [[0.052, 78, 0.10, 1], [0.232, 86, -0.10, 0.86], [0.268, 68, 0.16, 1], [0.448, 82, 0.12, 0.9], [0.652, 74, -0.1, 1.05], [0.856, 70, -0.06, 0.95]];
+const YELLOW = "#ffe92e", OCHRE = "#94802a";
 
-const MOUTH = [170, 25];      // the twig leans here, on the lip of the bottle
-const HANG = [298, 158];      // the end of the twig
-const LEMON = [310, 66];      // the middle of the lemon, at rest
-const CORE = [-205, 42];      // the great slice behind the pane
-const CORE_R = 200;
-const X0 = -330, X1 = 340;    // the peel on the sill
-const WORDS_X = -92, WORDS_Y = 22, WORDS_H = 350;
-const TAG = [296, -152], TILT = 0.05;
-
-// The outline of the little window: a box under a shallow arch.
-const SASH_SHAPE = `
-  fn sash(p: vec2f) -> f32 {
-    let b = sdBox(p - vec2f(-65.0, 22.0), vec2f(225.0, 210.0), 3.0);
-    return max(b, length(p - vec2f(-65.0, -489.0)) - 721.0);
+const TINT = `
+  // one yellow in all its depths: from black through olive and amber to light
+  fn ramp(x: f32) -> vec3f {
+    var c = mix(vec3f(0.050, 0.043, 0.010), vec3f(0.205, 0.172, 0.018), smoothstep(0.0, 0.20, x));
+    c = mix(c, vec3f(0.700, 0.530, 0.010), smoothstep(0.14, 0.42, x));
+    c = mix(c, vec3f(0.975, 0.800, 0.035), smoothstep(0.36, 0.64, x));
+    c = mix(c, vec3f(1.0, 0.935, 0.300), smoothstep(0.60, 0.86, x));
+    return mix(c, vec3f(1.0, 0.995, 0.800), smoothstep(0.82, 1.15, x));
+  }
+  fn chalk(x: f32) -> vec3f { return mix(ramp(x), vec3f(1.0, 0.965, 0.66) * clamp(x * 1.12, 0.0, 1.0), 0.30 + 0.44 * smoothstep(0.30, 0.70, x)); }
+  // a drop of juice, v from -1 to 1 across it: dark where the light comes from, bright where it leaves
+  fn juice(v: vec2f, x: f32) -> vec4f {
+    let l = length(v); let s = dot(v, vec2f(0.56, -0.74));
+    let k = x + 0.36 * smoothstep(-0.05, 0.75, s) - 0.30 * smoothstep(0.05, 0.90, -s) - 0.26 * smoothstep(0.78, 1.0, l);
+    let glint = smoothstep(0.24, 0.13, length((v - vec2f(-0.36, 0.42)) * vec2f(0.8, 1.15))) + 0.45 * exp(-pow((l - 0.76) * 11.0, 2.0)) * smoothstep(0.35, 0.75, s);
+    return vec4f(mix(ramp(k), vec3f(1.0, 0.995, 0.93), min(glint, 1.0)), mix(0.58, 0.97, smoothstep(0.35, 0.92, l)) + glint * 0.45);
   }
 `;
-
-// A cut lemon: the great one behind the pane and the small one on the branch.
-const SLICE = `
-  fn slice(q: vec2f, R: f32) -> vec4f {
-    let r = length(q);
-    let s = (atan2(q.y, q.x) + PI) / TAU * 10.0;
-    let loc = (fract(s) - 0.5) * TAU / 10.0;
-    let dm = (PI / 10.0 - abs(loc)) * r - R * 0.013;
-    let edge = min(R * 0.86 - r, r - R * 0.055);
-    let ds = -smin(dm, edge, R * 0.05);
-    let v = noise(vec2f(s * 5.0, r / R * 9.0));
-    let v2 = noise(vec2f(s * 13.0 + 7.0, r / R * 20.0));
-    let k = clamp(r / R * 0.75 + (v - 0.5) * 0.55, 0.0, 1.0);
-    let flesh = mix(vec3f(1.0, 0.92, 0.52), vec3f(0.98, 0.77, 0.22), k) + vec3f((v2 - 0.5) * 0.12);
-    var c = mix(vec3f(1.0, 0.965, 0.84), flesh, inside(ds));
-    c = mix(c, vec3f(0.97, 0.71, 0.17), smoothstep(R * 0.945, R * 0.96, r));
-    return vec4f(c, inside(r - R));
-  }
+const FRUIT = `
+  fn rim(a: f32) -> f32 { let t = a * TAU; return ${R}.0 + 1.7 * sin(2.0 * t + 1.0) + 1.1 * sin(3.0 * t + 0.4) + 0.6 * sin(7.0 * t + 2.0) + 0.35 * sin(17.0 * t); }
+  fn turn(P: vec2f) -> f32 { return fract(atan2(P.x, P.y) / TAU + 1.0); }
 `;
-
-// Drops, in stage coordinates: the same water runs on the pane and out over the desktop.
-const WATER = `
-  fn beads(p: vec2f, cell: f32, t: f32) -> vec3f {
-    let g = floor(p / cell);
-    let f = fract(p / cell) - vec2f(0.5);
-    let h = hash22(g + vec2f(cell, 3.0));
-    let h2 = hash21(g * 1.7 + vec2f(9.1, cell));
-    let life = fract(t * 0.02 * (0.5 + h2) + h.x);
-    let r = (0.07 + 0.2 * h2 * h2) * smoothstep(0.0, 0.08, life) * (1.0 - smoothstep(0.85, 1.0, life));
-    let q = f - (h - vec2f(0.5)) * 0.5;
-    let d = length(q * vec2f(1.0, 0.86));
-    let k = (1.0 - smoothstep(r * 0.8, r + 0.012, d)) * step(0.01, r) * step(0.4, h.y);
-    return vec3f(q / max(r, 0.01) * k, k);
+// ---- the cut face, painted once into two sheets: how it bends and how much light it lets through; when each sac lights up
+const CUT = FRUIT + `
+  const H = ${HALF}.0; const WIDE = 10.6; const LONG = 44.0;
+  fn warp(P: vec2f) -> vec2f { return P + 9.0 * (vec2f(noise(P * 0.016 + 3.1), noise(P * 0.016 + 41.7)) - 0.5) + 2.4 * (vec2f(noise(P * 0.07 + 13.0), noise(P * 0.07 + 71.0)) - 0.5); }
+  // inside a segment: how far from its wall (px), which one, the angle from its middle, how far out
+  fn cut(P: vec2f) -> vec4f {
+    var b = array<f32, 11>(${CUTS.map((x) => x.toFixed(3)).join(", ")});
+    let r = length(P); let a = turn(P);
+    var k = 0;
+    for (var i = 0; i < 10; i++) { if (a >= b[i]) { k = i; } }
+    let lo = b[k]; let hi = b[k + 1]; let f = (a - lo) / (hi - lo);
+    let l = r * sin(min((a - lo) * TAU, 1.5)); let h = r * sin(min((hi - a) * TAU, 1.5));
+    let wall = 187.0 + 3.0 * hash1(f32(k) + 0.5) - 5.0 * pow(abs(f * 2.0 - 1.0), 3.0) - r;
+    var d = smin(smin(l, h, 6.0), wall, 30.0);
+    d = smin(d, r - 34.0 - 4.0 * hash1(f32(k) + 7.5), 18.0);
+    return vec4f(d, f32(k), (a - 0.5 * (lo + hi)) * TAU, r);
   }
-  fn runner(p: vec2f, t: f32) -> vec4f {
-    let col = floor(p.x / 58.0);
-    let h = hash1(col * 7.3 + 1.0);
-    let h2 = hash1(col * 3.1 + 8.0);
-    let ph = fract(t * (0.03 + 0.045 * h) + h2);
-    let y = 300.0 - ph * 660.0 + sin(ph * 30.0) * 9.0;
-    let cx = (col + 0.5) * 58.0 + (h - 0.5) * 20.0 + sin(p.y * 0.035 + h * 20.0) * 4.0;
-    let q = p - vec2f(cx, y);
-    let d = length(q * vec2f(1.0, select(0.85, 0.5, q.y > 0.0)));
-    let on = step(0.3, h2);
-    let k = (1.0 - smoothstep(4.0, 5.2, d)) * on;
-    let tr = (1.0 - smoothstep(1.0, 2.6, abs(q.x))) * smoothstep(0.0, 6.0, q.y) * (1.0 - smoothstep(60.0, 260.0, q.y)) * on;
-    return vec4f(q / 5.0 * k, k, tr);
+  // juice sacs are long cells: how far from the wall (0 to 0.5), a number for each, where its heart is from here
+  fn sacs(w: vec2f) -> vec4f {
+    let i = floor(w); let f = w - i;
+    var best = 9.0; var g0 = vec2f(0.0); var h0 = vec2f(0.0);
+    for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
+      let g = vec2f(f32(x), f32(y)); let h = g + 0.5 + 0.88 * (hash22(i + g) - 0.5) - f; let d = dot(h, h);
+      if (d < best) { best = d; h0 = h; g0 = g; }
+    } }
+    var e = 9.0;
+    for (var y = -2; y <= 2; y++) { for (var x = -2; x <= 2; x++) {
+      let g = g0 + vec2f(f32(x), f32(y)); let h = g + 0.5 + 0.88 * (hash22(i + g) - 0.5) - f; let v = h - h0;
+      if (dot(v, v) > 0.0001) { e = min(e, dot(0.5 * (h0 + h), normalize(v))); }
+    } }
+    return vec4f(e, hash21(i + g0 + 7.7), h0);
   }
-`;
-
-// Chorus at night: the water leaves the pane and stands on the desktop.
-const WET = SASH_SHAPE + WATER + `
-  fn paint(p: vec2f, uv: vec2f) -> vec4f {
-    let d = sash(p);
-    let reach = u.spill * 400.0;
-    let rim = smoothstep(8.0, 60.0, min(480.0 - abs(p.x), 270.0 - abs(p.y)));
-    let m = (1.0 - smoothstep(reach - 110.0, reach, d)) * rim * smoothstep(0.0, 0.1, u.spill);
-    let b0 = beads(p + vec2f(5.0, 9.0), 62.0, u.now * 1.5);
-    let b1 = beads(p, 34.0, u.now);
-    let b2 = beads(p + vec2f(17.0, 5.0), 15.0, u.now * 1.3);
-    let rn = runner(p, u.now * 1.4);
-    let k = clamp(b0.z + b1.z + b2.z * 0.7 + rn.z, 0.0, 1.0);
-    let n = clamp(b0.xy + b1.xy + b2.xy * 0.6 + rn.xy, vec2f(-1.0), vec2f(1.0));
-    // a lens: dark above, light gathered at the foot, one bright spark
-    var c = mix(vec3f(0.66, 0.79, 0.8), vec3f(0.12, 0.27, 0.31), smoothstep(-0.65, 0.75, n.y));
-    let warm = exp(-length(p - u.lem) / 170.0);
-    c = mix(c, vec3f(1.0, 0.77, 0.3), warm * 0.65 * smoothstep(0.7, -0.6, n.y));
-    let spark = k * smoothstep(0.42, 0.72, n.y * 0.75 - n.x * 0.55);
-    c = mix(c, vec3f(0.97, 1.0, 0.98), spark);
-    let trail = rn.w * 0.3 * (1.0 - k);
-    c = mix(c, vec3f(0.42, 0.58, 0.61), step(k, 0.01));
-    return vec4f(c, max(k * 0.82, trail) * m);
-  }`;
-
-// The lamp-light of the lemon on whatever is behind it.
-const GLOW = `
-  fn paint(p: vec2f, uv: vec2f) -> vec4f {
-    let r = length(p);
-    let a = exp(-max(r - 30.0, 0.0) / 48.0) * (1.0 - smoothstep(90.0, 160.0, r));
-    return vec4f(1.0, 0.79, 0.27, a * u.night * (0.62 + 0.08 * u.beat));
-  }`;
-
-// The last chorus: the cut fruit rises behind the window and its light passes the frame.
-const SUNRISE = SLICE + `
-  fn paint(p: vec2f, uv: vec2f) -> vec4f {
-    let q = p - u.core;
-    let r = length(q);
-    let rq = rot(q, u.spin);
-    let R = max(u.size, 1.0);
-    let s = (atan2(rq.y, rq.x) + PI) / TAU * 10.0;
-    let fan = pow(0.5 - 0.5 * cos(s * TAU), 1.6);
-    let rim = smoothstep(4.0, 80.0, min(480.0 - abs(p.x), 270.0 - abs(p.y)));
-    let fall = exp(-max(r - R, 0.0) / 170.0);
-    var o = vec4f(mix(vec3f(1.0, 0.74, 0.2), vec3f(1.0, 0.88, 0.45), fan), fall * (0.16 + 0.5 * fan) * rim * u.sun);
-    let on = smoothstep(0.0, 0.08, u.sun);
-    // the thickness of the cut
-    o = over(o, vec4f(0.78, 0.5, 0.1, inside(length(q - vec2f(5.0, -5.0)) - R) * on));
-    var sl = slice(rq, R);
-    let gleam = 0.07 * smoothstep(-0.4, 1.0, dot(q / R, vec2f(-0.7, 0.7)));
-    return clamp(over(o, vec4f(sl.rgb + vec3f(gleam), sl.a * on)), vec4f(0.0), vec4f(1.0));
-  }`;
-
-const WEDGE = `
-  fn paint(p: vec2f, uv: vec2f) -> vec4f {
-    let q = p + vec2f(0.0, 19.0);
-    let r = length(q);
-    let disc = r - 39.0;
-    let d = -smin(-disc, q.y, 5.0);
-    let q2 = q - vec2f(3.0, -3.5);
-    let under = -smin(39.0 - length(q2), q2.y, 5.0);
-    let s = atan2(max(q.y, 0.001), q.x) / PI * 4.0;
-    let loc = (fract(s) - 0.5) * PI / 4.0;
-    let ribs = (PI / 8.0 - abs(loc)) * r - 1.0;
-    let flesh = -smin(ribs, min(32.0 - r, q.y - 2.2), 3.0);
-    let v = noise(vec2f(s * 6.0, r * 0.22));
-    var c = vec3f(1.0, 0.96, 0.83);
-    c = mix(c, mix(vec3f(1.0, 0.9, 0.47), vec3f(0.98, 0.75, 0.2), clamp(r / 44.0 + (v - 0.5) * 0.7, 0.0, 1.0)), inside(flesh));
-    c = mix(c, vec3f(0.97, 0.7, 0.16), smoothstep(35.6, 36.6, r));
-    let o = vec4f(0.76, 0.48, 0.1, inside(under));
-    return clamp(over(o, vec4f(c, inside(d))), vec4f(0.0), vec4f(1.0));
-  }`;
-
-// The sill: a short sawn piece of old board, painted once.
-const SILL = `
-  fn pip(p: vec2f, x: f32) -> f32 {
-    let q = p - vec2f(x, -193.5);
-    return length(q * vec2f(0.55, 1.0 + q.x * 0.05)) - 2.7;
+  fn narrow(r: f32) -> f32 { return pow(max(r, 20.0) / 187.0, 0.55); }
+  fn grid(P: vec2f, c: vec4f) -> vec2f {
+    let bend = (noise(P * 0.03 + 5.0) - 0.5) * 0.9 + (noise(P * 0.011 + 19.0) - 0.5) * 2.0;
+    return vec2f(c.z * 187.0 * narrow(c.w) / WIDE + bend + c.y * 31.0 + 60.0, c.w / LONG + 0.7 * noise(vec2f(c.z * 14.0 + c.y * 13.0, 3.0)));
   }
-  fn paint(p0: vec2f, uv: vec2f) -> vec4f {
-    let p = p0 + vec2f(0.0, -208.0);
-    let isTop = smoothstep(-212.6, -211.4, p.y);
-    let back = clamp((p.y + 212.0) / 34.0, 0.0, 1.0) * 12.0;
-    let jagL = (noise(vec2f(p.y * 0.3, 3.0)) - 0.5) * 11.0;
-    let jagR = (noise(vec2f(p.y * 0.26, 17.0)) - 0.5) * 9.0;
-    let ends = max(-384.0 + back + jagL - p.x, p.x - 396.0 + back + jagR);
-    let low = -237.0 + (noise(vec2f(p.x * 0.04, 5.0)) - 0.5) * 3.0;
-    let d = max(ends, max(p.y + 178.0, low - p.y));
-
-    let grain = noise(vec2f(p.x * 0.012, p.y * 0.55)) * 0.6 + noise(vec2f(p.x * 0.05 + 9.0, p.y * 1.3)) * 0.4;
-    let day = mix(vec3f(0.93, 0.9, 0.85), vec3f(1.0, 0.94, 0.77), u.sun);
-    let coat = mix(day, vec3f(0.33, 0.41, 0.42), u.night);
-    let bare = mix(vec3f(0.63, 0.49, 0.36), vec3f(0.29, 0.25, 0.21), u.night);
-    let worn = noise(vec2f(p.x * 0.028, p.y * 0.16)) * 0.7 + grain * 0.3 + 0.2 * (1.0 - smoothstep(0.0, 16.0, -ends));
-    // the paint is whole where the times are written
-    let plate = (1.0 - smoothstep(24.0, 36.0, min(abs(p.x + 346.0), abs(p.x - 356.0)))) * (1.0 - isTop);
-    let chip = smoothstep(0.69, 0.715, worn) * (1.0 - plate);
-    var c = mix(coat, bare * (0.8 + 0.4 * grain), chip);
-    c *= mix(0.77, 1.0, isTop) * (0.93 + 0.13 * grain);
-    c = mix(c, c * 0.74, smoothstep(0.72, 0.8, grain) * 0.4);
-    c += vec3f(0.08) * (1.0 - smoothstep(0.0, 1.7, abs(p.y + 211.0)));
-    c *= 1.0 - 0.25 * (1.0 - smoothstep(0.0, 9.0, p.y - low)) * (1.0 - isTop);
-    c *= 1.0 - 0.18 * (1.0 - smoothstep(0.0, 5.0, 396.0 - back - jagR - p.x));
-    // the window stands here and keeps the light off
-    let stand = smoothstep(-296.0, -286.0, p.x) * (1.0 - smoothstep(164.0, 178.0, p.x));
-    c *= 1.0 - 0.42 * stand * exp(-max(-186.0 - p.y, 0.0) / 6.0) * isTop;
-
-    let away = (p.x - u.lx) / 150.0;
-    c += vec3f(0.5, 0.33, 0.09) * exp(-away * away) * mix(0.35, 1.0, isTop) * u.night;
-    // light that came through the water, beside the bottle
-    let cx = (p.x - 78.0 - (p.y + 208.0) * 0.5) / 30.0;
-    let ripple = 1.0 - abs(noise(vec2f(p.x * 0.07 + p.y * 0.05, p.y * 0.12 - u.now * 0.22)) * 2.0 - 1.0);
-    c += vec3f(0.62, 0.42, 0.13) * exp(-cx * cx) * (0.25 + 0.75 * smoothstep(0.7, 1.0, ripple)) * isTop * u.night;
-
-    // groove still to be rolled over
-    let gr = max(abs(p.y + 203.0) - 0.9, max(-330.0 - p.x, p.x - 340.0));
-    c = mix(c, mix(vec3f(0.38, 0.48, 0.48), vec3f(0.68, 0.74, 0.66), u.night), inside(gr) * 0.8);
-
-    // three pips, where the choruses are
-    let dp = min(pip(p, u.pips.x), min(pip(p, u.pips.y), pip(p, u.pips.z)));
-    let ps = p + vec2f(-1.5, 2.0);
-    let dps = min(pip(ps, u.pips.x), min(pip(ps, u.pips.y), pip(ps, u.pips.z)));
-    c = mix(c, c * 0.6, (1.0 - smoothstep(-1.0, 2.0, dps)) * 0.6);
-    c = mix(c, vec3f(0.93, 0.8, 0.52), inside(dp));
-
-    // the peel left behind
-    let yc = -203.0 + sin(p.x * 0.045) * 2.0;
-    let hw = 4.9 + sin(p.x * 0.083 + 1.0) * 1.1;
-    let tips = max(-330.0 - p.x, p.x - u.px + 3.0);
-    let pe = max(abs(p.y - yc) - hw, tips);
-    c = mix(c, c * 0.55, (1.0 - smoothstep(-2.0, 4.0, max(abs(p.y - yc + 3.0) - hw, tips))) * 0.6);
-    var pc = mix(vec3f(0.98, 0.8, 0.25), vec3f(0.97, 0.63, 0.38), smoothstep(0.5, 0.8, noise(p * vec2f(0.12, 0.5))));
-    pc *= 0.93 + 0.1 * smoothstep(-3.0, 4.0, p.y - yc);
-    pc = mix(pc, vec3f(1.0, 0.96, 0.82), smoothstep(-hw + 2.6, -hw + 1.6, p.y - yc));
-    c = mix(c, pc * mix(1.0, 0.88, u.night), inside(pe));
-    return clamp(vec4f(c, inside(d)), vec4f(0.0), vec4f(1.0));
-  }`;
-
-// The window: painted wood with an arch, two hinges, and one pane with breath on it.
-const WINDOW = SASH_SHAPE + SLICE + WATER + `
-  fn roofs(p: vec2f, w: f32, base: f32, seed: f32) -> f32 {
-    var d = p.y - base + w * 0.12;
-    let cell = floor(p.x / w);
-    for (var i = -1; i <= 1; i++) {
-      let id = cell + f32(i);
-      let h = hash1(id * 3.7 + seed);
-      let h2 = hash1(id * 5.3 + seed + 2.0);
-      let x = abs(p.x - (id + 0.5 + (h2 - 0.5) * 0.3) * w);
-      let hw = w * (0.4 + 0.2 * h);
-      let eave = base + h2 * w * 0.35;
-      let top = eave + w * (0.2 + 0.16 * h) * min(1.0, (1.0 - x / hw) * 1.6);
-      let wall = max(x - hw * 0.87, p.y - eave);
-      let roof = max(max(x - hw, (p.y - top) * 0.85), eave - 6.0 - p.y);
-      d = min(d, min(wall, roof));
+  // the nearest seed: how far from its skin (px), where across it
+  fn seed(P: vec2f) -> vec2f {
+    var s = array<vec4f, ${SEEDS.length}>(${SEEDS.map((s) => `vec4f(${s.map((x) => x.toFixed(3)).join(", ")})`).join(", ")});
+    var d = 99.0; var side = 0.0;
+    for (var i = 0; i < ${SEEDS.length}; i++) {
+      let t = s[i].x * TAU; let q = rot(P - vec2f(sin(t), cos(t)) * s[i].y, t + s[i].z) / s[i].w; // y: outwards
+      let e = (length(vec2f(q.x / max(8.0 * (1.0 + 0.030 * q.y), 2.0), q.y / 18.5)) - 1.0) * 8.0;
+      if (e < d) { d = e; side = q.x; }
     }
-    return d;
+    return vec2f(d, side);
   }
-  fn wire(p: vec2f) -> f32 {
-    let x = p.x + 150.0;
-    return abs(p.y - 112.0 - 0.00032 * x * x);
+  // beads of juice standing on the cut; they enlarge what is under them
+  fn bead(P: vec2f) -> vec4f {
+    let w = P / 27.0; let i = floor(w); let h = hash22(i + 3.3); let k = hash21(i + 11.0);
+    let s = select(0.0, 2.0 + 5.0 * pow(fract(k * 7.0), 2.0), k > 0.74); let c = (i + 0.5 + 0.5 * (h - 0.5)) * 27.0;
+    return vec4f(c, s, length((P - c) / max(s, 0.01) * vec2f(1.0 + 0.1 * h.x, 1.0)));
   }
-  fn dawn(p: vec2f, a: f32, soft: f32) -> vec3f {
-    var c = mix(u.cream, u.mist, smoothstep(-130.0, 210.0, p.y + (a - 0.5) * 300.0));
-    c = mix(c, u.slate, smoothstep(0.5, 0.74, a) * 0.2);
-    // where a wash dried, its edge stays
-    c *= 1.0 - 0.05 * (1.0 - smoothstep(0.0, 0.014, abs(a - 0.55)));
-    c = mix(c, u.slate, (1.0 - smoothstep(0.6, 3.4, wire(p))) * 0.4);
-    c = mix(c, mix(u.mist, u.slate, 0.55), (1.0 - smoothstep(-soft, soft, roofs(p, 92.0, -84.0, 3.0))) * 0.55);
-    c = mix(c, u.slate, (1.0 - smoothstep(-soft * 0.8, soft * 0.8, roofs(p, 150.0, -146.0, 11.0))) * 0.6);
-    return c;
+  fn high(P0: vec2f) -> f32 {
+    let P = warp(P0); let c = cut(P); let r = length(P0); let fl = smoothstep(1.0, 4.5, c.x); let s = sacs(grid(P, c)); let R0 = rim(turn(P0));
+    let x = 1.0 - clamp(s.x / 0.47, 0.0, 1.0); let dome = sqrt(max(1.0 - x * x, 0.0)) * 0.75 + 0.25 * (1.0 - x * x);
+    var h = fl * (dome * (2.5 + 1.2 * s.y) + 0.35 * noise(P * 0.22) + 0.07 * noise(P * 0.9)) - 0.8 * fl + (1.0 - fl) * (0.45 * fbm(P * 0.45, 3) + 0.15 * noise(P * 1.3));
+    let sd = seed(P0);
+    h = mix(h, 0.35 * h + 3.6 * sqrt(clamp(-sd.x / 8.0, 0.0, 1.0)) + 1.0, smoothstep(1.2, -1.2, sd.x));
+    return h - 3.0 * smoothstep(R0 - 4.0, R0 + 1.0, r); // the peel's edge falls away
   }
-  fn garden(p: vec2f, t: f32, glow: f32) -> vec3f {
-    var c = mix(vec3f(0.055, 0.145, 0.175), vec3f(0.13, 0.29, 0.34), smoothstep(-200.0, 240.0, p.y));
-    c = mix(c, vec3f(0.03, 0.09, 0.11), (1.0 - smoothstep(0.5, 1.8, wire(p))) * 0.85);
-    c = mix(c, vec3f(0.05, 0.13, 0.155), 1.0 - smoothstep(-3.0, 3.0, roofs(p, 92.0, -84.0, 3.0)));
-    c = mix(c, vec3f(0.028, 0.078, 0.095), 1.0 - smoothstep(-2.0, 2.0, roofs(p, 150.0, -146.0, 11.0)));
-    let qx = p.x + p.y * 0.12;
-    let id = floor(qx / 9.0);
-    let hh = hash1(id * 1.37 + 4.0);
-    let yy = fract(p.y / 280.0 + t * (1.3 + hh) + hh * 7.0);
-    let streak = 1.0 - smoothstep(0.4, 1.3, abs(fract(qx / 9.0) - 0.5) * 9.0);
-    c += vec3f(0.5, 0.62, 0.6) * streak * smoothstep(0.8, 0.98, yy) * step(0.45, hh) * 0.24;
-    let d = length(p - u.lem);
-    c += vec3f(1.0, 0.72, 0.2) * (exp(-d / 95.0) * 0.6 + exp(-d / 240.0) * 0.2) * glow;
-    return c;
+  fn skin(P0: vec2f) -> f32 { let R0 = rim(turn(P0)); return smoothstep(R0 - 9.5, R0 - 6.5, length(P0) + 1.5 * (noise(P0 * 0.4) - 0.5)); }
+`;
+const BENDS = CUT + `
+  fn mark(q: vec2f, tone: f32, seed0: f32, load: f32) -> vec4f {
+    let Q = (q - 0.5) * 2.0 * H; var P0 = Q;
+    let b = bead(P0); let wet = b.w < 1.0 && b.z > 0.5 && length(P0) < 184.0 && length(P0) > 44.0;
+    if (wet) { P0 = b.xy + (P0 - b.xy) * (0.45 + 0.4 * b.w * b.w); }
+    let e = 0.4; let h = high(P0);
+    var n = normalize(vec3f((h - high(P0 + vec2f(e, 0.0))) / e, (h - high(P0 + vec2f(0.0, e))) / e, 1.0));
+    let P = warp(P0); let c = cut(P); let r = length(P0); let a = turn(P0); let R0 = rim(a); let g = grid(P, c);
+    let s = sacs(g); let deep = sacs(g * vec2f(0.61, 0.72) + 17.3);
+    // through the flesh, and the sacs behind it
+    var T = 0.47 + 0.17 * smoothstep(0.0, 0.40, s.x) + 0.30 * (s.y - 0.5) + 0.13 * (smoothstep(0.0, 0.30, deep.x) - 0.7) + 0.26 * (deep.y - 0.5);
+    T += 0.14 * dot(n.xy, normalize(P0 + 0.001)) - 0.04 * dot(n.xy, vec2f(-0.6, 0.8));
+    T += 0.10 * exp(-pow((s.x - 0.085) / 0.03, 2.0)) - 0.11 * smoothstep(0.07, 0.01, s.x) - 0.12 * smoothstep(90.0, 186.0, r);
+    // seeds: dark in the light, with sacs lying over them
+    let sd = seed(P0);
+    T = mix(T, 0.92, smoothstep(3.2, 0.8, sd.x) * 0.45);
+    T = mix(T, 0.13 + 0.16 * smoothstep(-1.0, -7.0, sd.x) + 0.10 * (T - 0.5) + 0.03 * noise(vec2f(sd.y * 1.1, r * 0.06)), smoothstep(1.0, -1.4, sd.x) * 0.94);
+    // walls, white core, white of the peel
+    let pulp = 0.5 * fbm(P * 0.30, 4) + 0.5 * fbm(P0 / max(r, 1.0) * 41.4 + r * 0.05, 3);
+    T = mix(T, 0.80 + 0.2 * (pulp - 0.5), smoothstep(5.5, 2.0, c.x) * 0.55);
+    T = mix(T, 0.72 + 0.32 * (pulp - 0.5) + 0.05 * (noise(P * 1.7) - 0.5) - 0.12 * smoothstep(188.0, 206.0, r), smoothstep(3.4, 0.6, c.x));
+    // the peel in section: oil glands in a row
+    let gx = a * 190.0; let gi = floor(gx);
+    let gland = length(vec2f((gx - gi - 0.5 - 0.3 * (hash1(gi) - 0.5)) * TAU * R0 / 190.0, r - (R0 - 4.4 - 1.2 * hash1(gi + 0.3)))) / (1.6 + 0.9 * hash1(gi + 0.7));
+    T = mix(T, 0.44 + 0.36 * smoothstep(1.1, 0.7, gland) - 0.12 * smoothstep(R0 - 2.5, R0, r), skin(P0));
+    if (wet) { let v = (Q - b.xy) / b.z; n = normalize(vec3f(v * 1.1, sqrt(max(1.0 - dot(v, v), 0.02)))); T += 0.24 * dot(v, vec2f(0.6, -0.7)); }
+    return vec4f(n.xy * 0.5 + 0.5, clamp(T, 0.0, 1.0), 1.0);
+  }`;
+const TIMES = CUT + `
+  fn mark(q: vec2f, tone: f32, seed0: f32, load: f32) -> vec4f {
+    let P0 = (q - 0.5) * 2.0 * H; let P = warp(P0); let c = cut(P); let s = sacs(grid(P, c)); let z = skin(P0);
+    let heart = turn(P) + s.z * WIDE / (187.0 * narrow(c.w)) / TAU;
+    return vec4f(clamp(heart + (s.y - 0.5) * 0.028, 0.004, 0.982), smoothstep(3.4, 0.6, c.x) * (1.0 - z), z, 1.0);
+  }`;
+/** the outside of the peel, 768 × 64 px of it: pores in a waxy skin */
+const PORES = `
+  fn hide(P: vec2f) -> f32 {
+    let v = voronoi(P / 5.4); let w = voronoi(P / 2.7 + 9.0);
+    return -1.5 * exp(-pow(v.x / (0.26 + 0.12 * v.z), 2.0)) * step(0.18, v.z) - 0.35 * exp(-pow(w.x / 0.3, 2.0)) + 1.5 * fbm(P * 0.10, 3);
   }
-  fn paint(p0: vec2f, uv: vec2f) -> vec4f {
-    let p = p0 + vec2f(-62.0, 22.0);
-    let d = sash(p);
-    let hole = max(d + 17.0, -162.0 - p.y);
-    let e = -hole;
-
-    // ---- the pane
-    let wq = (p - vec2f(-92.0, 22.0)) / vec2f(125.0, 215.0);
-    let quiet = exp(-dot(wq, wq) * 1.1);
-    let calm = 1.0 - 0.7 * quiet;
-    let b1 = beads(p, 34.0, u.now);
-    let b2 = beads(p + vec2f(17.0, 5.0), 15.0, u.now * 1.3);
-    let rn = runner(p, u.now * 1.4) * u.rain;
-    let n = b1.xy + b2.xy * 0.6 + rn.xy;
-    let k = clamp(b1.z + b2.z * 0.7 + rn.z, 0.0, 1.0) * calm * (0.4 + 0.6 * u.rain);
-
-    let a = fbm(p * 0.007 + vec2f(3.0, 1.0), 4);
-    var fog = dawn(p + n * 12.0, a, 15.0 + 11.0 * u.bridge - 8.0 * u.after);
-    fog = mix(fog, u.mist, u.bridge * 0.4);
-    fog = mix(fog, u.cream, u.after * 0.25);
-    fog = mix(fog, vec3f(0.93, 0.955, 0.945), quiet * 0.5);
-    fog += vec3f((noise(p * 0.55) - 0.5) * 0.045);
-    fog = mix(fog, vec3f(0.97, 0.985, 0.99), u.breath * quiet);
-
-    // it clears outward from the lemon
-    let dl = length(p - u.lem);
-    let clearing = smoothstep(-130.0, 50.0, u.night * 1150.0 - 140.0 - dl - (fbm(p * 0.011, 3) - 0.5) * 260.0) * smoothstep(0.0, 0.1, u.night);
-    let seen = garden(p + n * 34.0, u.now, u.night * (0.9 + 0.12 * u.beat));
-    let dim = mix(fog, fog * vec3f(0.42, 0.52, 0.56), u.night);
-    var c = mix(dim, seen, clamp(clearing + rn.w * 0.25 * calm * (1.0 - u.sun), 0.0, 1.0));
-
-    // the great slice, seen through the glass
-    let R = max(u.size, 1.0);
-    let dc = length(p - u.core);
-    let sl = slice(rot(p + n * 22.0 - u.core, u.spin), R);
-    c = mix(c, vec3f(1.0, 0.9, 0.58), (0.35 + 0.55 * exp(-max(dc - R, 0.0) / 110.0)) * u.sun);
-    c = mix(c, sl.rgb + vec3f(0.05), sl.a * smoothstep(0.0, 0.08, u.sun));
-    c = mix(c, vec3f(1.0, 0.97, 0.82), quiet * 0.28 * u.sun);
-
-    // each drop: a dark lens above, a bright foot below
-    c = mix(c, c * mix(0.62, 1.25, smoothstep(0.7, -0.7, n.y)), k * 0.75);
-    let warm = mix(vec3f(1.0), vec3f(1.0, 0.86, 0.45), u.night);
-    let spark = k * smoothstep(0.35, 0.8, n.y * 0.8 - n.x * 0.5);
-    c += warm * spark * mix(0.3, 0.34 * exp(-dl / 300.0) + 0.1, u.night);
-
-    // one broad reflection, and the shadow the frame lays on the glass
-    let band = p.x * 0.8 - p.y * 0.55;
-    c += vec3f(0.05) * (smoothstep(-290.0, -286.0, band) * (1.0 - smoothstep(-248.0, -244.0, band)) + smoothstep(-236.0, -233.0, band) * (1.0 - smoothstep(-226.0, -223.0, band)));
-    let lee = min(p.x + 273.0, 704.0 - length(p - vec2f(-65.0, -489.0)));
-    c *= 1.0 - 0.3 * (1.0 - smoothstep(0.0, 10.0, lee));
-    c = mix(c, vec3f(0.9, 0.97, 0.95), (1.0 - smoothstep(0.4, 1.8, abs(e - 2.6))) * 0.4);
-    // the breath does not reach the rim of the glass
-    let thin = 1.0 - smoothstep(2.0, 24.0, e + (a - 0.5) * 34.0);
-    let paneA = mix(0.985, mix(0.74, 0.9, max(u.night, u.sun)), thin);
-
-    // ---- the wood
-    let stile = step(208.0, abs(p.x + 65.0));
-    let gq = mix(vec2f(p.x * 0.02, p.y * 0.6), vec2f(p.x * 0.6, p.y * 0.02), stile);
-    let grain = noise(gq) * 0.6 + noise(gq * 2.7 + vec2f(5.0)) * 0.4;
-    let worn = noise(p * vec2f(0.05, 0.035)) * 0.62 + noise(p * 0.19) * 0.3 + 0.12 * smoothstep(40.0, -190.0, p.y);
-    let chip = smoothstep(0.66, 0.68, worn);
-    let day = mix(vec3f(0.93, 0.91, 0.86), vec3f(1.0, 0.94, 0.77), u.sun);
-    let coat = mix(day, vec3f(0.34, 0.43, 0.44), u.night);
-    let bare = mix(vec3f(0.62, 0.48, 0.35), vec3f(0.29, 0.25, 0.21), u.night) * (0.78 + 0.44 * grain);
-    var w = mix(coat * (0.93 + 0.1 * grain), bare, chip);
-    w = mix(w, w * 0.8, (smoothstep(0.63, 0.66, worn) - chip) * 0.8);
-    let facing = (sash(p + vec2f(-1.4, 1.4)) - d) / 2.0;
-    w *= 1.0 + 0.16 * facing * (1.0 - smoothstep(0.0, 4.5, -d));
-    w *= 1.0 - 0.3 * facing * (1.0 - smoothstep(0.0, 4.5, hole)) * step(0.0, hole);
-    w *= 1.0 - 0.3 * (1.0 - smoothstep(0.4, 1.4, abs(abs(p.x + 65.0) - 208.0))) * step(0.0, hole);
-    let lamp = exp(-length(p - u.lem) / 130.0) * u.night;
-    w += vec3f(0.95, 0.62, 0.17) * lamp;
-
-    // the depth of the frame: its top catches light, its right side is in shade
-    let deep = max(min(sash(p - vec2f(4.0, 3.0)), sash(p - vec2f(8.0, 6.0))), -(d + 10.0));
-    let side = smoothstep(158.0, 160.5, p.x);
-    var sc = coat * mix(1.04, 0.6, side) * (0.92 + 0.12 * grain);
-    sc += vec3f(1.0, 0.66, 0.2) * lamp * side * 1.3;
-    var o = vec4f(sc, inside(deep));
-
-    // two old hinges
-    let hy = select(-104.0, 126.0, p.y > 10.0);
-    let hq = p - vec2f(-292.0, hy);
-    let hd = sdBox(hq, vec2f(6.5, 20.0), 3.0);
-    let front = mix(w, c, inside(hole));
-    o = over(o, vec4f(front, inside(d) * mix(1.0, paneA, inside(hole))));
-    var brass = mix(vec3f(0.42, 0.31, 0.14), vec3f(0.86, 0.69, 0.36), smoothstep(6.0, -3.5, abs(hq.x + 2.0)));
-    brass *= 1.0 - 0.45 * (1.0 - smoothstep(0.5, 1.4, abs(abs(hq.y) - 7.0)));
-    brass *= mix(1.0, 0.62, u.night);
-    o = over(o, vec4f(brass, inside(hd)));
-    return clamp(o, vec4f(0.0), vec4f(1.0));
+  fn mark(q: vec2f, tone: f32, seed0: f32, load: f32) -> vec4f {
+    let P = q * vec2f(768.0, 64.0); let h = hide(P); let e = 0.4; let v = voronoi(P / 5.4);
+    let n = normalize(vec3f((h - hide(P + vec2f(e, 0.0))) / e, (h - hide(P + vec2f(0.0, e))) / e, 1.0));
+    return vec4f(n.xy * 0.5 + 0.5, 0.5 + 0.35 * exp(-pow(v.x / 0.34, 2.0)) + 0.25 * (fbm(P * 0.06, 3) - 0.5), 1.0);
   }`;
 
-// A bottle half full of water on the sill, and a lemon twig leaning in it.
-// Painted in stage coordinates (w), like a print in a few inks.
-const BOTTLE = SASH_SHAPE + SLICE + `
-  fn leaf(p: vec2f, a: vec2f, b: vec2f, w: f32, bend: f32) -> vec3f {
-    let ax = b - a;
-    let L = length(ax);
-    let dir = ax / L;
-    let x = dot(p - a, dir) / L;
-    let xc = clamp(x, 0.0, 1.0);
-    let y = dot(p - a, vec2f(-dir.y, dir.x)) - bend * 4.0 * xc * (1.0 - xc);
-    let hw = w * pow(max(sin(PI * pow(xc, 0.75)), 0.0), 0.8);
-    return vec3f(max(abs(y) - hw, max(-x, x - 1.0) * L), x, y / w);
+export default function ({ THREE, kit }) {
+  const { clamp, lerp, hash, ease } = kit, TAU = Math.PI * 2, song = kit.song;
+  const bake = (w, h, mark, wide = 1) => { const s = kit.marks(1, () => [0.5, 0.5, 0, wide, 0.8, 0.5, 0.5, 0.5], { w, h, mark }); s.show(1); return s.texture; };
+  const bends = bake(1280, 1280, BENDS), times = bake(1280, 1280, TIMES), pores = bake(1536, 128, PORES, 12);
+
+  // ---- where the song is loudest: its own table where the times fit, the sections otherwise
+  const known = Math.abs(song.duration - 256) < 5 && song.lines.length > 30;
+  const choruses = known ? [[58.1, 86.9], [129.6, 158.6], [209.7, 243.6]].map(([start, end]) => ({ start, end })) : song.sections.filter((s) => s.kind === "chorus");
+  const big = (c) => (c === choruses[choruses.length - 1] ? 1 : c === choruses[0] ? 0.55 : 0.72);
+
+  const flat = kit.layer();
+
+  // ---- juice on the desk: beads that land round the slice in a chorus and dry up after it
+  const SPOTS = 900, spots = [], large = [];
+  for (let k = 0; spots.length < SPOTS && k < 9000; k++) {
+    const h = (n) => hash(k * 3.7 + n), a = h(1) * TAU, far = 5 + 238 * h(2) ** 1.6, x = CX + 8 + Math.sin(a) * (R + far), y = CY + 3 + Math.cos(a) * (R + far);
+    if (Math.abs(x) > 452 || Math.abs(y) > 244) continue;
+    // very many fine ones, some that would run if they were touched
+    const s = (0.8 + 1.5 * h(3) + (h(8) > 0.72 ? 3.4 * h(9) : 0) + (h(8) > 0.965 ? 5.5 * h(10) : 0)) * (1.15 - far / 520);
+    if (s > 3) { if (large.some((q) => Math.hypot(q[0] - x, q[1] - y) < q[2] + s + 3)) continue; large.push([x, y, s]); }
+    const long = 1 + h(4) ** 2 * (s < 3 ? 1.6 : 0.25), turned = Math.PI / 2 - a + (h(5) - 0.5) * 0.4;
+    spots.push({ when: far / 238 + 0.8 * h(6), m: [0.5 + x / 960, 0.5 + y / 540, turned, (2.2 * s * long) / 540, (1.76 * s) / 540, h(7), 0.5, ((turned / TAU) % 1 + 1) % 1] });
   }
-  fn turned(p: vec2f, c: vec2f, a: f32) -> vec2f {
-    let q = p - c;
-    return c + vec2f(q.x * cos(a) - q.y * sin(a), q.x * sin(a) + q.y * cos(a));
-  }
-  // the bottle's outline: body, shoulder, neck, lip
-  fn vessel(w: vec2f) -> f32 {
-    let k = clamp((w.y + 62.0) / 50.0, 0.0, 1.0);
-    let hw = mix(52.0, 17.0, k * k * (3.0 - 2.0 * k)) + 3.5 * smoothstep(14.0, 17.0, w.y);
-    let slope = 4.2 * k * (1.0 - k);
-    let side = (abs(w.x - 160.0) - hw) / sqrt(1.0 + slope * slope);
-    return max(-smin(-side, w.y + 200.0, 14.0), w.y - 28.0);
-  }
-  fn fruit(q: vec2f) -> f32 {
-    return smin(length(q * vec2f(1.1, 1.0)) - 44.0, length(q - vec2f(2.0, -45.0)) - 6.5, 12.0);
-  }
-  fn stalk(q: vec2f) -> f32 { return sdSegment(q, vec2f(132.0, -186.0), vec2f(170.0, 25.0)) - 2.8; }
-  fn twig(q: vec2f) -> f32 {
-    var d = min(stalk(q), sdSegment(q, vec2f(170.0, 25.0), vec2f(190.0, 92.0)) - 2.8);
-    d = min(d, sdSegment(q, vec2f(190.0, 92.0), vec2f(230.0, 148.0)) - 2.5);
-    d = min(d, sdSegment(q, vec2f(230.0, 148.0), vec2f(272.0, 167.0)) - 2.1);
-    d = min(d, sdSegment(q, vec2f(272.0, 167.0), vec2f(298.0, 158.0)) - 1.8);
-    d = min(d, sdSegment(q, vec2f(298.0, 158.0), vec2f(309.0, 108.0)) - 1.6);
-    return smin(d, length(q - vec2f(190.0, 92.0)) - 3.6, 4.0);
-  }
-  // two greens printed over each other, a pale midrib left open
-  fn wash(l: vec3f, dark: vec3f, light: vec3f, n: vec3f) -> vec3f {
-    var c = mix(dark, light, smoothstep(0.3, 0.7, n.z + l.z * 0.3));
-    c = mix(c, light * 1.25, smoothstep(0.62, 0.76, n.x) * 0.4);
-    c = mix(c, dark * 0.75, smoothstep(0.62, 0.78, n.y) * 0.4);
-    let vein = smoothstep(0.9, 1.0, sin((l.y * 7.0 - abs(l.z) * 1.3) * TAU));
-    c = mix(c, light * 1.3, vein * 0.35);
-    c *= mix(0.7, 1.0, smoothstep(0.0, 5.0, -l.x));
-    return mix(c, vec3f(0.62, 0.72, 0.52), (1.0 - smoothstep(0.03, 0.08, abs(l.z))) * 0.75);
-  }
-  fn paint(p: vec2f, uv: vec2f) -> vec4f {
-    let w = p + vec2f(260.0, 25.0);
-    let n = vec3f(noise(w * 0.62), noise(w * 0.55 + vec2f(40.0, 9.0)), noise(w * 0.035));
-    let q = turned(w, vec2f(170.0, 25.0), -u.sway.x);
-    let f = turned(q, vec2f(298.0, 158.0), -u.sway.y) - vec2f(310.0, 66.0);
-    let df = fruit(f);
-    let x = w.x - 160.0;
-    let gd = vessel(w);
-    let body = inside(gd);
-    let rim = 1.0 - smoothstep(0.0, 10.0, -gd);
-    // how much of the lemon's light arrives here
-    let lit = clamp(exp(-length(w - u.lem) / 190.0) * 1.6, 0.0, 1.0) * u.night;
+  spots.sort((a, b) => a.when - b.when);
+  const landed = kit.marks(spots.length, (i) => spots[i].m, { w: 1920, h: 1080, mark: `
+    fn mark(q: vec2f, tone: f32, seed: f32, load: f32) -> vec4f {
+      let v = (q - 0.5) * 2.2; let f = atan2(v.y, v.x);
+      let l = length(v) * (1.0 + 0.05 * sin(f * 2.0 + tone * 40.0) + 0.045 * sin(f * 3.0 + tone * 90.0));
+      let n = rot(v / max(length(v), 0.001) * min(l, 1.0), load * TAU);
+      return vec4f(n * 0.5 + 0.5, tone, smoothstep(1.0, 0.86, l));
+    }` });
+  const desk = kit.shade(flat, TINT + `
+    fn paint(p: vec2f, uv: vec2f) -> vec4f {
+      let t = tex.art(uv); let k = t / max(t.a, 0.004); let v = (k.xy - 0.5) * 2.0;
+      let c = juice(v, 0.62 + 0.12 * (k.z - 0.5));
+      // they dry from the edge
+      return vec4f(c.rgb, c.a * smoothstep(0.35, 0.7, t.a) * smoothstep(0.0, 0.12, 1.0 - u.dry * 1.15 - length(v) * u.dry * 0.6));
+    }`, { uniforms: { dry: 0 }, textures: { art: landed.texture } });
 
-    // what it throws on the window behind it
-    let sq = q + vec2f(-11.0, 10.0);
-    let thrown = min(min(leaf(sq, vec2f(190.0, 92.0), vec2f(104.0, 160.0), 25.0, -10.0).x, twig(sq)), vessel(w + vec2f(-9.0, 7.0)) + 3.0);
-    var o = vec4f(0.05, 0.14, 0.16, (1.0 - smoothstep(-5.0, 6.0, thrown)) * 0.24 * inside(sash(w)));
-
-    // standing on the sill
-    let foot = length((w - vec2f(163.0, -197.0)) * vec2f(1.0, 7.0)) - 48.0;
-    o = over(o, vec4f(0.05, 0.14, 0.16, (1.0 - smoothstep(-14.0, 16.0, foot)) * 0.38));
-
-    // the empty part of the glass is only a tint; what stands behind shows through
-    let level = -116.0 + sin(u.now * 1.1 + x * 0.05) * 0.5;
-    let el = clamp(x / 48.0, -1.0, 1.0);
-    let arc = sqrt(max(1.0 - el * el, 0.0)) * 6.0;
-    let wet = step(w.y, level);
-    var b = mix(mix(vec3f(0.84, 0.91, 0.9), vec3f(1.0, 0.95, 0.76), u.sun), vec3f(0.3, 0.37, 0.35), u.night);
-    b += vec3f(0.6, 0.4, 0.1) * lit * smoothstep(-20.0, 50.0, x) * 0.6;
-
-    // water: a wash, darker toward the wall, with threads of light moving in it
-    let deep = clamp((level - w.y) / 84.0, 0.0, 1.0);
-    var wc = mix(vec3f(0.66, 0.8, 0.79), vec3f(0.46, 0.64, 0.65), deep);
-    wc = mix(wc, mix(vec3f(1.0, 0.92, 0.6), vec3f(0.96, 0.78, 0.34), deep), u.sun * 0.85);
-    wc = mix(wc, vec3f(0.24, 0.27, 0.2), u.night);
-    wc *= 1.0 - 0.3 * el * el * el * el;
-    wc *= 0.94 + 0.12 * n.z;
-    let cv = noise(vec2f(w.x * 0.075 + w.y * 0.03, w.y * 0.045 - u.now * 0.22) + vec2f(n.z * 1.5));
-    let ridge = 1.0 - abs(cv * 2.0 - 1.0);
-    let thread = smoothstep(0.86, 0.99, ridge) * (0.35 + 0.65 * deep);
-    wc += mix(vec3f(0.12), vec3f(0.8, 0.56, 0.2), u.night) * thread;
-    // the round of water gathers the light on the side away from the lemon
-    let gx = x + 26.0 - deep * 8.0;
-    let gather = exp(-gx * gx / 260.0) * smoothstep(0.1, 0.9, deep);
-    let fill = 0.3 + 0.3 * smoothstep(-40.0, 48.0, x) + 0.55 * gather;
-    wc += vec3f(1.0, 0.68, 0.2) * fill * u.night * (0.6 + 0.05 * u.beat);
-    wc += vec3f(0.12, 0.12, 0.1) * gather * (1.0 - u.night);
-
-    // the stalk under water: shifted, thicker, with air clinging to it
-    let qw = vec2f(160.0 + (q.x - 160.0) / 1.5, q.y);
-    let sw = stalk(qw);
-    let bark = mix(vec3f(0.33, 0.4, 0.24), vec3f(0.52, 0.5, 0.3), smoothstep(0.35, 0.7, n.x));
-    let barkWet = mix(bark * 0.92, vec3f(0.62, 0.47, 0.16), u.night * 0.6);
-    wc = mix(wc, barkWet * (1.0 - 0.25 * smoothstep(-2.5, 0.0, sw)), inside(sw * 1.4) * 0.88);
-    let cellY = floor(w.y / 11.0);
-    let hb = hash1(cellY * 2.3 + 5.0);
-    let lineX = 160.0 + (132.0 + (w.y + 186.0) * 0.18 - 160.0) * 1.5;
-    let air = length(vec2f(w.x - lineX - (hb - 0.5) * 13.0, (fract(w.y / 11.0) - 0.5) * 11.0)) - (0.9 + hb);
-    wc = mix(wc, mix(vec3f(0.97, 0.99, 0.97), vec3f(1.0, 0.88, 0.52), u.night), (1.0 - smoothstep(0.2, 1.1, abs(air))) * 0.7 * step(-184.0, w.y));
-    b = mix(b, wc, wet);
-
-    // the surface: a flat ellipse, small rings where the stalk goes in
-    let face = max(abs(w.y - level) - arc, abs(x) - 48.0);
-    let onFace = inside(face);
-    let inner = inside(gd + 4.0);
-    var sc = mix(b, mix(vec3f(0.94, 0.96, 0.93), vec3f(0.42, 0.42, 0.28), u.night), 0.5);
-    let rr = length(vec2f(x + 15.0, (w.y - level) * 8.0));
-    sc += vec3f(0.16, 0.15, 0.11) * smoothstep(0.6, 1.0, sin(rr * 0.5 - u.now * 1.6)) * exp(-rr / 24.0);
-    let gl = vec2f(x - 21.0, (w.y - level) * 6.0);
-    sc += vec3f(1.0, 0.76, 0.28) * exp(-dot(gl, gl) / 240.0) * u.night * 0.8;
-    b = mix(b, sc, onFace * inner);
-    let bow = 1.0 - smoothstep(0.5, 1.7, abs(w.y - level + arc));
-    let under = 1.0 - smoothstep(0.6, 2.2, abs(w.y - level + arc + 2.4));
-    let back = 1.0 - smoothstep(0.3, 1.2, abs(w.y - level - arc));
-    b = mix(b, b * 0.62, under * inner * 0.6);
-    b = mix(b, mix(vec3f(0.99, 1.0, 0.97), vec3f(1.0, 0.86, 0.44), u.night), max(bow * 0.9, back * 0.45) * inner);
-
-    // thick foot of the glass
-    let heel = 1.0 - smoothstep(-192.0, -187.0, w.y - el * el * 3.0);
-    b = mix(b, mix(b * 0.74, vec3f(0.72, 0.52, 0.2), u.night * 0.5), heel * 0.7);
-    b = mix(b, vec3f(1.0, 0.97, 0.86), (1.0 - smoothstep(0.4, 1.6, abs(w.y + 189.0 - el * el * 3.0))) * mix(0.6, 0.4, u.night) * inner);
-    o = over(o, vec4f(b, body * mix(mix(0.24, 0.72, rim), 0.9, max(wet, onFace))));
-
-    // twig above the water, then the leaves
-    let bk = bark * (0.86 + 0.24 * n.y);
-    let dt = twig(q);
-    o = over(o, vec4f(bk * mix(0.75, 1.0, smoothstep(0.0, 2.0, -dt)), inside(dt) * step(level, w.y)));
-    let lB = leaf(q, vec2f(230.0, 148.0), vec2f(196.0, 232.0), 22.0, 8.0);
-    o = over(o, vec4f(wash(lB, vec3f(0.1, 0.27, 0.24), vec3f(0.2, 0.4, 0.33), n), inside(lB.x)));
-    let lA = leaf(q, vec2f(190.0, 92.0), vec2f(104.0, 160.0), 25.0, -10.0);
-    o = over(o, vec4f(wash(lA, vec3f(0.09, 0.25, 0.2), vec3f(0.2, 0.41, 0.29), n), inside(lA.x)));
-    let lC = leaf(q, vec2f(272.0, 167.0), vec2f(372.0, 196.0), 22.0, 14.0);
-    o = over(o, vec4f(wash(lC, vec3f(0.12, 0.29, 0.21), vec3f(0.25, 0.44, 0.28), n), inside(lC.x)));
-    let lD = leaf(q, vec2f(206.0, 114.0), vec2f(250.0, 30.0), 17.0, 8.0);
-    o = over(o, vec4f(wash(lD, vec3f(0.08, 0.23, 0.21), vec3f(0.17, 0.36, 0.29), n), inside(lD.x)));
-
-    // away from the lemon, twig and leaves darken at night (the glass has its own light)
-    let near = exp(-max(df, 0.0) / 60.0);
-    let shade = mix(vec3f(1.0), vec3f(0.66, 0.76, 0.78) + vec3f(1.4, 1.0, 0.3) * near, u.night);
-    let leafy = max(max(inside(lA.x), inside(lB.x)), max(max(inside(lC.x), inside(lD.x)), inside(dt) * step(level, w.y)));
-    o = vec4f(mix(o.rgb, o.rgb * shade, leafy), o.a);
-
-    // lines of the glass, over what stands in it
-    let lw = 0.7 + 0.9 * noise(w * 0.07);
-    let right = smoothstep(-34.0, 50.0, x);
-    let ink = mix(vec3f(0.25, 0.41, 0.44), mix(vec3f(0.36, 0.5, 0.5), vec3f(1.0, 0.82, 0.4), clamp(lit * (0.4 + right), 0.0, 1.0)), u.night);
-    let pale = mix(vec3f(0.99, 0.99, 0.96), vec3f(1.0, 0.88, 0.52), u.night);
-    o = over(o, vec4f(ink, (1.0 - smoothstep(lw, lw + 1.1, abs(gd + 1.2))) * 0.85 * body));
-    o = over(o, vec4f(pale, (1.0 - smoothstep(0.3, 1.4, abs(gd + 4.4))) * 0.5 * body));
-    let mx = clamp(x / 20.0, -1.0, 1.0);
-    let lip = abs(abs(w.y - 24.0) - 3.2 * sqrt(1.0 - mx * mx));
-    o = over(o, vec4f(ink, (1.0 - smoothstep(0.4, 1.4, lip)) * 0.65 * body));
-    // unprinted paper for the highlights
-    let rough = (n.x - 0.5) * 3.0;
-    let h1 = sdSegment(w, vec2f(121.0, -170.0), vec2f(121.0, -76.0)) - 2.6 + rough;
-    let h2 = sdSegment(w, vec2f(201.0, -158.0), vec2f(201.0, -84.0)) - 1.3 + rough * 0.6;
-    let h3 = sdSegment(w, vec2f(149.0, -10.0), vec2f(149.0, 12.0)) - 1.5 + rough * 0.5;
-    o = over(o, vec4f(pale, inside(min(h1, h3)) * mix(0.8, 0.35, u.night)));
-    o = over(o, vec4f(pale, inside(h2) * mix(0.5, 0.85, u.night)));
-
-    // the lemon: flat yellow, ochre dots for the shadow, bare paper for the light
-    let r = length(f) / 44.0;
-    let turnAway = smoothstep(16.0, 44.0, 30.0 - f.y * 0.8 + f.x * 0.55 + (n.z - 0.5) * 24.0);
-    let dots = halftone(w, 4.2, 0.5, turnAway * 0.75);
-    var c = mix(vec3f(0.98, 0.83, 0.28), vec3f(0.95, 0.72, 0.2), turnAway * 0.6);
-    c = mix(c, vec3f(0.8, 0.55, 0.13), dots * 0.5);
-    c = mix(c, vec3f(1.0, 0.92, 0.55), smoothstep(0.62, 0.8, n.y) * 0.4);
-    let hl = length((f - vec2f(-14.0, 17.0)) * vec2f(1.0, 0.8)) + (n.x - 0.5) * 7.0;
-    c = mix(c, vec3f(1.0, 0.97, 0.8), (1.0 - smoothstep(7.0, 11.0, hl)) * 0.75);
-    c *= mix(1.0, mix(0.78, 1.0, smoothstep(0.0, 5.0, -df)), 1.0 - u.night);
-    c *= 1.0 - 0.35 * (1.0 - smoothstep(1.0, 9.0, length(f - vec2f(0.0, 43.0))));
-    c = mix(c, vec3f(1.0, 0.86, 0.36) + vec3f(0.0, 0.1, 0.24) * clamp(1.0 - r, 0.0, 1.0), u.night * 0.72);
-    o = over(o, vec4f(c, inside(df)));
-
-    let opened = slice(f, 38.0);
-    o = over(o, vec4f(opened.rgb, opened.a * smoothstep(0.0, 10.0, u.cut * 100.0 - 50.0 - f.x)));
-    return clamp(o, vec4f(0.0), vec4f(1.0));
-  }`;
-
-// A paper tag, tied to the neck of the bottle, for the name of the song.
-const LABEL = `
-  fn paint(p0: vec2f, uv: vec2f) -> vec4f {
-    let p = p0 + vec2f(265.0, -92.0);
-    let v = p - u.at;
-    let q = vec2f(v.x * cos(u.tilt) + v.y * sin(u.tilt), v.y * cos(u.tilt) - v.x * sin(u.tilt));
-    let shape = max(sdBox(q, vec2f(65.0, 38.0), 2.0), (-q.x + abs(q.y) - 88.0) * 0.707);
-    let eye = length(q - vec2f(-53.0, 0.0));
-    let thick = max(sdBox(q - vec2f(2.0, -2.0), vec2f(65.0, 38.0), 2.0), (-q.x + 2.0 + abs(q.y + 2.0) - 88.0) * 0.707);
-    var o = vec4f(0.05, 0.13, 0.15, (1.0 - smoothstep(-6.0, 6.0, length((p - vec2f(300.0, -190.0)) * vec2f(1.0, 9.0)) - 62.0)) * 0.35);
-    let gloom = mix(vec3f(1.0), vec3f(0.93, 0.78, 0.5), u.night);
-    o = over(o, vec4f(vec3f(0.7, 0.62, 0.48) * gloom, inside(thick)));
-    var c = mix(vec3f(0.955, 0.93, 0.86), vec3f(1.0, 0.95, 0.78), u.sun) * (0.93 + 0.08 * paper(q));
-    c = mix(c, vec3f(0.86, 0.78, 0.62), smoothstep(0.55, 0.8, noise(q * 0.045 + vec2f(3.0))) * 0.35);
-    c *= 1.0 + 0.05 * smoothstep(-3.0, 0.0, shape) * step(0.0, q.y);
-    c *= gloom * (1.0 - 0.12 * u.night * smoothstep(30.0, -38.0, q.y));
-    c = mix(c, vec3f(0.96, 0.75, 0.25), inside(abs(eye - 6.0) - 2.2));
-    o = over(o, vec4f(c, inside(shape) * (1.0 - inside(eye - 3.4))));
-    // twine
-    let a = vec2f(177.0, 3.0);
-    let b = vec2f(208.0, -84.0);
-    let e = u.at + vec2f(-53.0 * cos(u.tilt), -53.0 * sin(u.tilt));
-    var s = smin(sdSegment(p, a, b), sdSegment(p, b, e), 5.0) - 1.1;
-    s = min(s, sdSegment(p, vec2f(143.0, 4.0), a) - 1.7);
-    s = min(s, sdSegment(p, a, vec2f(188.0, -13.0)) - 0.9);
-    let twist = 0.82 + 0.3 * step(0.5, fract((p.x + p.y) * 0.22));
-    o = over(o, vec4f(vec3f(0.72, 0.58, 0.38) * twist * mix(1.0, 0.85, u.night), inside(s)));
-    return clamp(o, vec4f(0.0), vec4f(1.0));
-  }`;
-
-// The small lemon, rolling out of its skin; it passes in front of the bottle.
-const ROLL = `
-  fn paint(p: vec2f, uv: vec2f) -> vec4f {
-    let R = 15.0 + 1.6 * u.hov;
-    let q = p - vec2f(0.0, R - 15.0);
-    let th = (u.px + 330.0) / 15.0;
-    let w = vec2f(q.x * cos(th) - q.y * sin(th), q.x * sin(th) + q.y * cos(th));
-    let turn = (atan2(w.y, w.x) + PI) / TAU;
-    var lc = mix(vec3f(0.99, 0.81, 0.25), vec3f(0.98, 0.64, 0.36), smoothstep(0.5, 0.8, noise(w * 0.35 + vec2f(20.0))));
-    lc = mix(lc, vec3f(1.0, 0.95, 0.8), 1.0 - smoothstep(u.progress - 0.03, u.progress, turn));
-    lc = mix(lc, vec3f(0.9, 0.66, 0.27), (1.0 - smoothstep(1.0, 2.6, length(w))) * 0.7);
-    lc *= 1.0 - 0.3 * smoothstep(-2.0, -17.0, q.y - q.x * 0.3);
-    lc += vec3f(0.1) * (1.0 - smoothstep(0.0, 8.0, length(q - vec2f(-4.0, 6.0))));
-    let sh = length((p - vec2f(0.0, -16.0)) * vec2f(1.0, 3.4)) - 15.0;
-    var o = vec4f(0.05, 0.12, 0.14, (1.0 - smoothstep(-6.0, 5.0, sh)) * 0.35);
-    o = over(o, vec4f(lc, inside(length(q) - R)));
-    return clamp(o, vec4f(0.0), vec4f(1.0));
-  }`;
-
-const MARK = `
-  fn paint(p: vec2f, uv: vec2f) -> vec4f {
-    let q = p + (vec2f(noise(p * 0.09), noise(p * 0.09 + vec2f(20.0))) - vec2f(0.5)) * 4.0;
-    let a = atan2(q.y, q.x);
-    let ring = abs(length(q) - 24.0 - a * 0.5) - 1.7;
-    let gap = smoothstep(2.75, 2.95, abs(a));
-    var tri = sdSegment(q, vec2f(-6.0, 10.0), vec2f(-6.0, -10.0));
-    tri = min(tri, sdSegment(q, vec2f(-6.0, -10.0), vec2f(11.0, 0.0)));
-    tri = min(tri, sdSegment(q, vec2f(11.0, 0.0), vec2f(-6.0, 10.0))) - 2.3;
-    let bars = min(sdSegment(q, vec2f(-6.0, 9.0), vec2f(-6.0, -9.0)), sdSegment(q, vec2f(6.0, 9.0), vec2f(6.0, -9.0))) - 2.5;
-    let sign = mix(inside(tri), inside(bars), u.play);
-    let k = max(sign, inside(ring) * (1.0 - gap) * (0.65 + 0.35 * u.hov));
-    return vec4f(u.ink, k * 0.95);
-  }`;
-
-// The other half, traced with a finger while nobody sings.
-const SKETCH = `
-  fn paint(p: vec2f, uv: vec2f) -> vec4f {
-    let q = p + (vec2f(noise(p * 0.035), noise(p * 0.035 + vec2f(20.0))) - vec2f(0.5)) * 4.5;
-    let r = length(q);
-    let a = (atan2(q.y, q.x) + PI) / TAU;
-    let body = smin(length(q * vec2f(1.04, 1.0)) - 70.0, length(q - vec2f(3.0, -73.0)) - 8.0, 16.0);
-    let stroke = min(abs(body) - 2.3, abs(r - 57.0) - 1.4);
-    let s = a * 8.0;
-    let id = floor(s);
-    let spoke = max(abs(fract(s) - 0.5) * TAU / 8.0 * r - 1.9, max(9.0 - r, r - 49.0));
-    let k1 = inside(stroke) * (1.0 - smoothstep(u.draw * 2.0 - 0.01, u.draw * 2.0, a));
-    let k2 = inside(spoke) * step((id + r / 54.0) / 8.0, u.draw * 2.0 - 1.0);
-    let k = max(k1, k2);
-    let rim = 1.0 - smoothstep(0.0, 5.0, min(stroke, spoke));
-    let c = mix(vec3f(0.95, 0.98, 0.97), vec3f(0.11, 0.27, 0.31), k);
-    return vec4f(c, max(k * 0.85, rim * 0.25 * smoothstep(0.9, 1.0, u.draw)) * u.a);
-  }`;
-
-const DRIP = `
-  fn paint(p: vec2f, uv: vec2f) -> vec4f {
-    let y = 45.0 - p.y;
-    let x = p.x + sin(y * 0.11) * 0.8;
-    let body = max(abs(x) - 1.0, max(-y, y - u.len));
-    let head = length(vec2f(x, (y - u.len) * 0.8)) - 2.8;
-    return vec4f(0.05, 0.18, 0.21, max(inside(body) * 0.75, inside(head)) * u.a);
-  }`;
-
-export default function ({ kit }) {
-  const { clamp, lerp } = kit;
-  const song = kit.song;
-  const ramp = (t, a, b) => kit.ease.smooth(clamp((t - a) / (b - a)));
-  const span = (t, [a, b], up, down) => ramp(t, a - 0.5, a + up) * (1 - ramp(t, b, b + down));
-  const isNight = (line) => NIGHTS.some(([a, b]) => line.start >= a - 0.8 && line.start < b);
-  const isSun = (line) => line.start >= SUN[0] - 0.8 && line.start < SUN[1];
-
-  const stage = kit.layer();
-
-  // ==== what comes out over the desktop, all of it behind the thing itself
-  const sunrise = kit.shade(stage, SUNRISE, { uniforms: { sun: 0, size: 1, spin: 0, core: CORE } });
-  const wet = kit.shade(stage, WET, { uniforms: { spill: 0, lem: LEMON } });
-  const glow = kit.shade(stage, GLOW, { x: LEMON[0], y: LEMON[1], w: 330, h: 330, uniforms: { night: 0 } });
-  sunrise.visible = wet.visible = glow.visible = false;
-
-  // segments of the great slice: where each comes to rest, its angle and size
-  const wedges = [
-    [-414, -112, 2.5, 0.95], [-424, 205, 0.8, 0.8], [408, -66, -2.2, 0.95],
-    [424, 74, -1.1, 0.72], [414, 222, -0.5, 0.66],
-  ].map(([x, y, rot, scale], i) => {
-    const mesh = kit.shade(stage, WEDGE, { w: 100, h: 60 });
-    mesh.visible = false;
-    return { mesh, x, y, rot, scale, delay: 0.5 + i * 0.28 };
-  });
-
-  // drops thrown off the pane, landing beside it
-  const bead = kit.canvas(64, 64, (g, w, h) => {
-    g.clearRect(0, 0, w, h);
-    const body = g.createLinearGradient(0, 6, 0, 58);
-    body.addColorStop(0, "#1f454d");
-    body.addColorStop(0.55, "#6f969b");
-    body.addColorStop(1, "#d3e4e2");
-    g.fillStyle = body;
-    g.beginPath();
-    g.arc(32, 32, 26, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = "#fbfffd";
-    g.beginPath();
-    g.ellipse(23, 21, 7, 5, -0.7, 0, Math.PI * 2);
-    g.fill();
-  });
-  let spill = 0;
-  kit.particles(stage, 44, { shape: bead, blend: "normal", size: 10, color: "#ffffff" }, (p, i, m) => {
-    const turn = m.t / (1.7 + kit.hash(i) * 1.4) + kit.hash(i + 50);
-    const k = Math.floor(turn), f = turn - k;
-    const h = (n) => kit.hash(i * 71 + k * 137 + n);
-    const side = i % 2 ? 1 : -1;
-    const x0 = side < 0 ? -282 : 152;
-    const x1 = x0 + side * lerp(45, side < 0 ? 160 : 280, h(1));
-    const y0 = lerp(-70, 180, h(2));
-    const y1 = Math.min(y0 - 50, lerp(-228, -20, h(3)));
-    const a = clamp(f / 0.55), rest = clamp((f - 0.55) / 0.45);
-    p.vx = p.vy = p.vz = 0;
-    p.x = lerp(x0, x1, a);
-    p.y = lerp(y0, y1, a * a) + 28 * Math.sin(Math.PI * a) - rest * rest * 8;
-    p.size = (7 + 8 * h(4)) * (1 + 0.35 * kit.ease.out(clamp(rest * 5)));
-    p.alpha = spill * Math.min(1, f * 10) * (1 - rest * rest) * 0.9;
-  });
-
-  // ==== the thing: sill, window
-  const px = (t) => lerp(X0, X1, clamp(t / song.duration));
-  const sill = kit.shade(stage, SILL, {
-    y: -208, w: 880, h: 90,
-    uniforms: { night: 0, sun: 0, px: X0, lx: LEMON[0], pips: [px(NIGHTS[0][0]), px(NIGHTS[1][0]), px(SUN[0])] },
-  });
-
-  const pane = kit.shade(stage, WINDOW, {
-    x: -62, y: 22, w: 500, h: 450,
-    uniforms: {
-      cream: "#ebe5d4", mist: "#bccbcc", slate: "#8fa6a9",
-      night: 0, sun: 0, size: 1, spin: 0, rain: 1, bridge: 0, breath: 0, after: 0, lem: LEMON, core: CORE,
-    },
-  });
-
-  const sketch = kit.shade(stage, SKETCH, { x: WORDS_X, y: 34, w: 220, h: 190, uniforms: { draw: 0, a: 0 } });
-
-  // ---- how a line is set: two columns, broken at a space or where a phrase begins,
-  // the second one starting lower, as one writes by hand
-  const STEP = 1.05, GAP = 1.95, DROP = 0.8;
-  const layouts = new Map();
-  function layout(line, size) {
-    const key = line.i + ":" + size;
-    if (layouts.has(key)) return layouts.get(key);
-    const chars = Array.from(line.text);
-    const n = chars.length;
-    const blank = (c) => /\s/.test(c);
-    const kana = (c) => /[\u3040-\u309f]/.test(c);
-    let cut = n, best = Infinity;
-    if (n > 7) {
-      for (let i = 2; i < n - 1; i++) {
-        let cost = Math.abs(i - n / 2);
-        if (blank(chars[i])) cost -= 20;
-        else if (kana(chars[i - 1]) && !kana(chars[i])) cost -= 2.5;
-        if (cost < best) { best = cost; cut = i; }
+  // ---- the slice
+  const WAVE = 64, echo = new Float32Array(WAVE), wave = kit.keep(new THREE.DataTexture(new Uint8Array(WAVE * 4), WAVE, 1));
+  wave.minFilter = wave.magFilter = THREE.LinearFilter; wave.needsUpdate = true;
+  const slice = kit.shade(flat, TINT + FRUIT + `
+    const E = vec2f(${RIM[0]}.0, ${RIM[1]}.0);
+    // 1 where the peel has let go of the rim, with a torn edge
+    fn gone(a: f32) -> f32 {
+      let j = 0.004 * (noise(vec2f(a * 260.0, 1.0)) - 0.5);
+      return clamp(smoothstep(u.right.x - 0.002, u.right.x + 0.002, a + j) * smoothstep(u.right.y + 0.002, u.right.y - 0.002, a + j) + smoothstep(u.left.x - 0.002, u.left.x + 0.002, a + j) * smoothstep(u.left.y + 0.002, u.left.y - 0.002, a + j), 0.0, 1.0);
+    }
+    fn paint(p0: vec2f, uv: vec2f) -> vec4f {
+      let light = normalize(vec3f(-0.50, 0.62, 0.60));
+      var p = p0;
+      // drops running down the cut bend what is behind them
+      var d = array<vec4f, 4>(u.d0, u.d1, u.d2, u.at);
+      var drop = vec4f(0.0); var trail = 0.0;
+      for (var i = 0; i < 4; i++) {
+        let q = p0 - d[i].xy; let s = max(d[i].z, 0.01);
+        let v = vec2f(q.x * (1.0 + 0.22 * clamp(q.y / s, -1.0, 2.0) * step(f32(i), 2.5)), select(q.y, q.y * 0.72, q.y > 0.0 && i < 3)) / s;
+        if (length(v) < 1.0 && d[i].z > 0.6) { drop = vec4f(v, 1.0, f32(i)); p = d[i].xy + q * (0.30 + 0.5 * dot(v, v)) * -0.9; }
+        let w = 0.24 * s * (0.6 + 0.6 * noise(vec2f(q.y * 0.16, f32(i)))) * smoothstep(d[i].w, d[i].w * 0.75, q.y) * step(0.0, q.y) * step(f32(i), 2.5);
+        trail = max(trail, smoothstep(w + 0.7, w - 0.7, abs(q.x + 1.6 * sin(q.y * 0.045 + f32(i)))) * step(0.3, w));
       }
-    }
-    const cols = [[], []];
-    chars.forEach((c, i) => { if (!blank(c)) cols[i < cut ? 0 : 1].push(i); });
-    const two = cols[1].length > 0;
-    const rows = Math.max(cols[0].length, two ? cols[1].length + DROP : 0, 1);
-    const height = rows * STEP * size;
-    const spots = chars.map(() => null);
-    cols.forEach((list, col) => list.forEach((i, row) => {
-      spots[i] = {
-        x: two ? (0.5 - col) * GAP * size : 0,
-        y: height / 2 - (row + 0.5 + col * DROP) * STEP * size,
-        col, last: row === list.length - 1,
-      };
-    }));
-    const made = { spots, height };
-    layouts.set(key, made);
-    return made;
-  }
+      let r = length(p); let a = turn(p); let bare = gone(a); let R0 = rim(a) - 8.5 * bare;
 
-  // ---- drips under the written columns, never past the foot of the pane
-  const COLS = 2;
-  const drips = Array.from({ length: COLS * 2 }, () => {
-    const mesh = kit.shade(stage, DRIP, { w: 14, h: 90, uniforms: { len: 0, a: 0 } });
-    mesh.visible = false;
-    return { mesh, seen: -1 };
-  });
+      // the cut face
+      let at = p / ${HALF * 2}.0 + 0.5; let e = 0.36 / 1280.0;
+      let one = 0.25 * (tex.bends(at + vec2f(e, 2.0 * e)) + tex.bends(at + vec2f(-2.0 * e, e)) + tex.bends(at + vec2f(-e, -2.0 * e)) + tex.bends(at + vec2f(2.0 * e, -e)));
+      let two = tex.times(at);
+      var n = vec3f((one.xy * 2.0 - 1.0) * (1.0 - 0.75 * trail), 0.0); n.z = sqrt(max(1.0 - dot(n.xy, n.xy), 0.05));
+      let white = two.g; let zest = two.b; let flesh = step(0.5, 1.0 - max(white, zest));
+      // how far the light has come: sac by sac in the flesh, softly in the white, a little of it round the corner at twelve
+      let corner = smoothstep(-13.0, 9.0, 14.0 * (noise(p * 0.035) - 0.5) + r * sin(clamp(select(a, a - 1.0, a > 0.5) * TAU, -1.5, 1.5))); let round = smoothstep(0.90, 0.985, u.lit);
+      let soft = smoothstep(a - 0.035, a + 0.035, u.lit * 1.07 - 0.035) * mix(1.0, max(corner, round), step(a, 0.25)) + corner * step(0.75, a) * smoothstep(0.0, 0.02, u.lit) * (1.0 - round);
+      let when = mix(a, two.r, flesh);
+      let on = mix(clamp(soft, 0.0, 1.0), smoothstep(when - 0.002, when + 0.014, u.lit), flesh);
+      let fresh = on * exp(-max(u.lit - when, 0.0) * 26.0);
+      let spill = (1.0 - on) * exp(-max(when - u.lit, 0.0) * 30.0) * 0.22;
+      // a small lamp in the middle never goes out; the bass travels outwards from it
+      let beat = tex.wave(vec2f(clamp(r / ${R}.0, 0.01, 0.99), 0.5)).x;
+      let ember = (0.60 + 0.35 * beat) * exp(-max(r - 24.0, 0.0) / (32.0 + 30.0 * beat)) + u.flood * (0.42 - 0.16 * smoothstep(40.0, 200.0, r));
+      let lamp = 0.86 + 0.34 * exp(-r * r / 12000.0) - 0.12 * smoothstep(120.0, 214.0, r) + 0.10 * u.flood + 0.08 * u.whole;
+      let L = mix(max(on * (lamp + 0.16 * fresh + 0.16 * beat), spill + ember), 0.90 + 0.12 * beat, smoothstep(44.0, 24.0, r));
+      let diff = clamp(dot(n, light), 0.0, 1.0);
+      let x = mix(one.b, mix(0.10 + 0.87 * one.b, 0.24 + 0.74 * one.b, u.whole), flesh) * L;
+      var c = ramp(x + 0.05 + 0.10 * diff);
+      c = mix(c, chalk(x * 0.94 + 0.16 + 0.19 * diff), white);
+      c = mix(c, ramp(x * 0.9 + 0.22 + 0.24 * diff), zest);
+      // wet: a window up on the left stands in every sac
+      let m = reflect(vec3f(0.0, 0.0, -1.0), normalize(vec3f(n.xy + u.look * 0.05, n.z)));
+      let win = exp(-pow((m.x + 0.47) / 0.18, 2.0) - pow((m.y - 0.56) / 0.22, 2.0));
+      c = mix(c, vec3f(1.0, 0.985, 0.88), win * mix(mix(0.62, 0.85, on), 0.06, max(white, zest)));
+      c += vec3f(1.0, 0.97, 0.70) * trail * 0.10;
 
-  function drip(spot, s) {
-    if (!spot.last) return;
-    const times = s.line.chars[s.i];
-    const since = s.m.t - (times ? times.end : s.line.end);
-    if (since <= 0) return;
-    const k = s.text.scale.x;
-    const top = s.text.position.y + (spot.y - 18) * k;
-    const room = top + 156;
-    if (room < 6) return;
-    const d = drips[(s.line.i % 2) * COLS + spot.col];
-    d.seen = s.m.now;
-    d.mesh.position.x = s.text.position.x + spot.x * k + (s.seed - 0.5) * 12;
-    d.mesh.position.y = top - 45;
-    d.mesh.set({ len: Math.min(room, 4 + (14 + s.seed * 24) * (1 - Math.exp(-since / 1.4))), a: 1 - s.leave });
-  }
+      // the button: pressed into the white middle
+      let s0 = p / (1.0 + 0.10 * u.over);
+      let s1 = vec2f(s0.x - 2.0, abs(s0.y)); let k0 = max(dot(s1, vec2f(0.5, 0.866)), -s1.x) - 7.6;
+      let tri = select(k0, min(sdSegment(s1, vec2f(-7.6, 0.0), vec2f(-7.6, 13.2)), sdSegment(s1, vec2f(-7.6, 13.2), vec2f(15.2, 0.0))), k0 > 0.0) - 1.2;
+      let bars = min(sdBox(s0 - vec2f(-7.6, 0.0), vec2f(4.6, 14.0), 0.8), sdBox(s0 - vec2f(7.6, 0.0), vec2f(4.6, 14.0), 0.8));
+      let sign = mix(tri, bars, u.go) + 0.7 * (noise(p * 0.5) - 0.5);
+      let dent = smoothstep(3.0, 0.0, sign) * smoothstep(-1.0, 0.6, sign);
+      c = mix(c, c * (1.0 + 0.22 * dot(normalize(s0 + 0.001), vec2f(0.5, -0.7))), dent);
+      c = mix(c, vec3f(0.115, 0.095, 0.012) * (0.85 + 0.5 * noise(p * 0.9)), smoothstep(0.6, -0.6, sign));
 
-  // ---- words wiped into the fog
-  kit.lyrics(stage, {
-    font: "hand", weight: 700, size: 42, vertical: true, max: 352, spacing: 0.04, lineHeight: 1.45,
-    color: "#2c5960", sungColor: "#08262c", outline: 1.5, outlineColor: "#eef7f4",
-    lead: 0.5, tail: 0.6, hold: 1.8,
-    place(text, line) {
-      const big = isSun(line);
-      text.scale.setScalar(Math.min(big ? 1.15 : 1, WORDS_H / layout(line, 42).height));
-      text.position.x = WORDS_X + (big ? 0 : (kit.hash(line.i + 3) - 0.5) * 18);
-      text.position.y = WORDS_Y;
-    },
-  }, (c, s) => {
-    const spot = layout(s.line, 42).spots[s.i];
-    if (isNight(s.line) || !spot) { c.alpha = 0; return; }
-    const a = kit.ease.out(clamp(s.enter * 1.8 - (s.i / s.n) * 0.8));
-    c.x = spot.x - c.home.x + (s.seed - 0.5) * 3;
-    c.y = spot.y - c.home.y + (1 - a) * 7 - s.leave * s.leave * 10;
-    c.rot = (s.seed - 0.5) * 0.07;
-    c.scale = 0.94 + 0.06 * a + 0.05 * Math.sin(Math.PI * s.sung);
-    c.alpha = a * (1 - s.leave);
-    drip(spot, s);
-  });
+      // the peel round the side, or the white under it
+      let A = dot(E, E); let B = dot(p, E); let q = B * B - A * (dot(p, p) - R0 * R0);
+      let k = clamp((B - sqrt(max(q, 0.0))) / A, 0.0, 1.0); let out = normalize(p - E * k); let b = turn(out);
+      let hide = tex.pores(vec2f(fract(b + 0.2) * 1.5, k * ${(DEPTH / 64).toFixed(3)} + 0.1));
+      let along = vec2f(out.y, -out.x);
+      let bump = normalize(vec3f(out * 0.96 + along * (hide.x * 2.0 - 1.0) * 0.9, 0.28 + (hide.y * 2.0 - 1.0) * 0.5));
+      let shine = smoothstep(b - 0.03, b + 0.03, u.lit) * 0.20;
+      let w = clamp(dot(bump, light), 0.0, 1.0);
+      let bare2 = gone(b);
+      var side = ramp(0.20 + 0.50 * w + shine + 0.16 * (hide.z - 0.5) - 0.10 * k) + vec3f(1.0, 0.97, 0.75) * pow(clamp(dot(reflect(-light, bump), vec3f(0.25, 0.1, 0.96)), 0.0, 1.0), 20.0) * 0.5;
+      side = mix(side, chalk(0.50 + 0.40 * clamp(dot(vec3f(out, 0.3), light), 0.0, 1.0) + shine * 0.8 + 0.18 * (fbm(vec2f(b * 700.0, k * 9.0), 3) - 0.5) - 0.12 * k), bare2);
+      let hull = length(p - E * clamp(dot(p, E) / A, 0.0, 1.0)) - R0;
+      let face = r - R0;
+      let cover = inside(face);
+      c = mix(side * (1.0 - 0.35 * smoothstep(3.0, 0.0, face)), c, cover);
+      var o = vec4f(c, max(cover, inside(hull)));
 
-  // ---- words of light on the dark pane
-  kit.lyrics(stage, {
-    font: "hand", weight: 700, size: 45, vertical: true, max: 380, spacing: 0.04, lineHeight: 1.45,
-    color: "#d5e3d6", sungColor: "#ffe04a", outline: 1.5, outlineColor: "#0a1e23",
-    glow: 0.25, glowColor: "#f7b52c", lead: 0.5, tail: 0.6, hold: 1.8,
-    place(text, line) {
-      text.scale.setScalar(Math.min(1.05, WORDS_H / layout(line, 45).height));
-      text.position.x = WORDS_X + (kit.hash(line.i + 3) - 0.5) * 14;
-      text.position.y = WORDS_Y;
-    },
-  }, (c, s) => {
-    const spot = layout(s.line, 45).spots[s.i];
-    if (!isNight(s.line) || !spot) { c.alpha = 0; return; }
-    const a = kit.ease.out(clamp(s.enter * 1.8 - (s.i / s.n) * 0.8));
-    const fall = clamp(s.leave * 1.5 - s.seed * 0.5);
-    c.x = spot.x - c.home.x;
-    c.y = spot.y - c.home.y + (1 - a) * 12 - fall * fall * 40;
-    c.rot = (s.seed - 0.5) * 0.05;
-    c.scale = 1 + 0.09 * Math.sin(Math.PI * s.sung);
-    c.sy = 1 + fall * 0.5;
-    c.alpha = a * (1 - fall);
-  });
+      // juice gathers under the slice, hangs and falls
+      var f = array<vec4f, 3>(u.f0, u.f1, u.f2);
+      for (var i = 0; i < 3; i++) {
+        let s = max(f[i].z, 0.01); let v = vec2f(p0.x - f[i].x, (p0.y - f[i].y) * select(1.0, 0.70, p0.y > f[i].y)) / s;
+        let joined = smin((length(v) - 1.0) * s, hull + 1.5, 8.0 * f[i].w + 0.01);
+        let wet = smoothstep(0.6, -0.6, joined) * step(0.5, f[i].z) * step(length(v), 2.6) * step(-0.8, hull);
+        let j = juice(v * min(1.0, 0.84 / max(length(v), 0.001)), 0.62);
+        o = over(o, vec4f(j.rgb, wet * max(j.a, 0.85)));
+      }
 
-  const mark = kit.shade(stage, MARK, { x: -231, y: -121, w: 76, h: 76, uniforms: { ink: "#10323a", hov: 0 } });
+      // the drop itself
+      if (drop.z > 0.5) {
+        let j = juice(drop.xy, 0.62);
+        let edge = smoothstep(1.0, 0.86, length(drop.xy));
+        o = vec4f(mix(o.rgb, mix(c, j.rgb, select(0.55, 0.94, drop.w > 2.5)), edge), max(o.a, edge * step(2.5, drop.w)));
+      }
+      return o;
+    }`, { w: 500, h: 540, x: CX, y: CY, uniforms: { f0: [0, 0, 0, 0], f1: [0, 0, 0, 0], f2: [0, 0, 0, 0], lit: 0, flood: 0, whole: 0, go: 0, over: 0, look: [0, 0], right: [2, 2], left: [2, 2], d0: [0, 0, 0, 0], d1: [0, 0, 0, 0], d2: [0, 0, 0, 0], at: [0, 0, 0, 0] }, textures: { bends, times, pores, wave } });
 
-  // ==== in front of the window: bottle, tag, rolling lemon
-  const bottle = kit.shade(stage, BOTTLE, {
-    x: 260, y: 25, w: 400, h: 470,
-    uniforms: { night: 0, sun: 0, cut: 0, lem: LEMON, sway: [0, 0] },
-  });
-
-  const label = kit.shade(stage, LABEL, {
-    x: 265, y: -92, w: 260, h: 220,
-    uniforms: { night: 0, sun: 0, at: TAG, tilt: TILT },
-  });
-  const onTag = (text, x, y, widest) => {
-    if (text.w > widest) text.scale.setScalar(widest / text.w);
-    text.position.x = TAG[0] + x * Math.cos(TILT) - y * Math.sin(TILT);
-    text.position.y = TAG[1] + x * Math.sin(TILT) + y * Math.cos(TILT);
-    text.rotation.z = TILT;
+  // the maker's note, once, along the white of the peel
+  const NOTE = { size: 12.5, font: "mincho", weight: 600, spacing: 0.10, color: "#1a1503" };
+  const sign = kit.text(flat, " ", NOTE);
+  sign.position.set(CX, CY, 0);
+  const inscribe = (s) => {
+    sign.set(s);
+    const q = 193.2, k = Math.min(1, 280 / sign.w), middle = -0.79;
+    for (const c of sign.chars) { const a = middle + (c.home.x * k) / q; c.when = 1 + a / TAU; c.x = q * Math.sin(a) - c.home.x; c.y = q * Math.cos(a) - c.home.y; c.rot = -a; c.scale = k; }
   };
-  onTag(kit.text(stage, song.title, { font: "didot", italic: true, size: 33, color: "#10323a" }), 9, 10, 96);
-  onTag(kit.text(stage, song.artist, { font: "mincho", weight: 600, size: 15, spacing: 0.18, color: "#10323a" }), 9, -17, 96);
 
-  const roll = kit.shade(stage, ROLL, { x: X0, y: -188, w: 60, h: 50, uniforms: { px: X0, hov: 0 } });
+  // ---- the peel: in a chorus it lets go of the rim and hangs down in a long curl. A strip with two faces and two edges.
+  const N = 150;
+  const curl = (mirror) => {
+    const g = new THREE.BufferGeometry(), pos = new Float32Array((N + 1) * 8 * 3), uv = new Float32Array((N + 1) * 8 * 2), idx = [];
+    for (let i = 0; i <= N; i++) for (let f = 0; f < 4; f++) for (let e = 0; e < 2; e++) { const v = i * 8 + f * 2 + e; uv[v * 2] = i / N; uv[v * 2 + 1] = f + (e ? 0.98 : 0.02); }
+    for (let i = 0; i < N; i++) for (let f = 0; f < 4; f++) { const a = i * 8 + f * 2, b = a + 8; idx.push(a, b, a + 1, a + 1, b, b + 1); }
+    g.setAttribute("position", new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute("uv", new THREE.BufferAttribute(uv, 2)); g.setIndex(idx);
+    const frame = kit.keep(new THREE.DataTexture(new Uint16Array((N + 1) * 3 * 4), N + 1, 3, THREE.RGBAFormat, THREE.HalfFloatType));
+    frame.minFilter = frame.magFilter = THREE.LinearFilter;
+    const mesh = kit.shade(flat, TINT + `
+      fn paint(p: vec2f, uv: vec2f) -> vec4f {
+        let f = floor(uv.y); let v = uv.y - f; let x = (uv.x * ${N}.0 + 0.5) / ${N + 1}.0; let s = uv.x * u.long;
+        let N0 = tex.frame(vec2f(x, 0.1667)).xyz; let T = tex.frame(vec2f(x, 0.5)).xyz; let B = tex.frame(vec2f(x, 0.8333)).xyz;
+        let light = normalize(vec3f(-0.50, 0.62, 0.60)); let eye = normalize(vec3f(0.42, 0.18, 0.89));
+        let hide = tex.pores(vec2f(clamp(s / 768.0, 0.0, 1.0), 0.08 + v * 0.6));
+        let n = normalize(N0 + T * (hide.x * 2.0 - 1.0) * 0.8 + B * (hide.y * 2.0 - 1.0) * 0.8);
+        let w = dot(n, light);
+        let zest = ramp(0.40 + 0.34 * max(w, 0.0) - 0.16 * max(-w, 0.0) + 0.18 * (hide.z - 0.5)) + vec3f(1.0, 0.97, 0.75) * pow(clamp(dot(reflect(-light, n), eye), 0.0, 1.0), 22.0) * 0.75;
+        let fibre = fbm(vec2f(s * 0.10, v * 9.0), 3) + 0.4 * noise(vec2f(s * 0.7, v * 24.0));
+        let b = -dot(N0, light);
+        let white = chalk(0.68 + 0.26 * max(b, 0.0) - 0.16 * max(-b, 0.0) + 0.17 * (fibre - 0.7) - 0.12 * pow(abs(v * 2.0 - 1.0), 4.0));
+        // the edge: a thin line of peel, then the white
+        let t = select(v, 1.0 - v, f > 2.5); let cut = mix(ramp(0.52), chalk(0.70 + 0.2 * (fibre - 0.7)), smoothstep(0.25, 0.42, t));
+        return vec4f(select(select(cut, white, f > 1.5 && f < 2.5), zest, f < 0.5), 1.0);
+      }`, { geometry: g, depth: true, uniforms: { long: 1 }, textures: { pores, frame } });
+    mesh.visible = false;
+    const half = THREE.DataUtils.toHalfFloat, data = frame.image.data;
+    /** a0: where the peel was cut, a1: where it still holds (radians from the top, outwards); lift, aim: which way it grows at first, and at its end; arch: how slowly it bends (px) */
+    return { mesh, hang(a0, a1, lift, aim, arch, sway, spring) {
+      const free = R * (a1 - a0) * 1.95, long = Math.max(free, 1), step = long / N;
+      let x = CX + R * Math.sin(a1), y = CY + R * Math.cos(a1), a = Math.atan2(Math.sin(a1), -Math.cos(a1)), phi = 0;
+      const ax = [x, y], n = [0, 0, 0], t = [0, 0, 0], c = [0, 0, 0], last = [0, 0, 0];
+      let first = true;
+      for (let i = 0; i <= N; i++) {
+        const s = i * step, bend = ease.smooth((s - 26) / 130), tip = clamp((long - s) / 70), rho = (31 - 9 * (1 - tip)) * bend * clamp(long / 260), om = (bend * (1 + 0.35 * (1 - tip)) * spring) / 38;
+        a += ((lerp(lift, aim, ease.smooth((s - 90) / 170)) + sway - Math.max(0, ax[1] - 105) / 60 - Math.max(0, ax[0] - 338) / 34 - a) * step) / arch;
+        const fwd = Math.sqrt(Math.max(0.12, 1 - (rho * om) ** 2)), dx = Math.cos(a), dy = Math.sin(a), ux = dy, uy = -dx, cs = Math.cos(phi), sn = Math.sin(phi);
+        c[0] = ax[0] + rho * cs * ux; c[1] = ax[1] + rho * cs * uy; c[2] = -DEPTH / 2 + rho * sn;
+        n[0] = cs * ux; n[1] = cs * uy; n[2] = sn;
+        if (first) { t[0] = dx; t[1] = dy; t[2] = 0; first = false; } else { let q = 0; for (let k = 0; k < 3; k++) { t[k] = c[k] - last[k]; } q = t[0] * n[0] + t[1] * n[1] + t[2] * n[2]; for (let k = 0; k < 3; k++) t[k] -= q * n[k]; const m = Math.hypot(t[0], t[1], t[2]) || 1; for (let k = 0; k < 3; k++) t[k] /= m; }
+        last[0] = c[0]; last[1] = c[1]; last[2] = c[2];
+        const b = [t[1] * n[2] - t[2] * n[1], t[2] * n[0] - t[0] * n[2], t[0] * n[1] - t[1] * n[0]];
+        const w = (DEPTH / 2) * lerp(1, 0.72, bend) * Math.sqrt(clamp((long - s) / 46)) * (1 + 0.06 * Math.sin(s * 0.09)), th = 5.5 * clamp((long - s) / 30 + 0.25);
+        const put = (v, e, k) => { const X = c[0] + b[0] * w * e - n[0] * th * k, Y = c[1] + b[1] * w * e - n[1] * th * k, Z = c[2] + b[2] * w * e - n[2] * th * k; pos[v * 3] = (mirror ? 2 * CX - X : X) - (Z * RIM[0]) / DEPTH; pos[v * 3 + 1] = Y - (Z * RIM[1]) / DEPTH; pos[v * 3 + 2] = Z; };
+        const v = i * 8;
+        put(v, 1, 0); put(v + 1, -1, 0); put(v + 2, 1, 0); put(v + 3, 1, 1); put(v + 4, 1, 1); put(v + 5, -1, 1); put(v + 6, -1, 1); put(v + 7, -1, 0);
+        [n, t, b].forEach((q, row) => { const o = (row * (N + 1) + i) * 4; data[o] = half(mirror ? -q[0] : q[0]); data[o + 1] = half(q[1]); data[o + 2] = half(q[2]); });
+        ax[0] += dx * fwd * step; ax[1] += dy * fwd * step; phi += om * step;
+      }
+      g.attributes.position.needsUpdate = true; frame.needsUpdate = true; mesh.set({ long });
+    } };
+  };
+  const right = curl(false), left = curl(true);
 
-  const clock = kit.text(stage, "0:00", { font: "didot", weight: 700, size: 17, x: -346, y: -225, color: "#10292f" });
-  const total = kit.text(stage, kit.time(song.duration), { font: "didot", weight: 700, size: 17, x: 356, y: -225, color: "#10292f" });
+  // ---- oil bursts from the peel where it bends: a fine spray over the desk
+  const drop = kit.canvas(64, 64, (g) => {
+    const body = g.createRadialGradient(40, 42, 3, 32, 32, 30);
+    body.addColorStop(0, "#fffbd0"); body.addColorStop(0.35, "#ffe83a"); body.addColorStop(0.75, "#e0ac05"); body.addColorStop(1, "#8a6603");
+    g.fillStyle = body; g.beginPath(); g.arc(32, 32, 30, 0, 7); g.fill();
+    g.fillStyle = "#fffef2"; g.beginPath(); g.ellipse(22, 21, 7, 4.6, -0.7, 0, 7); g.fill();
+  }, 2);
 
-  kit.controls({
-    play: { x: -231, y: -121, r: 31 },
-    seek: { from: [X0, -198], to: [X1, -198], reach: 20 },
+  const spray = 260;
+  /** how far the peel has let go at a time (0 to 1) */
+  const opened = (c, t) => ease.inOut((t - c.start) / Math.min(7, (c.end - c.start) * 0.5)) * (1 - ease.inOut((t - c.end) / 2.2));
+  kit.particles(flat, spray, { shape: drop, blend: "add" }, (p, i, m) => {
+    const L = 0.8 + 0.9 * hash(i * 1.3), k = Math.floor((m.t - i * 0.37) / L), born = k * L + i * 0.37, age = m.t - born, c = choruses.find((x) => born >= x.start + 0.1 && born < x.end - 0.2), h = (n) => hash(k * 17.1 + i * 3.3 + n);
+    p.alpha = 0;
+    if (!c || h(0) > big(c) + 0.1) return;
+    // most of it where the peel is just tearing off, the rest anywhere round the rim
+    const size = big(c), side = size === 1 && i % 2 ? -1 : 1, at = i % 5 < 3 ? side * lerp(side > 0 ? 0.62 : 0.95, side > 0 ? lerp(1.25, 1.93, size) : 1.78, opened(c, born)) : h(1) * TAU, way = at + (h(2) - 0.5) * 1.5, v = (150 + 520 * h(3) ** 2) * (0.7 + 0.5 * size), T = 0.42, e = Math.exp(-age / T), g = 260;
+    const vx = Math.sin(way) * v * e, vy = Math.cos(way) * v * e - g * age;
+    p.x = CX + Math.sin(at) * (R + 4) + Math.sin(way) * v * T * (1 - e); p.y = CY + Math.cos(at) * (R + 4) + Math.cos(way) * v * T * (1 - e) - 0.5 * g * age * age;
+    p.size = (1.6 + 5.4 * h(4) ** 4) * (1 - 0.3 * age / L); p.stretch = 1 + Math.min(1.6, Math.hypot(vx, vy) / 260) * (p.size < 3.4 ? 1 : 0.2); p.rot = Math.atan2(vy, vx) - Math.PI / 2;
+    p.alpha = clamp(age * 20) * clamp((L - age) * 5) * clamp((446 - Math.abs(p.x)) / 14) * clamp((248 - Math.abs(p.y)) / 14);
   });
 
-  const turn = ([x, y], [cx, cy], a) => [
-    cx + (x - cx) * Math.cos(a) - (y - cy) * Math.sin(a),
-    cy + (x - cx) * Math.sin(a) + (y - cy) * Math.cos(a),
-  ];
+  // ---- the words: a mourning ribbon, black satin, unrolled across the slice for every line
+  const front = kit.layer(), wordless = !song.lines.length && !!song.title;
+  // a song without words: its title is what the ribbon carries
+  const lines = wordless ? [{ i: 0, text: song.title, start: 0.6, end: song.duration + 60 }] : song.lines;
+  const RIBBON = `
+    fn mid(x: f32) -> f32 { let o = max(abs(x) - 200.0, 0.0); return 2.2 * sin(x * 0.012 + u.now * 0.55 + u.seed) - o * o * 0.00055 + o * 0.030 * sin(x * 0.019 - u.now * 0.8 + u.seed * 1.7); }
+    // the cloth: taut over the slice, in soft folds beyond it
+    fn cloth(q: vec2f) -> f32 {
+      let far = smoothstep(130.0, 380.0, abs(q.x)); let n = noise(vec2f(q.x * 0.008 + u.seed * 3.0, 4.0)); let k = noise(vec2f(q.x * 0.013 + 40.0, u.seed));
+      return (2.6 + 9.5 * far) * sin(q.x * 0.026 + 0.75 * q.y + 3.0 * n + u.now * 0.40) + (0.9 + 3.4 * far) * sin(q.x * 0.058 - 1.05 * q.y + 3.0 * k - u.now * 0.55) - 5.0 * q.y * q.y + 1.2 * far * sin(q.y * 5.0 + q.x * 0.018 + u.seed);
+    }
+    fn satin(q: vec2f, y: f32) -> vec3f {
+      let h = cloth(q); let hx = (cloth(q + vec2f(1.5, 0.0)) - h) / 1.5; let hy = (cloth(q + vec2f(0.0, 0.03)) - h) / (0.03 * ${RH}.0);
+      // long threads: the shine runs in bands across them
+      let T = normalize(vec3f(1.0, 0.0, hx)); let d = dot(T, normalize(vec3f(-0.34, 0.34, 1.0))); let k = max(1.0 - d * d, 0.0);
+      let up = clamp(0.62 - hy * 1.9, 0.12, 1.5);
+      let row = floor(y / 2.1); let thread = 0.5 + 0.5 * cos(y * TAU / 2.1); let run = fract(q.x / 13.0 + row * 0.38 + 0.2 * hash1(row));
+      let weave = (0.70 + 0.30 * thread) * (0.84 + 0.16 * smoothstep(0.0, 0.12, run) * smoothstep(1.0, 0.86, run));
+      return vec3f(0.034, 0.030, 0.020) + vec3f(0.56, 0.515, 0.335) * (pow(k, 40.0) * 0.72 + pow(k, 7.0) * 0.23) * up * weave;
+    }
+    fn paint(p: vec2f, uv: vec2f) -> vec4f {
+      let y = p.y - mid(p.x);
+      let loose = smoothstep(200.0, 430.0, abs(p.x));
+      let edge = ${RH}.0 * (1.0 - loose * (0.04 + 0.12 * noise(vec2f(p.x * 0.017 + u.seed, 1.0 + step(0.0, y) * 7.0))));
+      let v = clamp(abs(y) / edge, 0.0, 1.0); let q = vec2f(p.x, y / ${RH}.0);
+      // the left end is torn across, the right one cut to a swallow's tail; both are frayed
+      let lane = floor(y / 1.3); let hair = hash21(vec2f(lane, u.seed)); let wild = 2.5 * sin(p.x * 0.35 + lane);
+      let e0 = p.x - u.ends.x - 15.0 * (q.y + 1.0) - 5.0 * noise(vec2f(q.y * 3.0, u.seed)); let e1 = u.ends.y - 32.0 * (1.0 - v) - p.x;
+      let threads = smoothstep(0.35, 0.65, 0.5 + 0.5 * cos((y + 0.25 * wild) * TAU / 1.3));
+      let tail = max(smoothstep(-0.6, 0.6, min(e0, e1)), max(smoothstep(-0.6, 0.6, e0 + 13.0 * pow(hair, 2.5)) * step(e0, 0.0), smoothstep(-0.6, 0.6, e1 + 6.0 * pow(hair, 3.0)) * step(e1, 0.0)) * threads);
+      let body = smoothstep(0.6, -0.6, abs(y) - edge - 0.22 * sin(p.x * 2.4));
+      // unrolled from the left; taken up again from the left
+      let from0 = u.span.x; let tip = u.span.y;
+      let there = smoothstep(0.7, -0.7, p.x - tip) * smoothstep(-0.7, 0.7, p.x - from0);
+      var c = satin(q, y);
+      // the woven border: ribbed, and it catches the light
+      let rib = 0.5 + 0.5 * cos(p.x * TAU / 2.4); let rim0 = smoothstep(edge - 3.6, edge - 2.8, abs(y));
+      c = mix(c, c * 0.7 + vec3f(0.150, 0.136, 0.084) * (0.5 + 0.7 * rib) * (0.75 + 0.6 * step(0.0, y)), rim0 * 0.85);
+      c = c * (1.0 - 0.5 * smoothstep(1.8, 0.4, abs(abs(y) - edge + 4.6)));
+      c = c * (0.55 + 0.45 * smoothstep(0.0, 26.0, tip - p.x));
+      var o = vec4f(c, body * tail * there);
+      // the roll it comes from, and goes back to
+      for (var i = 0; i < 2; i++) {
+        let at = select(from0, tip, i == 0); let big = max(select(u.rolls.x, u.rolls.y, i == 0), 0.1); let on = step(3.0, big) * smoothstep(3.0, 6.0, big);
+        let x = (p.x - at) / big; let d = max(abs(x) - 1.0, (abs(y) - ${RH + 1}.5) / big);
+        let g = exp(-pow((x + 0.42) / 0.20, 2.0)) * 0.48 + exp(-pow((x - 0.58) / 0.12, 2.0)) * 0.14;
+        o = over(o, vec4f(vec3f(0.030, 0.027, 0.018) + vec3f(0.62, 0.57, 0.38) * g * (0.8 + 0.2 * cos(y * TAU / 2.1)), smoothstep(0.7 / big, -0.7 / big, d) * on));
+      }
+      // its shadow on the slice
+      let c0 = rot(p, u.tilt) + vec2f(0.0, ${RY}.0) - vec2f(${CX + 8}.0, ${CY + 3}.0);
+      let onto = smoothstep(${R + 8}.0, ${R - 2}.0, length(c0)) * smoothstep(-6.0, 14.0, tip - p.x) * smoothstep(-6.0, 14.0, p.x - from0);
+      let fall = exp(-max(abs(y + 6.0) - ${RH}.0, 0.0) / 7.0) * 0.62 * onto;
+      return over(vec4f(0.05, 0.04, 0.0, fall), o);
+    }`;
+  const cloth = { h: 200, y: RY, w: 960, uniforms: { ends: [-400, 400], span: [-500, 500], rolls: [0, 0], seed: 0, tilt: 0 } };
+  const under = kit.shade(front, RIBBON, cloth), band = kit.shade(front, RIBBON, cloth);
 
-  let shown = "", bloomWas = -1, hovPlay = 0, hovSeek = 0;
+  const LEAD = 0.45, HOLD = 1.5, SIZE = 46, MAX = 742;
+  /** as wide as its words need, and always well past the slice on both sides */
+  const fit = (w) => Math.min(clamp(640 / w, 1, 1.17), MAX / w);
+  const ends = (l) => { const wide = [...l.text].reduce((a, c) => a + (c.charCodeAt(0) < 256 ? 0.55 : 1) * SIZE * 1.03, 0), w = (wide * fit(wide)) / 2, k = hash(l.i + 0.5) * 22; return [-clamp(w + 74, 366 + k, 438), clamp(w + 74, 388 - k, 438)]; };
+  const tilt = (l) => (hash(l.i * 1.7 + 3) - 0.5) * 0.05, seedOf = (l) => (l.i * 1.9) % 6.2;
+  const laid = (l) => ({ ends: ends(l), seed: seedOf(l), tilt: tilt(l) });
+  /** which line has the ribbon, how far it is unrolled, how much of it is taken up again: all from the song's time */
+  const ribbon = (t) => {
+    let l = null;
+    for (const x of lines) { if (x.start - LEAD > t) break; l = x; }
+    if (!l) return { l, drawn: 0, gone: 0 };
+    const next = lines[l.i + 1], leaves = !next || next.start - l.end > HOLD + 1.0, prev = lines[l.i - 1];
+    return { l, drawn: ease.inOut((t - l.start + LEAD) * 1.75), gone: leaves ? ease.inOut((t - l.end - HOLD) * 1.3) : 0, before: prev && l.start - prev.end <= HOLD + 1.0 ? prev : null };
+  };
+  /** the piece of it that lies there, and how thick the rolls at its two ends are; a new one takes up the one before it */
+  const lying = () => {
+    const [x0, x1] = ends(now.l), [y0, y1] = now.before ? ends(now.before) : [x0, x1];
+    now.span = [now.gone > 0 ? lerp(x0 - 20, x1 + 10, now.gone) : -500, now.drawn < 1 ? lerp(Math.min(x0, y0) + 14, Math.max(x1, y1) + 20, now.drawn) : 500];
+    now.rolls = [now.gone > 0 && now.gone < 1 ? (3 + 15 * now.gone) * clamp((1 - now.gone) * 14) : 0, now.drawn > 0 && now.drawn < 1 ? (3 + 18 * (1 - now.drawn)) * clamp((1 - now.drawn) * 14) * clamp(0.3 + now.drawn * 30) : 0];
+  };
+  let now = { l: null, drawn: 0, gone: 0 };
+  const sway = (x, t, seed) => { const o = Math.max(0, Math.abs(x) - 200); return 2.2 * Math.sin(x * 0.012 + t * 0.55 + seed) - o * o * 0.00055 + o * 0.03 * Math.sin(x * 0.019 - t * 0.8 + seed * 1.7); };
+  const LETTERS = {
+    font: "headline", weight: 700, size: SIZE, spacing: 0.03, color: OCHRE, sungColor: YELLOW, rough: 0.35, relief: 0.7, lead: LEAD, hold: HOLD, tail: 0.8,
+    place(text, l) { text.scale.setScalar(fit(text.w)); text.position.set(0, RY, 0); text.rotation.z = tilt(l); },
+  };
+  const lay = (c, text, line, t) => {
+    const k = text.scale.x, x = c.home.x * k, seed = seedOf(line), w = c.w * k * 0.5;
+    // a letter shows when the roll has left it, and is gone when the next one touches it
+    const { span: [start, tip], rolls: [r0, r1] } = now.l ? now : { span: [0, 0], rolls: [0, 0] };
+    c.alpha = line === now.l ? clamp((tip - r1 * 0.6 - x - w * 0.5) / 12) * clamp((x - w * 0.8 - start - r0) / 8) : now.l && line === now.before ? clamp((x - w * 0.8 - tip - r1) / 8) : 0;
+    c.x = 0; c.y = sway(x, t, seed) / k; c.rot = (sway(x + 4, t, seed) - sway(x - 4, t, seed)) / 8; c.scale = 1;
+  };
+  kit.lyrics(front, LETTERS, (c, s) => lay(c, s.text, s.line, s.m.now));
+  const title = wordless ? kit.text(front, song.title, { ...LETTERS, color: YELLOW }) : null;
+  if (title) LETTERS.place(title, lines[0]);
+  // the letters are woven in: threads and folds run on through them
+  const woven = kit.shade(front, `
+    fn paint(p: vec2f, uv: vec2f) -> vec4f {
+      let row = floor(p.y / 2.1); let f = fract(p.x / 7.0 + row * 0.38);
+      let k = 0.80 + 0.20 * (0.5 + 0.5 * cos(p.y * TAU / 2.1)) - 0.10 * smoothstep(0.12, 0.0, min(f, 1.0 - f));
+      return vec4f(vec3f(k), step(u.span.x, p.x) * step(p.x, u.span.y));
+    }`, { w: 800, h: 76, y: RY, blend: "multiply", uniforms: { span: [0, 0] } });
 
+  kit.controls({ play: { x: CX, y: CY, r: 36 }, seek: { x: CX, y: CY, r: 206, start: Math.PI / 2, turn: -TAU, reach: 17 } });
+  kit.post({ shadow: 0.42 });
+
+  let loud = 0, over = 0, grip = 0, note = "", shift = 0, wideOf = -1;
+  const look = [0, 0];
   return {
     frame(m) {
       const t = m.t;
-      const night = Math.max(...NIGHTS.map((w) => span(t, w, 1.9, 3.2)));
-      spill = Math.max(...NIGHTS.map(([a, b]) => ramp(t, a, a + 2.8) * (1 - ramp(t, b - 0.5, b + 3.5))));
-      const sink = ramp(t, SUN[1], SUN[1] + 3.6);
-      const sun = ramp(t, SUN[0] - 0.4, SUN[0] + 0.3) * (1 - sink);
-      const grow = kit.ease.out(clamp((t - SUN[0] + 0.4) / 2.4));
-      const after = ramp(t, SUN[1], SUN[1] + 5);
-      const bridge = span(t, BRIDGE, 3, 6);
+      loud = kit.follow(loud, Math.max(m.level, m.energy * 0.6) * m.play, 0.5, m.dt);
+      over = kit.follow(over, m.hover === "play" ? 1 : 0, 0.08, m.dt); grip = kit.follow(grip, m.hover === "seek" ? 1 : 0, 0.08, m.dt);
+      look[0] = kit.follow(look[0], m.pointer.inside ? m.pointer.x / 300 : 0, 0.25, m.dt); look[1] = kit.follow(look[1], m.pointer.inside ? m.pointer.y / 270 : 0, 0.25, m.dt);
 
-      // the twig gives a little on the lip of the bottle, the lemon swings from its end
-      const bend = Math.sin(m.now * 0.62) * 0.007 + Math.sin(m.now * 0.27 + 1) * 0.005;
-      const swing = Math.sin(m.now * 0.9 + 0.6) * 0.03
-        + Math.sin((m.beats + 1 - m.beat) * Math.PI / 2) * 0.02 * m.play * (0.4 + m.energy);
-      const lem = turn(turn(LEMON, HANG, swing), MOUTH, bend);
+      // the bass, travelling outwards: 0.55 s from the middle to the rim
+      shift += (m.dt / 0.55) * WAVE;
+      const n = Math.min(WAVE, Math.floor(shift)); shift -= Math.floor(shift);
+      if (n) { echo.copyWithin(n, 0); echo.fill(m.bass, 0, n); for (let i = 0; i < WAVE; i++) wave.image.data[i * 4] = 255 * clamp(echo[i]); wave.needsUpdate = true; }
 
-      // the great slice, and the segments that leave it
-      const size = Math.max(1, (lerp(30, CORE_R, grow) + m.beat * 3) * (1 - sink));
-      const spin = (t - SUN[0]) * 0.022;
-      sunrise.visible = sun > 0.001;
-      if (sunrise.visible) sunrise.set({ sun, size, spin });
-      for (const w of wedges) {
-        const out = kit.ease.out(clamp((t - SUN[0] - w.delay) / 1.9)) * (1 - ramp(t, SUN[1] - 0.6, SUN[1] + 2));
-        w.mesh.visible = out > 0.01 && sun > 0;
-        if (!w.mesh.visible) continue;
-        w.mesh.position.x = lerp(CORE[0], w.x, out);
-        w.mesh.position.y = lerp(CORE[1], w.y, out) + Math.sin(m.now * 0.8 + w.x) * 2.5;
-        w.mesh.rotation.z = w.rot + (1 - out) * 3 + Math.sin(m.now * 0.5 + w.y) * 0.07;
-        w.mesh.scale.setScalar(w.scale * (0.4 + 0.6 * out) * (1 + 0.04 * m.beat));
-      }
+      // the chorus: how far the peel has let go, how much juice is on the desk
+      const c = choruses.find((x) => t >= x.start - 0.2 && t < x.end + 2.4), size = c ? big(c) : 0;
+      const open = c ? opened(c, t) : 0;
+      const flood = c ? size * ease.smooth((t - c.start) / 1.2) * (1 - ease.smooth((t - c.end) / 2.2)) : 0;
+      desk.visible = !!c;
+      if (c) { landed.show(landed.n * size * ease.out((t - c.start) / Math.min(10, (c.end - c.start) * 0.75))); desk.set({ dry: clamp((t - c.end) / 2.3) }); }
+      const FROM = 0.62, FROM2 = 0.95, TO = lerp(1.25, 1.93, size), swing = 0.05 * Math.sin(m.now * 1.1) + 0.03 * Math.sin(m.now * 2.3), bounce = 1 + 0.05 * m.bass;
+      const holdR = lerp(FROM, TO, open), both = c && size === 1 ? open : 0, holdL = lerp(FROM2, 1.78, both);
+      right.mesh.visible = open > 0.02; left.mesh.visible = both > 0.02;
+      if (right.mesh.visible) right.hang(FROM, holdR, lerp(0.3, 1.25, open * size), -0.7, 70, swing, bounce);
+      if (left.mesh.visible) left.hang(FROM2, holdL, 0.5, -0.9, 62, -swing * 0.8, bounce);
 
-      wet.visible = spill > 0.001;
-      if (wet.visible) wet.set({ spill, lem });
-      glow.visible = night > 0.001;
-      glow.position.x = lem[0];
-      glow.position.y = lem[1];
-      glow.set({ night });
-
-      pane.set({
-        night, sun, bridge, after, size, spin, lem,
-        rain: 1 - ramp(t, SUN[1] - 2, SUN[1] + 4),
-        breath: bridge * (0.5 + 0.5 * Math.sin(m.now * 1.1)) * 0.5,
+      // drops: one gathers high on the cut, holds, then runs
+      const drops = [0, 1, 2].map((j) => {
+        const T = 6.4 + j * 1.7, k = Math.floor((t + j * 2.9) / T), q = (t + j * 2.9) / T - k, a = (hash(k * 5.1 + j) - 0.5) * 2.2, far = 95 + 80 * hash(k * 3.3 + j), side = Math.sin(a) * far, x = Math.sign(side || 1) * Math.max(54 + 13 * j, Math.abs(side)), y0 = Math.cos(a) * far, floor = -Math.sqrt(Math.max(0, 200 * 200 - x * x));
+        const s = (5.0 + 4.0 * hash(k + j * 9)) * clamp((loud - 0.22) * 3.2) * ease.out(q * 5) * (1 - ease.in((q - 0.9) * 10)), run = ease.in((q - 0.25) / 0.7) * 0.7 + 0.3 * ease.smooth((q - 0.2) / 0.5);
+        return [x + 2.5 * Math.sin(q * 17 + j), lerp(y0, floor, run), s, 90 * run + 0.01];
       });
-      bottle.set({ night, sun, lem, sway: [bend, swing], cut: ramp(t, CUT_AT, CUT_AT + 1.3) });
-      label.set({ night, sun });
+      const falling = [-34, 10, 47].map((x0, j) => {
+        const T = 4.1 + j * 1.35, k = Math.floor((t + j * 1.7) / T), at = t + j * 1.7 - k * T, x = x0 + 16 * (hash(k * 3.1 + j) - 0.5), y0 = -Math.sqrt(R * R - x * x), s = (6 + 2.5 * hash(k * 7 + j)) * clamp((loud - 0.3) * 3), grow = ease.inOut(at / (T - 0.6)), fell = Math.max(0, at - T + 0.6);
+        const y = y0 - s * (grow * 2.0 - 0.9) - 420 * fell * fell * 1.6;
+        return [x, y, y < -258 ? 0 : s * grow, fell ? 0 : 1];
+      });
+      const along = m.p * TAU, last = song.duration - t;
+      slice.set({
+        lit: m.p, flood, whole: song.duration ? 1 - ease.smooth((last - 0.6) / 3.5) : 0, go: m.playing ? 1 : 0, over, look,
+        right: open > 0.02 ? [FROM / TAU, holdR / TAU] : [2, 2], left: both > 0.02 ? [1 - holdL / TAU, 1 - FROM2 / TAU] : [2, 2],
+        d0: drops[0], d1: drops[1], d2: drops[2], at: [Math.sin(along) * 207, Math.cos(along) * 207, 11.5 + 3 * grip, 0.01],
+        f0: falling[0], f1: falling[1], f2: falling[2],
+      });
 
-      // the finger drawing: two breaks, then the ending, where it stays
-      const draws = [[89, 92.2, 95.8], [202.2, 205.4, 208.2], [245.4, 249.6, 1e6]];
-      const d = draws.find(([a, , c]) => t >= a && t < c + 1.1);
-      sketch.visible = !!d;
-      if (d) sketch.set({ draw: clamp((t - d[0]) / (d[1] - d[0])), a: 1 - ramp(t, d[2], d[2] + 1) });
+      now = ribbon(t);
+      if (now.l && now.l.i !== wideOf) { wideOf = now.l.i; band.set(laid(now.l)); band.rotation.z = woven.rotation.z = tilt(now.l); if (now.before) { under.set(laid(now.before)); under.rotation.z = tilt(now.before); } }
+      if (now.l) { lying(); const { span, rolls } = now; band.set({ span, rolls }); woven.set({ span: now.before && now.drawn < 1 ? [span[0], 500] : span }); under.set({ span: [span[1], 500], rolls: [0, 0] }); }
+      band.visible = woven.visible = !!now.l && now.gone < 1 && now.drawn > 0; under.visible = !!now.before && now.drawn < 1;
 
-      hovPlay = kit.follow(hovPlay, m.hover === "play" ? 1 : 0, 0.12, m.dt);
-      hovSeek = kit.follow(hovSeek, m.hover === "seek" ? 1 : 0, 0.12, m.dt);
-      const at = lerp(X0, X1, clamp(m.p));
-      sill.set({ night, sun, px: at, lx: lem[0] });
-      roll.position.x = at;
-      roll.set({ px: at, hov: hovSeek });
+      if (title) for (const c of title.chars) lay(c, title, lines[0], m.now);
 
-      mark.set({ ink: kit.mix("#10323a", "#f4e3a0", night), hov: hovPlay });
-      mark.scale.setScalar(1 + 0.08 * hovPlay);
-      const small = kit.mix("#10292f", "#f3ebc4", night);
-      clock.color = small;
-      total.color = small;
-      const now = kit.time(t);
-      if (now !== shown) clock.set((shown = now));
-
-      for (const d of drips) d.mesh.visible = d.seen >= 0 && Math.abs(m.now - d.seen) < 0.08;
-
-      const bloom = Math.round(night * 20) / 20;
-      if (bloom !== bloomWas) {
-        bloomWas = bloom;
-        kit.post({ bloom: [0.16 * bloom, 0.35, 0.8], grain: 0.1, shadow: 0.42 });
-      }
+      const says = m.pointer.inside ? `${kit.time(t)} / ${kit.time(m.duration)}` : [wordless ? "" : song.title, song.artist].filter(Boolean).join("　") || " ";
+      if (says !== note) { note = says; inscribe(says); }
+      // pale on the dark rind, dark where the light has come
+      for (const c of sign.chars) c.color = kit.mix("#e9d873", "#241c03", ease.smooth((m.p * 1.07 - c.when - 0.03) / 0.008));
     },
   };
 }

@@ -1,6 +1,6 @@
 export const about = {
-  name: "莳绘屏风",
-  note: "一架黑漆六曲屏风，歌唱到哪里，金粉就撒到哪里；最后一个音落下，金箔的太阳正好升满。",
+  name: "Gold Lacquer Screen",
+  note: "A black lacquer screen is painted in gold powder for as long as the song plays. With the last note, a sun of gold leaf has fully risen.",
   palette: ["#0d0706", "#d9a441", "#f6dfa0", "#7c2a1a"],
 };
 

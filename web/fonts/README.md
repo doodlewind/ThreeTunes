@@ -10,7 +10,6 @@ show, for people whose computer has none of the fonts named first in `stage/type
 | `orgel-round.woff2` | [Zen Maru Gothic](https://github.com/googlefonts/zen-marugothic) |
 | `orgel-hand.woff2` | [Klee One](https://github.com/fontworks-fonts/Klee) |
 | `orgel-poster.woff2` | [Dela Gothic One](https://github.com/syakuzen/DelaGothic) |
-| `orgel-page.woff2` | [Noto Serif SC](https://github.com/notofonts/noto-cjk) |
 
 All are licensed under the [SIL Open Font License 1.1](https://openfontlicense.org), which also holds for these subsets.
 The rest of this repository is under the MIT license.

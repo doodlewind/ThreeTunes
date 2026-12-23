@@ -1,6 +1,6 @@
 export const about = {
-  name: "滚筒与音梳",
-  note: "一支黄铜滚筒，一排钢梳：歌每响一个音，筒上就多一根钢针，唱完时整首歌都立在上面。",
+  name: "Cylinder and Comb",
+  note: "A brass cylinder turns toward a steel comb, and every note adds one more pin. When the music ends, the whole song is standing on it.",
   palette: ["#c9953b", "#4a2c0e", "#262c33", "#efe6d0"],
 };
 

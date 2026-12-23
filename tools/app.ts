@@ -10,7 +10,7 @@ const out = opt("out", "/tmp/orgel-app")!, data = join(out, "data"), mac = !proc
 rmSync(data, { recursive: true, force: true }); mkdirSync(out, { recursive: true });
 const s = await serve({ fake: opt("fake", join(root, "assets/themes/workbench.js")), data, mac });
 const browser = await chromium.launch({ channel: "chrome", headless: true, args: ["--enable-unsafe-webgpu", "--use-angle=metal", "--enable-features=WebGPU", "--autoplay-policy=no-user-gesture-required"] });
-const page = await browser.newPage({ viewport: { width: 960, height: 540 }, deviceScaleFactor: +opt("dpr", "1.5")!, locale: opt("locale", "zh-CN") }), wrong: string[] = [];
+const page = await browser.newPage({ viewport: { width: 960, height: 540 }, deviceScaleFactor: +opt("dpr", "1.5")!, locale: opt("locale", "en-US") }), wrong: string[] = [];
 page.setDefaultTimeout(15000);
 page.on("response", (r) => { if (r.status() >= 400) console.log(r.status(), r.url()); });
 page.on("pageerror", (e) => { wrong.push(e.message); console.log("✗", e.stack?.slice(0, 600)); });
@@ -25,10 +25,10 @@ await step("example", async () => { await act("listen"); await shot("example", 1
 if (mac) {
   await step("heard", async () => { await page.evaluate(() => (globalThis as any).devHear({ app: "spotify", title: "Lemon", artist: "Kenshi Yonezu", album: "Lemon", duration: 256, position: 60, playing: true, at: Date.now() })); await shot("heard"); });
   await step("pick", async () => { await act("new"); await shot("pick", 900); });
-  await step("sheet", async () => { await act("song"); await page.waitForFunction(() => !document.querySelector("[data-words]")?.textContent?.includes("在找"), undefined, { timeout: 20000 }); await shot("sheet"); });
-  await step("work", async () => { await page.fill("[data-in=wish]", "雨停之后的街"); await act("start"); await shot("work-1", 1200); await page.waitForFunction(() => /在写/.test(document.querySelector("[data-step]")?.textContent ?? ""), undefined, { timeout: 60000 }); await shot("work-2", 1300); });
+  await step("sheet", async () => { await act("song"); await page.waitForFunction(() => !document.querySelector("[data-words]")?.textContent?.includes("Looking"), undefined, { timeout: 20000 }); await shot("sheet"); });
+  await step("work", async () => { await page.fill("[data-in=wish]", "a street after the rain"); await act("start"); await shot("work-1", 1200); await page.waitForFunction(() => /Writing/.test(document.querySelector("[data-step]")?.textContent ?? ""), undefined, { timeout: 60000 }); await shot("work-2", 1300); });
   await step("made", async () => { await page.waitForSelector(".player", { timeout: 90000 }); await shot("made", 2500); });
-  await step("change", async () => { await page.mouse.move(200, 200); await act("ask"); await page.fill("[data-in=ask]", "副歌再亮一点"); await shot("ask"); await page.keyboard.press("Escape"); });
+  await step("change", async () => { await page.mouse.move(200, 200); await act("ask"); await page.fill("[data-in=ask]", "a brighter chorus"); await shot("ask"); await page.keyboard.press("Escape"); });
   await step("shelf", async () => { await page.mouse.move(210, 220); await act("home"); await shot("shelf", 1500); });
   await step("again", async () => { await page.reload(); await page.waitForSelector(".tile.new"); await shot("again", 2500); });
 }

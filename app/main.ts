@@ -11,7 +11,7 @@ import { assets, boxFor, exampleFor, examples, freeId, giveSong, save, shelf, ty
 import { findCover, findWords, flacTags, fromName, NONE, wordsFrom, type Cover, type Words } from "./lookup.ts";
 import { inClient, offered, openMac, type Limits, type Mac, type MacFile, type Playing } from "./services.ts";
 import { context, Following, Recording, type Sound } from "./sound.ts";
-import { language, readerLanguage, speak, T } from "./words.ts";
+import { T } from "./words.ts";
 import { Shape, SIZES, widget, type Rect } from "./widget.ts";
 import { FLOOR, MIDDLE, PANEL, Room } from "./room.ts";
 import { backdrop } from "../stage/tint.ts";
@@ -28,8 +28,8 @@ function inRoom({ box: [x0, y0, x1, y1] }: { box: [number, number, number, numbe
 }
 /** px from one small theme to the next in the row */
 const STEP = 92, ROW = 872;
-/** What a box is called: the examples are in both languages. */
-const called = (b: Box) => (b.entry ? (language === "en" && b.entry.en) || b.theme.about : b);
+/** What a box is called. */
+const called = (b: Box) => (b.entry ? b.theme.about : b);
 const app = (s: Playing["app"]) => (s === "spotify" ? "Spotify" : "Music");
 
 // ---- State
@@ -101,7 +101,7 @@ function render() {
 }
 
 const shut = () => (widget ? `<button class="shut" data-act="shut" title="${T.close}">×</button>` : "");
-const bar = (back = "") => `<div class="logo">Orgel</div><div class="edge">${back || `<button data-act="tongue">${T.other}</button>`}${shut()}</div>`;
+const bar = (back = "") => `<div class="logo">Orgel</div><div class="edge">${back}${shut()}</div>`;
 function home() {
   const b = boxes[chosen], h = b ? inRoom(b) : null, px = (n: number) => n.toFixed(1) + "px";
   ui.innerHTML = `<section>${bar()}
@@ -151,7 +151,7 @@ function sheet() {
     ${notice ? `<div class="note">${esc(notice)}</div>` : ""}</section>`;
 }
 const percent = (x: number) => Math.round(x <= 1 ? x * 100 : x);
-const when = (t?: number | null) => (t ? new Date(t * (t < 1e12 ? 1000 : 1)).toLocaleDateString(language === "zh" ? "zh-CN" : "en", { month: "short", day: "numeric", hour: "numeric" }) : "");
+const when = (t?: number | null) => (t ? new Date(t * (t < 1e12 ? 1000 : 1)).toLocaleDateString("en", { month: "short", day: "numeric", hour: "numeric" }) : "");
 
 function working() {
   const w = work!, p = w.progress, c = p?.concept ?? (w.loaded ? { name: w.loaded.about.name, idea: w.loaded.about.note, palette: w.loaded.about.palette } : null);
@@ -225,6 +225,7 @@ async function listen(b: Box) {
     } else {
       await show(b.theme, b.song, { table: tune!.table });
       start(new Recording(tune!.buffer, tune!.table, b.song.duration));
+      if (b.song.lines[0]?.start > 5) sound?.seek(b.song.lines[0].start - 3); // a sample need not sit through the intro of a song that is not playing
     }
   } catch (e) { say((e as Error).message, 15); } finally { busy = false; }
 }
@@ -381,7 +382,7 @@ async function run(w: Work, job: (facts: Facts, session: any, trial: StageBench)
     session = talk;
     const energy = w.table ? Array.from({ length: 60 }, (_, i) => w.table!.energy[Math.min(w.table!.n - 1, Math.floor(((i + 0.5) / 60) * w.table!.n))] / 255) : undefined;
     const small = cover ? { mime: "image/jpeg", data: shrink(cover) } : null;
-    const facts: Facts = { song: w.song, sections: w.song.parts!, bpm: w.table?.bpm ?? w.song.bpm ?? 0, hasSound: !!w.table, energy, cover: small, colors: undefined, wish: d.wish, language: readerLanguage };
+    const facts: Facts = { song: w.song, sections: w.song.parts!, bpm: w.table?.bpm ?? w.song.bpm ?? 0, hasSound: !!w.table, energy, cover: small, colors: undefined, wish: d.wish };
     const source = await job(facts, { say: async (parts: any, onText: any) => { const r = await talk.say(parts, onText); limits = r.limits ?? limits; return r.text; } }, trial);
     if (stopped) return;
     const at = sound?.time() ?? 0, b = await done(source);
@@ -407,7 +408,6 @@ function shrink(b: ImageBitmap, size = 640): string { const k = Math.min(1, size
 const acts: Record<string, (e: HTMLElement) => unknown> = {
   home() { silence(); work = null; forBox = null; current = null; go("home"); if (boxes[chosen]) void preview(boxes[chosen]); },
   choose(e) { const i = +e.dataset.i!; if (i === chosen) return listen(boxes[i]); chosen = i; removing = false; render(); void preview(boxes[i]); },
-  tongue() { speak(language === "zh" ? "en" : "zh"); render(); },
   shut() { silence(); widget?.close(); },
   size(e) { widget?.resize(+e.dataset.k!); }, pin() { widget?.pin(!widget.pinned); },
   listen() { if (boxes[chosen]) void listen(boxes[chosen]); },

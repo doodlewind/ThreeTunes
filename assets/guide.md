@@ -27,8 +27,8 @@ Also avoid what every generated visualiser does: blue-purple gradients, neon gri
 
 ```js
 export const about = {
-  name: "…",      // the theme's own name, 2–12 characters, in the listener's language; not the song's title
-  note: "…",      // one sentence about the idea, in the listener's language
+  name: "…",      // the theme's own name, two to four English words; not the song's title
+  note: "…",      // one English sentence about the idea, at most 160 characters
   palette: ["#…", "#…", "#…", "#…"],
 };
 export default function ({ THREE, TSL, kit }) {
@@ -181,6 +181,6 @@ exact lines now in the module
 their replacement
 </new></edit>
 
-For a rewrite, send the whole module in `<theme>` again. If the pictures are already as good as you can make them, answer `<done/>`. Before the edits, one or two short sentences to the listener (in their language) about what you are improving; no other talk.
+For a rewrite, send the whole module in `<theme>` again. If the pictures are already as good as you can make them, answer `<done/>`. Before the edits, one or two short sentences to the listener about what you are improving; no other talk.
 
 **Later** the listener may ask for changes in their own words. Treat it the same way.

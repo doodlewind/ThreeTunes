@@ -40,7 +40,7 @@ if (arg("shots")) {
   const browser = await chromium.launch({ channel: "chrome", headless: true, args: ["--enable-unsafe-webgpu", "--use-angle=metal", "--autoplay-policy=no-user-gesture-required"] }), wrong: string[] = [];
   const watch = (p: Page) => { p.on("pageerror", (e) => wrong.push(String(e))); p.on("console", (m) => { if (m.type() === "error" || /WGSL|TSL/.test(m.text())) wrong.push(m.text()); }); };
   const live = (p: Page) => p.waitForFunction("globalThis.orgel?.live && orgel.frames > 30", null, { timeout: 30000 });
-  const wide = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, locale: "zh-CN" }); watch(wide); await wide.goto(url); await live(wide); await wide.waitForTimeout(2600);
+  const wide = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }); watch(wide); await wide.goto(url); await live(wide); await wide.waitForTimeout(2600);
   await wide.screenshot({ path: join(dir, "0.png") });
   const count = await wide.evaluate("orgel.count") as number;
   for (let i = 1; i < count; i++) {
@@ -53,11 +53,11 @@ if (arg("shots")) {
   await wide.mouse.move(700, 300); await wide.mouse.wheel(0, 500); await wide.waitForTimeout(2600); const c = await t(); if (c < b + 20) wrong.push(`scrolled 500 px: ${b} → ${c}`);
   await wide.click("#sound"); await wide.waitForTimeout(900); const d = await t(); await wide.waitForTimeout(1000); const e = await t(); if (Math.abs(e - d - 1) > 0.15) wrong.push(`with sound, 1 s took ${(e - d).toFixed(2)} s`);
   await wide.click("#tiles li:nth-child(3) button"); await wide.waitForFunction("orgel.shown !== undefined && orgel.live", null, { timeout: 9000 }); await wide.waitForTimeout(2500);
-  await wide.click("#tongue"); await wide.waitForTimeout(500); await wide.screenshot({ path: join(dir, "en.png") });
+  await wide.screenshot({ path: join(dir, "tile.png") });
   await wide.evaluate("scrollTo({ top: document.getElementById('show').offsetHeight, behavior: 'instant' })"); await wide.waitForTimeout(700); await wide.screenshot({ path: join(dir, "info.png"), clip: { x: 0, y: 0, width: 1440, height: 900 } });
-  const tall = await browser.newPage({ viewport: { width: 1440, height: 2600 }, locale: "zh-CN" }); watch(tall); await tall.goto(url + "?still=1"); await tall.waitForTimeout(500); await tall.evaluate("scrollTo({ top: 1e6, behavior: 'instant' })"); await tall.waitForTimeout(900); await tall.screenshot({ path: join(dir, "main.png") });
-  const small = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "zh-CN" }); watch(small); await small.goto(url + "#rule"); await live(small); await small.waitForTimeout(3000); await small.screenshot({ path: join(dir, "phone.png") });
-  const plain = await browser.newPage({ viewport: { width: 1280, height: 720 }, locale: "en-US" }); watch(plain); await plain.goto(url + "?still=1&at=yumetourou"); await plain.waitForTimeout(1500); await plain.screenshot({ path: join(dir, "still.png") });
+  const tall = await browser.newPage({ viewport: { width: 1440, height: 2600 } }); watch(tall); await tall.goto(url + "?still=1"); await tall.waitForTimeout(500); await tall.evaluate("scrollTo({ top: 1e6, behavior: 'instant' })"); await tall.waitForTimeout(900); await tall.screenshot({ path: join(dir, "main.png") });
+  const small = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }); watch(small); await small.goto(url + "#rule"); await live(small); await small.waitForTimeout(3000); await small.screenshot({ path: join(dir, "phone.png") });
+  const plain = await browser.newPage({ viewport: { width: 1280, height: 720 } }); watch(plain); await plain.goto(url + "?still=1&at=yumetourou"); await plain.waitForTimeout(1500); await plain.screenshot({ path: join(dir, "still.png") });
   console.log(wrong.length ? "✗ " + [...new Set(wrong)].slice(0, 8).join("\n✗ ") : "✓ no errors"); process.exitCode = wrong.length ? 1 : 0;
   await browser.close(); server.close();
 }
@@ -66,7 +66,7 @@ if (arg("shots")) {
 async function pictures() {
   mkdirSync(join(art, "stills"), { recursive: true });
   const chrome = await open({ dpr: 2 }), page = await chrome.page(), table = [...readFileSync(at("assets/tune.table"))], url: Record<string, string> = {};
-  const mine = { ...DEMO, title: "你的歌", artist: "", parts: partsOf(DEMO.lines, DEMO.duration) };
+  const mine = { ...DEMO, title: "Your song", artist: "", parts: partsOf(DEMO.lines, DEMO.duration) };
   for (const [id, file, song, t] of [...index.map((e) => [e.id, e.id, standIn(e), e.best] as const), ["yours", "workbench", mine, 41] as const]) {
     const source = read(`assets/themes/${file}.js`);
     url[id] = await page.evaluate((a: any) => (globalThis as any).still(...a), [source, song, table, t, 1440, 810] as any);

@@ -1,5 +1,5 @@
 // Makes a theme on the command line, with the pipeline the app uses:
-//   node tools/make.ts <name> [--wish "…"] [--effort high] [--looks 2] [--language 中文] [--no-cover] [--change "…" [--from theme.js]] [--as name]
+//   node tools/make.ts <name> [--wish "…"] [--effort high] [--looks 2] [--no-cover] [--change "…" [--from theme.js]] [--as name]
 // Song data from private/<name>.json (tools/fetch-song.ts); the theme goes to private/made/<name>/ with every version.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -13,7 +13,7 @@ const argv = process.argv.slice(2), name = argv[0], opt = (n: string, d?: string
 const song: Song = JSON.parse(readFileSync(join(root, "private", name + ".json"), "utf8")), jpg = join(root, "private", name + ".jpg");
 const dir = join(root, "private/made", opt("as", name)!); mkdirSync(dir, { recursive: true });
 const cover = existsSync(jpg) ? { mime: "image/jpeg", data: readFileSync(jpg).toString("base64") } : null;
-const facts: Facts = { song, sections: partsOf(song.lines, song.duration), bpm: song.bpm ?? 0, hasSound: false, cover: argv.includes("--no-cover") ? null : cover, wish: opt("wish"), language: opt("language", "Chinese (Simplified)")! };
+const facts: Facts = { song, sections: partsOf(song.lines, song.duration), bpm: song.bpm ?? 0, hasSound: false, cover: argv.includes("--no-cover") ? null : cover, wish: opt("wish") };
 const chrome = await open(), page = await chrome.page(), begun = Date.now(), log = (s: string) => console.log(`${((Date.now() - begun) / 1000).toFixed(0).padStart(4)} s  ${s}`);
 let version = 0;
 const bench: Bench = {

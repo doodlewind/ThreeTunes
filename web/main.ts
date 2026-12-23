@@ -10,7 +10,7 @@ import type { Song } from "../stage/song.ts";
 import { Stage, type Play } from "../stage/stage.ts";
 import { backdrop, sweep } from "../stage/tint.ts";
 import { Warp } from "../stage/warp.ts";
-import { words, type Tongue } from "./words.ts";
+import { T } from "./words.ts";
 
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E, q = new URLSearchParams(location.search);
 const make = (tag: string, text = "", name = "") => { const e = document.createElement(tag); e.textContent = text; if (name) e.className = name; return e; };
@@ -18,16 +18,14 @@ const still0 = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Orgel's tune plays round and round; the theme is wherever the reader is in its song. */
 class Hand extends Warp { t = 0; constructor() { super([]); } override to() { return this.t; } }
-interface Place { id: string; file: string; title: string; artist: string; song: Song; hand: Hand; about: { name: string; note: string; palette: string[] }; en: { name: string; note: string }; box: Entry["box"]; source: Promise<string> | null }
+interface Place { id: string; file: string; title: string; artist: string; song: Song; hand: Hand; about: { name: string; note: string; palette: string[] }; box: Entry["box"]; source: Promise<string> | null }
 
-let tongue: Tongue = ((): Tongue => { try { const l = localStorage.getItem("language"); if (l === "zh" || l === "en") return l; } catch { /* no storage */ } return q.get("lang") === "en" ? "en" : q.get("lang") === "zh" || /^zh|-CN$/i.test(navigator.language) ? "zh" : "en"; })();
-const T = () => words[tongue];
 
 const FIRST = "gunjou", index: (Entry & { about: Place["about"] })[] = await (await fetch("themes/index.json")).json();
-const own: Song = { ...DEMO, get title() { return T().yours; }, artist: "" }; own.parts = partsOf(DEMO.lines, DEMO.duration);
+const own: Song = { ...DEMO, get title() { return T.yours; }, artist: "" }; own.parts = partsOf(DEMO.lines, DEMO.duration);
 const places: Place[] = [...index].sort((a, b) => +(b.id === FIRST) - +(a.id === FIRST)).map((e) => e.id === "workbench"
-  ? { id: "yours", file: e.id, title: "", artist: "", song: own, hand: new Hand(), about: { ...e.about, name: words.zh.yoursName, note: words.zh.yoursNote }, en: { name: words.en.yoursName, note: words.en.yoursNote }, box: e.box, source: null }
-  : { id: e.id, file: e.id, title: e.title, artist: e.artist, song: standIn(e), hand: new Hand(), about: e.about, en: e.en!, box: e.box, source: null });
+  ? { id: "yours", file: e.id, title: "", artist: "", song: own, hand: new Hand(), about: { ...e.about, name: T.yoursName, note: T.yoursNote }, box: e.box, source: null }
+  : { id: e.id, file: e.id, title: e.title, artist: e.artist, song: standIn(e), hand: new Hand(), about: e.about, box: e.box, source: null });
 const COUNT = places.length, sourceOf = (p: Place) => (p.source ??= fetch(`themes/${p.file}.js`).then((r) => r.text()));
 
 // ---- where the reader is: each theme has SCREENS heights of the page
@@ -81,8 +79,7 @@ async function put(i: number) {
   } catch (e) { console.error(p.id, e); still.hidden = false; canvas.hidden = true; still.src = `stills/${p.id}.webp`; stand.classList.remove("away"); }
 }
 function say() {
-  const i = Math.max(0, shown), p = places[i], t = T(), root = document.documentElement, about = tongue === "zh" ? p.about : p.en;
-  root.lang = tongue === "zh" ? "zh-CN" : "en"; document.title = t.title;
+  const i = Math.max(0, shown), p = places[i], t = T, about = p.about;
   for (const e of document.querySelectorAll<HTMLElement>("[data-t]")) e.textContent = (t as any)[e.dataset.t!];
   for (const e of document.querySelectorAll<HTMLElement>("[data-l]")) e.replaceChildren(...((t as any)[e.dataset.l!] as [string, string][]).map(([a, b]) => { const d = make("div"); d.append(make("dt", a), make("dd", b)); return d; }));
   $("sound").textContent = sound ? t.mute : t.sound;
@@ -98,7 +95,6 @@ function say() {
     l.append(b); return l;
   }));
 }
-$("tongue").onclick = () => { tongue = tongue === "zh" ? "en" : "zh"; try { localStorage.setItem("language", tongue); } catch { /* for this visit */ } say(); if (places[shown]?.id === "yours") void put(shown); };
 
 // ---- hands: the player has its own button and progress line, the keyboard turns pages
 addEventListener("keydown", (e) => { if (e.metaKey || e.ctrlKey || e.altKey) return; if (e.key === "ArrowRight") goto(Math.min(COUNT - 1, shown + 1)); else if (e.key === "ArrowLeft") goto(Math.max(0, shown - 1)); });

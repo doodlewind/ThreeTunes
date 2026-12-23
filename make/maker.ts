@@ -15,7 +15,7 @@ export interface Bench {
   try(source: string, times: number[]): Promise<Tried>;
 }
 export interface Concept { name: string; idea: string; palette: string[] }
-export interface Facts { song: Song; sections: Section[]; bpm: number; hasSound: boolean; energy?: number[]; cover?: { mime: string; data: string } | null; colors?: string[]; wish?: string; language: string }
+export interface Facts { song: Song; sections: Section[]; bpm: number; hasSound: boolean; energy?: number[]; cover?: { mime: string; data: string } | null; colors?: string[]; wish?: string }
 export type Step = "thinking" | "writing" | "trying" | "fixing" | "looking" | "done";
 export interface Progress { step: Step; round: number; rounds: number; concept: Concept | null; says: string; code: string }
 
@@ -50,7 +50,7 @@ Lyrics with their times in seconds, so that you know what the song says and wher
 ${words}
 </lyrics>
 ${f.wish?.trim() ? `\nThe listener asks for this, which counts more than anything above:\n<wish>\n${f.wish.trim()}\n</wish>\n` : ""}
-Write to the listener in ${f.language}.${f.cover ? " The cover is attached." : ""}`;
+Write to the listener in English, whatever language the song or the request is in.${f.cover ? " The cover is attached." : ""}`;
 }
 
 /** Moments worth looking at: the middle of a line in each kind of section, the opening, the last chorus, the end. */

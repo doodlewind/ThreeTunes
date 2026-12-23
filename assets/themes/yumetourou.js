@@ -1,6 +1,6 @@
 export const about = {
-  name: "走馬の灯",
-  note: "一盏和纸走马灯：从一点火星开始，歌唱到哪里，光就爬到哪里，唱完时整盏灯都亮了。",
+  name: "The Turning Lantern",
+  note: "A paper lantern begins with a spark, and its light climbs as far as the song has been sung. Each line is a strip of the same paper, soaked with ink.",
   palette: ["#d9481a", "#f6b04e", "#f1e2bf", "#140b07"],
 };
 

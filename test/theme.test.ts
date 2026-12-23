@@ -32,7 +32,7 @@ test("the examples load, name themselves and carry a picture and the times of th
     const t = loadTheme(read(`assets/themes/${e.id}.js`));
     assert.ok(t.about.name && t.about.note && t.about.palette.length >= 3, e.id);
     assert.ok(existsSync(join(root, "assets/themes", e.id + ".png")));
-    assert.ok(e.en?.name && e.titles.length && e.artists.length && e.best < e.duration);
+    assert.ok(e.titles.length && e.artists.length && e.best < e.duration);
     assert.ok(e.lines.every((l) => l.length === 2 && l.every(Number.isFinite)), "only times");
     const m = moments({ song: standIn(e), sections: standIn(e).parts! });
     assert.ok(m.length >= 4 && m.every((x) => x.t > 0 && x.t < e.duration));

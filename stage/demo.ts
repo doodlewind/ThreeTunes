@@ -19,7 +19,7 @@ export interface Entry {
   id: string; title: string; artist: string; titles: string[]; artists: string[];
   duration: number; bpm: number; lines: [number, number][]; parts: [Section["kind"], number, number, number][];
   /** where the theme shows itself best (s) */
-  best: number; en?: { name: string; note: string };
+  best: number;
   /** the part of the stage it stands on (px from the top left: x0, y0, x1, y1) */
   box: [number, number, number, number];
 }

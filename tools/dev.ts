@@ -44,7 +44,7 @@ export async function serve(o: DevOptions = {}) {
           const s = sessions.get(a.session);
           if (!s) {
             const first = JSON.stringify(a.parts).includes("Make the player for this song"), code = readFileSync(o.fake!, "utf8");
-            const all = first ? `<concept>${JSON.stringify({ name: "试作", idea: "这是一段用来看界面的话：雨停在窗外，灯一盏一盏亮起来，副歌时整条街都醒了。", palette: ["#c2dcd9", "#f3d3e6", "#fbd24e", "#10292f"] })}</concept>\n<theme>\n${code}</theme>` : "已经够好了。<done/>";
+            const all = first ? `<concept>${JSON.stringify({ name: "A Trial", idea: "Words to look at the interface with: the rain has stopped outside, one lamp after the other comes on, and in the chorus the whole street is awake.", palette: ["#c2dcd9", "#f3d3e6", "#fbd24e", "#10292f"] })}</concept>\n<theme>\n${code}</theme>` : "已经够好了。<done/>";
             for (let i = 0; i < all.length; i += 900) { r.write(JSON.stringify({ text: all.slice(i, i + 900) }) + "\n"); await new Promise((f) => setTimeout(f, 60)); }
             return r.end(JSON.stringify({ done: { text: all, tokens: 1, limits: { seven_day: { used: 0.31 } } } }));
           }

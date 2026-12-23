@@ -1,7 +1,7 @@
 export const about = {
-  name: "霜の窓",
-  note: "一块旧玻璃立在冬夜里，霜花随歌声一枝一枝长满；有人在雾气上写字，字还没被看见就干了。",
-  palette: ["#eaf3f5", "#07161b", "#3f7f74", "#ffb35c"],
+  name: "Frost on the Pane",
+  note: "Frost ferns grow over a pane of old glass for as long as the song lasts. Each line is written in breath, and dries before anyone can read it.",
+  palette: ["#eaf3f5", "#07161b", "#3f7f74", "#9cc3cb"],
 };
 
 // Stage pixels, y up. One pane of old glass with a corner broken off, and a light far away in the night behind it:

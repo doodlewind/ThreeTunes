@@ -1,6 +1,6 @@
 export const about = {
-  name: "砸牌子",
-  note: "一块崭新的搪瓷红牌，每唱一个字就挨一下：划痕、崩瓷、黑漆越积越多，唱完几乎不剩红色。",
+  name: "Smash the Sign",
+  note: "A brand-new enamel sign takes a hit on every syllable. By the last note there is hardly any red left.",
   palette: ["#cc0f16", "#131111", "#f4f1ea", "#7a3c1c"],
 };
 

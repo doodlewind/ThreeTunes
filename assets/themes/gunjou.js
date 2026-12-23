@@ -1,6 +1,6 @@
 export const about = {
-  name: "群青の画架",
-  note: "一支颜料、一张画布：歌唱到哪里，画就画到哪里；最后一个音落下，画也刚好完成。",
+  name: "One Tube of Blue",
+  note: "A canvas on an easel and a single pigment. The picture is painted for as long as the song lasts, and is finished with its last note.",
   palette: ["#191bbe", "#0c0b6b", "#ecefF5", "#a9b2f5"],
 };
 

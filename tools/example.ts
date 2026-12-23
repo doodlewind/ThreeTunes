@@ -1,5 +1,5 @@
 // Lists the examples:  node tools/example.ts [lemon rule …]
-// From assets/themes/<id>.js, tools/examples.json (what each is called) and private/<song>.json (its times; the words
+// From assets/themes/<id>.js, tools/examples.json (the song's names) and private/<song>.json (its times; the words
 // stay out) → <id>.png (the thing alone, with stand-in words and no cover) and index.json.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -9,7 +9,7 @@ import { moments } from "../make/maker.ts";
 import type { Song } from "../stage/song.ts";
 import { bytes, open, root } from "./browser.ts";
 
-interface About { id: string; title: string; artist: string; titles: string[]; artists: string[]; best?: number; en: { name: string; note: string } }
+interface About { id: string; title: string; artist: string; titles: string[]; artists: string[]; best?: number }
 const about: About[] = JSON.parse(readFileSync(join(root, "tools/examples.json"), "utf8")), only = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 const at = (f: string) => join(root, "assets/themes", f), r2 = (x: number) => Math.round(x * 100) / 100;
 const was: Entry[] = existsSync(at("index.json")) ? JSON.parse(readFileSync(at("index.json"), "utf8")) : [];
@@ -25,7 +25,7 @@ for (const a of about) {
   const e: Entry = {
     id: a.id, title: a.title, artist: a.artist, titles: a.titles, artists: a.artists, duration: r2(s.duration), bpm: s.bpm ?? 0,
     lines: s.lines.map((l) => [r2(l.start), r2(l.end)]), parts: sections.map((p) => [p.kind, r2(p.start), r2(p.end), r2(p.energy)]),
-    best: r2(a.best ?? (m.find((x) => x.what === "last chorus") ?? m.find((x) => x.what === "first chorus") ?? m[Math.floor(m.length / 2)]).t), en: a.en, box: [0, 0, 960, 540],
+    best: r2(a.best ?? (m.find((x) => x.what === "last chorus") ?? m.find((x) => x.what === "first chorus") ?? m[Math.floor(m.length / 2)]).t), box: [0, 0, 960, 540],
   };
   const run = await chrome.run(page, source, standIn(e), table, null, [e.best], true);
   if (run.errors.length) { console.log(`✗ ${a.id}: ${run.errors[0]}`); bad++; continue; }

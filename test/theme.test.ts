@@ -20,6 +20,9 @@ test("a theme gets three.js and the kit, and nothing of the page", () => {
   assert.deepEqual([t.about.name, t.about.palette], ["a", ["#112233"]]);
   for (const bad of ["fetch('x')", "window.x", "new Function('')", "(0).constructor", "setTimeout(f)", "globalThis", "import('x')", "`${document.title}`"]) assert.ok(lint(`export default function () { ${bad} }`).length, bad);
   assert.ok(lint("export const about = {};").length);
+  const shader = (wgsl: string) => lint(`export default function ({ kit }) { const from = 1, cast = { target: from }; kit.shade(l, \`${wgsl}\`); }`);
+  assert.deepEqual(shader("fn cover(p: vec2f) -> f32 { let shade = 1.0; return shade; } return vec4f(cover(p));"), []);
+  for (const bad of ["let cast = 1.0;", "var filter = 1.0;", "fn get(p: vec2f) -> f32 { return 1.0; }", "fn a(p: vec2f, target: f32) -> f32 { return 1.0; }"]) assert.equal(shader(bad).length, 1, bad);
   assert.equal(bare('a("fetch") // fetch').includes("fetch"), false);
 });
 

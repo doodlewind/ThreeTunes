@@ -28,7 +28,7 @@
     "claude": "To write a player theme for the song you chose.",
     "music": "To play your song and hear its beat.",
     "now": "To follow a song that plays in Spotify or Music.",
-    "files": "To keep the boxes you make, as files you can open.",
+    "files": "To keep the themes you make, as files you can open.",
     "fetch": [
       "lrclib.net",
       "itunes.apple.com",

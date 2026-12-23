@@ -18,6 +18,19 @@ const NO = [
 /** Parameters nobody passes: undefined inside. The second list are words a theme may well use for things of its own. */
 const HIDDEN = [...NO.filter((n) => n !== "eval"), "self", "top", "parent", "frames", "caches", "location", "history", "alert", "prompt", "confirm", "open", "process", "THREE", "TSL"];
 
+/** Names WGSL keeps for itself. Chrome lets some of them pass (`cast`), the client's compiler none. */
+const KEPT = new Set((
+  "alias break case const const_assert continue continuing default diagnostic discard else enable false fn for if let loop override requires return struct " +
+  "switch true var while Self abstract active alignas alignof as asm asm_fragment async attribute auto await become cast catch class co_await co_return " +
+  "co_yield coherent column_major common compile compile_fragment concept const_cast consteval constexpr constinit crate debugger decltype delete demote " +
+  "demote_to_helper do dynamic_cast enum explicit export extends extern external fallthrough filter final finally friend from fxgroup get goto groupshared " +
+  "highp impl implements import inline instanceof interface layout lowp macro macro_rules match mediump meta mod module move mut mutable namespace new nil " +
+  "noexcept noinline nointerpolation non_coherent noncoherent noperspective null nullptr of operator package packoffset partition pass patch pixelfragment " +
+  "precise precision premerge priv protected pub public readonly ref regardless register reinterpret_cast require resource restrict self set shared sizeof " +
+  "smooth snorm static static_assert static_cast std subroutine super target template this thread_local throw trait try type typedef typeid typename " +
+  "typeof union unless unorm unsafe unsized use using varying virtual volatile wgsl where with writeonly yield"
+).split(" "));
+
 /** Comments and the insides of strings blanked, so that words in them do not count. */
 export function bare(source: string): string {
   let out = "", i = 0;
@@ -52,6 +65,13 @@ export function lint(source: string): string[] {
   for (const m of b.matchAll(/\bimport\b/g)) out.push(`line ${line(m.index)}: import is not available; use THREE, TSL and kit`);
   for (const n of NO) for (const m of b.matchAll(new RegExp(`(?<![.\\w$])${n}\\b(?!\\s*:)`, "g"))) out.push(`line ${line(m.index)}: ${n} is not available to a theme`);
   for (const m of b.matchAll(/\.\s*(constructor|__proto__|prototype)\b/g)) out.push(`line ${line(m.index)}: .${m[1]} is not allowed in a theme`);
+  // in the shaders, which are the insides of strings: blank in `b`, not in the source
+  for (const m of source.matchAll(/(?:\b(?:let|var(?:<\w+>)?|const|fn|struct)\s+|[(,]\s*)([a-z]\w*)\s*(?=[:=({])/gi)) {
+    const at = m.index + m[0].indexOf(m[1], m[0].length - m[1].length - (/\s*$/.exec(m[0])![0].length));
+    if (!KEPT.has(m[1]) || b[at] !== " " || (/^[(,]/.test(m[0]) && source[m.index + m[0].length] !== ":")) continue;
+    if (/^\s*(\/\/|\*)/.test(source.slice(source.lastIndexOf("\n", at) + 1, at + 1))) continue;
+    out.push(`line ${line(at)}: "${m[1]}" is a reserved word in WGSL; call it something else`);
+  }
   if (!/\bexport\s+default\b/.test(b)) out.push("The theme needs `export default function ({ THREE, TSL, kit }) { … }`");
   return out.slice(0, 12);
 }

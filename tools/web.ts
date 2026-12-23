@@ -5,23 +5,25 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { createServer } from "node:http";
 import { extname, join } from "node:path";
 import { chromium, type Page } from "playwright-core";
-import { DEMO, standIn, type Entry } from "../stage/demo.ts";
+import { BPM, DEMO, standIn, type Entry } from "../stage/demo.ts";
 import { loadTheme } from "../stage/load.ts";
 import { partsOf } from "../stage/parts.ts";
-import { calm } from "../make/maker.ts";
+import { sweep } from "../stage/tint.ts";
 import { bytes, open, root } from "./browser.ts";
 
 const has = (n: string) => process.argv.includes("--" + n), arg = (n: string) => { const i = process.argv.indexOf("--" + n); return i < 0 ? null : process.argv[i + 1]; };
 const at = (...p: string[]) => join(root, ...p), read = (f: string) => readFileSync(at(f), "utf8"), dist = at("dist"), art = at("web/art");
 const index: Entry[] = JSON.parse(read("assets/themes/index.json"));
 
-if (has("stills") || !existsSync(join(art, "stills/yours.webp"))) await pictures();
+if (has("stills") || !existsSync(join(art, "stills/yours.json"))) await pictures();
+// Orgel's own theme takes the last place, for the reader's song
+const yours = { id: "workbench", title: "", artist: "", titles: [], artists: [], duration: DEMO.duration, bpm: BPM, lines: [], parts: [], best: 0, ...JSON.parse(readFileSync(join(art, "stills/yours.json"), "utf8")) } as Entry;
 rmSync(dist, { recursive: true, force: true }); mkdirSync(join(dist, "themes"), { recursive: true });
 const out = await build({ entryPoints: [at("web/main.ts")], bundle: true, minify: true, format: "esm", target: "es2022", outfile: join(dist, "main.js"), metafile: true, logLevel: "error" });
 for (const id of [...index.map((e) => e.id), "workbench"]) cpSync(at("assets/themes", id + ".js"), join(dist, "themes", id + ".js"));
-writeFileSync(join(dist, "themes/index.json"), JSON.stringify(index.map((e) => ({ ...e, about: loadTheme(read(`assets/themes/${e.id}.js`)).about }))));
+writeFileSync(join(dist, "themes/index.json"), JSON.stringify([...index, yours].map((e) => ({ ...e, about: loadTheme(read(`assets/themes/${e.id}.js`)).about }))));
 for (const f of ["tune.m4a", "tune.table"]) cpSync(at("assets", f), join(dist, f));
-cpSync(art, dist, { recursive: true }); cpSync(at("docs/poster.jpg"), join(dist, "poster.jpg")); cpSync(at("web/index.html"), join(dist, "index.html"));
+cpSync(art, dist, { recursive: true }); rmSync(join(dist, "stills/yours.json")); cpSync(at("docs/poster.jpg"), join(dist, "poster.jpg")); cpSync(at("web/index.html"), join(dist, "index.html"));
 if (existsSync(at("web/fonts"))) { cpSync(at("web/fonts"), join(dist, "fonts"), { recursive: true }); cpSync(at("web/fonts/fonts.css"), join(dist, "fonts.css")); }
 console.log(`dist: main.js ${(Object.values(out.metafile.outputs)[0].bytes / 1024).toFixed(0)} KB`);
 
@@ -38,18 +40,22 @@ if (arg("shots")) {
   const browser = await chromium.launch({ channel: "chrome", headless: true, args: ["--enable-unsafe-webgpu", "--use-angle=metal", "--autoplay-policy=no-user-gesture-required"] }), wrong: string[] = [];
   const watch = (p: Page) => { p.on("pageerror", (e) => wrong.push(String(e))); p.on("console", (m) => { if (m.type() === "error" || /WGSL|TSL/.test(m.text())) wrong.push(m.text()); }); };
   const live = (p: Page) => p.waitForFunction("globalThis.orgel?.live && orgel.frames > 30", null, { timeout: 30000 });
-  const wide = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, locale: "zh-CN" }); watch(wide); await wide.goto(url); await live(wide); await wide.waitForTimeout(6000);
+  const wide = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, locale: "zh-CN" }); watch(wide); await wide.goto(url); await live(wide); await wide.waitForTimeout(2600);
   await wide.screenshot({ path: join(dir, "0.png") });
-  for (let i = 1; i < 7; i++) {
-    await wide.evaluate(([i]) => { const o = (globalThis as any).orgel; o.go(i); }, [i]); await wide.waitForTimeout(900); await live(wide);
-    await wide.evaluate(([i]) => { const o = (globalThis as any).orgel; o.at = i * o.span + (i % 2 ? o.span / 2 + 3 : 5); }, [i]); await wide.waitForTimeout(2600);
+  const count = await wide.evaluate("orgel.count") as number;
+  for (let i = 1; i < count; i++) {
+    await wide.evaluate(([i]) => { const o = (globalThis as any).orgel; o.goto(i, i % 2 ? 0.35 : 0.8, false); }, [i]); await wide.waitForTimeout(700); await live(wide); await wide.waitForTimeout(2300);
     await wide.screenshot({ path: join(dir, `${i}.png`) });
   }
-  // the strip pulled by hand, the sound, a play button
-  const was = await wide.evaluate("orgel.at") as number; await wide.mouse.move(900, 820); await wide.mouse.down(); await wide.mouse.move(700, 820, { steps: 5 }); await wide.waitForTimeout(150); await wide.mouse.up();
-  const now = await wide.evaluate("orgel.at") as number; if (Math.abs(now - was - 200 / 64) > 1.2) wrong.push(`pulled 200 px: ${was} → ${now}`);
-  await wide.click("#sound"); await wide.waitForTimeout(900); const a = await wide.evaluate("orgel.at") as number; await wide.waitForTimeout(1000); const b = await wide.evaluate("orgel.at") as number; if (Math.abs(b - a - 1) > 0.15) wrong.push(`with sound, 1 s took ${(b - a).toFixed(2)} s`);
-  await wide.click("#tongue"); await wide.waitForTimeout(500); await wide.screenshot({ path: join(dir, "en.png"), fullPage: true });
+  // the page follows the hand, the song goes on by itself, the play button stops it, with and without sound
+  const t = () => wide.evaluate("orgel.t") as Promise<number>;
+  await wide.evaluate("orgel.goto(1, 0.2, false)"); await wide.waitForTimeout(3500); const a = await t(); await wide.waitForTimeout(1000); const b = await t(); if (Math.abs(b - a - 1) > 0.15) wrong.push(`1 s took ${(b - a).toFixed(2)} s`);
+  await wide.mouse.move(700, 300); await wide.mouse.wheel(0, 500); await wide.waitForTimeout(2600); const c = await t(); if (c < b + 20) wrong.push(`scrolled 500 px: ${b} → ${c}`);
+  await wide.click("#sound"); await wide.waitForTimeout(900); const d = await t(); await wide.waitForTimeout(1000); const e = await t(); if (Math.abs(e - d - 1) > 0.15) wrong.push(`with sound, 1 s took ${(e - d).toFixed(2)} s`);
+  await wide.click("#tiles li:nth-child(3) button"); await wide.waitForFunction("orgel.shown !== undefined && orgel.live", null, { timeout: 9000 }); await wide.waitForTimeout(2500);
+  await wide.click("#tongue"); await wide.waitForTimeout(500); await wide.screenshot({ path: join(dir, "en.png") });
+  await wide.evaluate("scrollTo({ top: document.getElementById('show').offsetHeight, behavior: 'instant' })"); await wide.waitForTimeout(700); await wide.screenshot({ path: join(dir, "info.png"), clip: { x: 0, y: 0, width: 1440, height: 900 } });
+  const tall = await browser.newPage({ viewport: { width: 1440, height: 2600 }, locale: "zh-CN" }); watch(tall); await tall.goto(url + "?still=1"); await tall.waitForTimeout(500); await tall.evaluate("scrollTo({ top: 1e6, behavior: 'instant' })"); await tall.waitForTimeout(900); await tall.screenshot({ path: join(dir, "main.png") });
   const small = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "zh-CN" }); watch(small); await small.goto(url + "#rule"); await live(small); await small.waitForTimeout(3000); await small.screenshot({ path: join(dir, "phone.png") });
   const plain = await browser.newPage({ viewport: { width: 1280, height: 720 }, locale: "en-US" }); watch(plain); await plain.goto(url + "?still=1&at=yumetourou"); await plain.waitForTimeout(1500); await plain.screenshot({ path: join(dir, "still.png") });
   console.log(wrong.length ? "✗ " + [...new Set(wrong)].slice(0, 8).join("\n✗ ") : "✓ no errors"); process.exitCode = wrong.length ? 1 : 0;
@@ -61,9 +67,13 @@ async function pictures() {
   mkdirSync(join(art, "stills"), { recursive: true });
   const chrome = await open({ dpr: 2 }), page = await chrome.page(), table = [...readFileSync(at("assets/tune.table"))], url: Record<string, string> = {};
   const mine = { ...DEMO, title: "你的歌", artist: "", parts: partsOf(DEMO.lines, DEMO.duration) };
-  for (const [id, file, song, t] of [...index.map((e) => { const s = standIn(e); return [e.id, e.id, s, calm({ song: s, sections: s.parts! })] as const; }), ["yours", "workbench", mine, 14] as const]) {
-    url[id] = await page.evaluate((a: any) => (globalThis as any).still(...a), [read(`assets/themes/${file}.js`), song, table, t, 1440, 810] as any);
+  for (const [id, file, song, t] of [...index.map((e) => [e.id, e.id, standIn(e), e.best] as const), ["yours", "workbench", mine, 41] as const]) {
+    const source = read(`assets/themes/${file}.js`);
+    url[id] = await page.evaluate((a: any) => (globalThis as any).still(...a), [source, song, table, t, 1440, 810] as any);
     writeFileSync(join(art, "stills", id + ".webp"), bytes(url[id])); console.log(`${id}: ${(bytes(url[id]).length / 1024).toFixed(0)} KB`);
+    const cut = (await chrome.run(page, source, song, table, null, [t], true)).cut!;
+    writeFileSync(join(art, "stills", id + "-small.webp"), bytes(await page.evaluate(async (u) => { const i = new Image(); i.src = u; await i.decode(); const k = Math.min(1, 200 / i.width, 130 / i.height), c = document.createElement("canvas"); c.width = i.width * k; c.height = i.height * k; const g = c.getContext("2d")!; g.imageSmoothingQuality = "high"; g.drawImage(i, 0, 0, c.width, c.height); return c.toDataURL("image/webp", 0.9); }, cut.url)));
+    if (id === "yours") writeFileSync(join(art, "stills/yours.json"), JSON.stringify({ box: cut.box, best: t }) + "\n");
   }
   const p = await chrome.page();
   const thing = (id: string, x: number, y: number, w: number) => `<img src="${url[id]}" style="position:absolute;left:${x}px;top:${y}px;width:${w}px">`;
@@ -74,7 +84,8 @@ async function pictures() {
   writeFileSync(join(art, "desktop.webp"), bytes(await p.evaluate(async (s) => { const i = new Image(); i.src = "data:image/png;base64," + s; await i.decode(); const c = document.createElement("canvas"); c.width = i.width; c.height = i.height; c.getContext("2d")!.drawImage(i, 0, 0); return c.toDataURL("image/webp", 0.86); }, png)));
   // for the ThreeRT library, the README and links
   await p.setViewportSize({ width: 1280, height: 720 });
-  await p.setContent(`<style>*{margin:0}body{width:1280px;height:720px;background:#24493d;position:relative;overflow:hidden}b{position:absolute;left:56px;top:44px;font:italic 400 76px/1 Didot,serif;color:#f4ecdb}u{position:absolute;left:60px;top:134px;font:400 22px/1.5 "Hiragino Mincho ProN",serif;color:#f4ecdbcc;text-decoration:none}</style>${thing("rule", 40, 344, 640)}${thing("yoru", 560, 372, 660)}${thing("lemon", 430, 22, 640)}${thing("gunjou", 880, 150, 440)}<b>Orgel</b><u>one song,<br>one music box</u>`);
+  const gunjou = index.find((e) => e.id === "gunjou")!;
+  await p.setContent(`<style>*{margin:0}body{width:1280px;height:720px;background:${sweep(loadTheme(read("assets/themes/gunjou.js")).about.palette)};position:relative;overflow:hidden;font-family:-apple-system,"PingFang SC",sans-serif;color:#1d1d1f}b{position:absolute;left:72px;top:262px;font-size:76px;font-weight:600;line-height:1;letter-spacing:-.02em}u{position:absolute;left:76px;top:356px;font-size:25px;line-height:1.5;color:#1d1d1fb0;text-decoration:none}</style>${thing(gunjou.id, 286, 80, 990)}<b>Orgel</b><u>A player made<br>for one song only</u>`);
   await p.waitForTimeout(300); writeFileSync(at("docs/poster.jpg"), await p.screenshot({ type: "jpeg", quality: 90 }));
   await chrome.close();
 }

@@ -5,7 +5,7 @@ import { Stage, type Play } from "../stage/stage.ts";
 import { loadTheme, type Loaded } from "../stage/load.ts";
 import { analyse, unpack, type Analysis } from "../stage/analysis.ts";
 import { partsOf } from "../stage/parts.ts";
-import { calm, MakeError, Maker, moments, type Facts, type Progress } from "../make/maker.ts";
+import { MakeError, Maker, moments, type Facts, type Progress } from "../make/maker.ts";
 import { StageBench } from "./bench.ts";
 import { assets, boxFor, exampleFor, examples, freeId, giveSong, save, shelf, type Box } from "./boxes.ts";
 import { findCover, findWords, flacTags, fromName, NONE, wordsFrom, type Cover, type Words } from "./lookup.ts";
@@ -13,7 +13,8 @@ import { inClient, offered, openMac, type Limits, type Mac, type MacFile, type P
 import { context, Following, Recording, type Sound } from "./sound.ts";
 import { language, readerLanguage, speak, T } from "./words.ts";
 import { Shape, SIZES, widget, type Rect } from "./widget.ts";
-import { backdrop, FLOOR, MIDDLE, PANEL, Room } from "./room.ts";
+import { FLOOR, MIDDLE, PANEL, Room } from "./room.ts";
+import { backdrop } from "../stage/tint.ts";
 import { drawDesk } from "../stage/desk.ts";
 import type { Song } from "../stage/song.ts";
 
@@ -343,7 +344,7 @@ async function change(b: Box, wish: string) {
   });
 }
 async function finish(b: Box, source: string) {
-  const trial = new StageBench(renderer, b.song, b.table, await picture(b.cover)), p = await trial.portrait(source, calm({ song: b.song, sections: b.song.parts ?? partsOf(b.song.lines, b.song.duration) }));
+  const trial = new StageBench(renderer, b.song, b.table, await picture(b.cover)), p = await trial.portrait(source, b.best);
   if (p) { b.poster = p.url; b.box = p.box; }
   trial.dispose();
   await save(mac!, b, { real: b.song, theme: source, poster: b.poster, table: b.table });
@@ -467,7 +468,8 @@ const at = { x: 0, y: 0, down: false, inside: false };
 let dragSeek = false, dragVolume = false;
 const place = (e: { clientX: number; clientY: number }) => { const k = 960 / innerWidth; at.x = e.clientX * k - 480; at.y = 270 - e.clientY * (540 / innerHeight); at.inside = true; };
 const onUi = (e: Event) => !!(e.target as HTMLElement)?.closest?.("[data-act],[data-vol],.pane");
-const setVolume = (x: number) => { const bar = ui.querySelector(".vol i")?.getBoundingClientRect(); if (!bar?.width) return; volume = Math.max(0, Math.min(1, (x - bar.left) / bar.width)); localStorage.setItem("volume", String(volume)); sound?.volume(volume); for (const [q, p] of [[".vol u", "width"], [".vol s", "left"]] as const) { const e = ui.querySelector<HTMLElement>(q); if (e) e.style[p] = volume * 70 + "px"; } };
+// (measured from its tag, which shape.tell() keeps measured: the client only guesses the place of what it is asked about for the first time)
+const setVolume = (x: number) => { const tag = ui.querySelector("[data-vol]")?.getBoundingClientRect(); if (!tag?.left) return; volume = Math.max(0, Math.min(1, (x - (tag.right - 82)) / 70)); localStorage.setItem("volume", String(volume)); sound?.volume(volume); for (const [q, p] of [[".vol u", "width"], [".vol s", "left"]] as const) { const e = ui.querySelector<HTMLElement>(q); if (e) e.style[p] = volume * 70 + "px"; } };
 /** Whether the cursor is on the thing the chosen box holds. */
 const onThing = () => { const b = boxes[chosen]; if (!b) return false; const h = inRoom(b), x = at.x + 480, y = 270 - at.y; return x > h.x + (h.w * b.box[0]) / 960 && x < h.x + (h.w * b.box[2]) / 960 && y > h.y + (h.h * b.box[1]) / 540 && y < FLOOR + 6; };
 let hot: Element | null = null;

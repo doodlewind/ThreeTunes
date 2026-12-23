@@ -1,0 +1,71 @@
+# The Mac app, as an xcodegen spec: `node tools/macos.ts` puts what it needs into .build/ (the page, ThreeRT's scripts, the
+# native library, the icon), generates the Xcode project and builds it. Name, id and version come from threert.json.
+name: App
+options:
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+targets:
+  App:
+    type: application
+    platform: macOS
+    sources:
+      - path: App
+        excludes: [Info.plist, App.entitlements]
+      # The page (`threert package`) and what runs it (the engine's scripts and page/host.ts)
+      - path: ../.build/app
+        type: folder
+        buildPhase: resources
+      - path: ../.build/page
+        type: folder
+        buildPhase: resources
+      - path: ../.build/licenses
+        type: folder
+        buildPhase: resources
+      - path: ../.build/AppIcon.icns
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_NAME: ${APP_NAME}
+        PRODUCT_BUNDLE_IDENTIFIER: ${APP_ID}
+        MARKETING_VERSION: ${APP_VERSION}
+        CURRENT_PROJECT_VERSION: ${APP_BUILD}
+        INFOPLIST_FILE: App/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        SWIFT_OBJC_BRIDGING_HEADER: App/Engine.h
+        OTHER_SWIFT_FLAGS: ["-enable-bare-slash-regex"]
+        LIBRARY_SEARCH_PATHS: $(PROJECT_DIR)/../.build/lib
+        OTHER_LDFLAGS: ["-lthreert_android", "-lc++", "-liconv", "-lresolv", "-lcompression"]
+        ARCHS: arm64
+        ONLY_ACTIVE_ARCH: YES
+        DEAD_CODE_STRIPPING: YES
+        CODE_SIGN_ENTITLEMENTS: App/App.entitlements
+        # Signed for this Mac; a release is signed again with a Developer ID (tools/macos.ts --release).
+        ENABLE_HARDENED_RUNTIME: NO
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        DEVELOPMENT_TEAM: ""
+        # The coding agents are the listener's own command-line tools, started as child processes: no App Sandbox.
+        ENABLE_APP_SANDBOX: NO
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: NO
+    dependencies:
+      - sdk: Metal.framework
+      - sdk: QuartzCore.framework
+      - sdk: AppKit.framework
+      - sdk: AVFoundation.framework
+      - sdk: CoreGraphics.framework
+      - sdk: CoreText.framework
+      - sdk: ImageIO.framework
+      - sdk: JavaScriptCore.framework
+      - sdk: WebKit.framework
+      - sdk: Security.framework
+      - sdk: SystemConfiguration.framework
+      - sdk: CFNetwork.framework
+      - sdk: IOKit.framework
+      - sdk: IOSurface.framework
+      - sdk: AudioToolbox.framework
+      - sdk: CoreAudio.framework

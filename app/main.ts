@@ -15,8 +15,8 @@ import { flacTags, fromName, type Cover } from "./lookup.ts";
 import { Songs, type Known } from "./known.ts";
 import { Making, picture, shrink } from "./making.ts";
 import { Queue, type Item } from "./queue.ts";
-import { inClient, offered, openMac, type Agent, type AgentId, type Limits, type Mac, type MacFile, type Playing } from "./services.ts";
-import { context, equalise, Following, Recording, type Sound } from "./sound.ts";
+import { app, type Agent, type AgentId, type Limits, type Mac, type MacFile, type Playing } from "./services.ts";
+import { context, equalise, loudness, Following, Recording, type Sound } from "./sound.ts";
 import { changePane, inRoom, listPane, making as told, makePane, MINE, mineRows, needPane, railEnd, railTo, ready, roomPage, rows, songsPage, stepOf, themeTags, theirRows, THEIRS, thing, watchPane, type Piece } from "./pages.ts";
 import { T } from "./words.ts";
 import { Shape, SIZES, widget, type Rect } from "./widget.ts";
@@ -38,7 +38,7 @@ type View = "player" | "room" | "songs";
 type Pane = "" | "make" | "change" | "list";
 let view: View = "player", pane: Pane = "";
 let skins: Skin[] = [], boxes: Box[] = [], skin: string = store.get("player", "quiet");
-let mac: Mac | null = null, songs: Songs | null = null, refused = false, asking = offered(), heard: Playing | null = null;
+let mac: Mac | null = null, songs: Songs | null = null, asking = !!app, heard: Playing | null = null;
 const queue = new Queue(), deck = Object.assign(new Deck(), store.get("deck", {}));
 /** what plays without being in the list: another app's song, or an example being tried */
 let aside: Item | null = null;
@@ -65,10 +65,10 @@ renderer.setSize(innerWidth, innerHeight, false);
 await renderer.init();
 const stage = new Stage(renderer), room = new Room(), shape = new Shape(stage, ui), SLEEVE = sleeve();
 stage.under = () => room.render(renderer);
-// Without a desktop behind it (a browser, a client that opens it in a window) it stands on a drawn one.
+// Without a desktop behind it (a browser) it stands on a drawn one.
 if (!widget) {
-  document.body.style.background = "#aebcb4";
-  if (!inClient()) { const c = document.createElement("canvas"); c.width = 1440; c.height = 810; drawDesk(c.getContext("2d")!, 1440, 810, false); document.body.style.background = `url(${c.toDataURL("image/jpeg", 0.8)}) 0 0/cover`; }
+  const c = document.createElement("canvas"); c.width = 1440; c.height = 810; drawDesk(c.getContext("2d")!, 1440, 810, false);
+  document.body.style.background = `url(${c.toDataURL("image/jpeg", 0.8)}) 0 0/cover`;
 }
 addEventListener("resize", () => { renderer.setPixelRatio(devicePixelRatio); renderer.setSize(innerWidth, innerHeight, false); stage.resize(); });
 
@@ -270,7 +270,7 @@ function offer(): Offer | null {
   if (!it) return mac ? line(T.nothing, T.addSongs) : null;
   if (b && broken.has(b.id)) return line(T.broke, b.made && canMake() ? T.repair : null);
   if (b && !suit(it) && (plain.has(b.id) || peek === turn)) return line(T.hasTheme(b.name), T.putOn);
-  if (!mac) return line(refused ? T.refused : T.onlyMac);
+  if (!mac) return null;
   if (it.kind === "tune") return line(T.ownTune, T.addSongs);
   if (b || !mac.agent) return null;
   if (!agents || agents.some(ready)) return line(T.noTheme, T.makeOne);
@@ -398,7 +398,7 @@ async function rename() {
 }
 const wordsLine = () => (draft.learning || !known ? T.wordsLooking : known.words.lines.length ? (known.words.timed ? T.wordsTimed : T.wordsPlain)(known.words.lines.length) : T.wordsNone);
 const words = () => set("[data-words]", wordsLine());
-/** A small cover for the pane: the client's page takes no large pictures in its styles. */
+/** A small cover for the pane: the page takes no large pictures in its styles. */
 function art() {
   const c = known?.cover ?? null;
   if (draft.of === c) return;
@@ -569,7 +569,7 @@ const at = { x: 0, y: 0, down: false, inside: false };
 let dragVolume = false, hot: Element | null = null;
 const onUi = (e: Event) => !!(e.target as HTMLElement)?.closest?.("[data-act],[data-vol],.pane");
 const place = (e: PointerEvent) => { at.x = e.clientX * (960 / innerWidth) - 480; at.y = 270 - e.clientY * (540 / innerHeight); at.inside = !onUi(e); };
-// (measured from its tag, which shape.tell() keeps measured: the client only guesses the place of what it is asked about for the first time)
+// (measured from its tag, which shape.tell() keeps measured: the app only guesses the place of what it is asked about for the first time)
 const setVolume = (x: number) => { const tag = ui.querySelector("[data-vol]")?.getBoundingClientRect(); if (!tag?.left) return; host.slide("volume", Math.max(0, Math.min(1, (x - (tag.right - 82)) / 70))); for (const [q, p] of [[".vol u", "width"], [".vol s", "left"]] as const) { const e = ui.querySelector<HTMLElement>(q); if (e) e.style[p] = deck.volume * 70 + "px"; } };
 /** Whether the cursor is on the thing in the room. */
 const onThing = () => { const p = pieces()[chosen]; if (!p) return false; const b = thing(p).box, h = inRoom(b), x = at.x + 480, y = 270 - at.y; return x > h.x + (h.w * b[0]) / 960 && x < h.x + (h.w * b[2]) / 960 && y > h.y + (h.h * b[1]) / 540 && y < FLOOR + 6; };
@@ -643,8 +643,19 @@ function frame() {
   }
 }
 
-// (for tools/app.ts: pressing what is drawn on the canvas, and asking what is there)
-if (!inClient()) Object.assign(globalThis, { devPress: (o: Order) => host.order(o), devState: () => ({ where: Object.fromEntries((stage.play?.kit.controls_.buttons ?? []).map((b) => [b.name ?? String(b.do), [Math.round(b.x + 480), Math.round(270 - b.y)]])), title: now()?.title ?? "", worn: worn?.id ?? null, dressed: dressed === turn && view === "player", playing: !!sound?.playing(), offer: deck.offer }) });
+// For checks: what is there and where, and a way to press it (tools/app.ts in a browser, tools/try.ts in the app).
+const spots = (list: [string, number, number][]) => Object.fromEntries(list.map(([n, x, y]) => [n, [Math.round(x), Math.round(y)]]));
+const report = () => ({
+  view, pane, title: now()?.title ?? "", worn: worn?.id ?? null, skin, dressed: dressed === turn && view === "player", playing: !!sound?.playing(), time: sound?.time() ?? 0, loud: loudness(), list: queue.items.length, offer: deck.offer,
+  up: view === "room" && previewing, making: making ? { step: stepOf(making), error: making.error } : null, notice: notice?.text ?? null, volume: deck.volume, eq: deck.eqOn, broken: [...broken.values(), ...badSkins],
+  where: spots((stage.play?.kit.controls_.buttons ?? []).map((b) => [b.name ?? String(b.do), b.x + 480, 270 - b.y])),
+});
+if (!widget) Object.assign(globalThis, { devPress: (o: Order) => host.order(o), devState: report });
+else if (app?.tell) setInterval(() => {
+  const k = 960 / innerWidth, html: [string, number, number][] = [];
+  ui.querySelectorAll<HTMLElement>("[data-act],[data-in],[data-vol]").forEach((e) => { const r = e.getBoundingClientRect(), n = e.dataset.act ?? e.dataset.in ?? "vol"; if (r.width) html.push([n + (e.dataset.i ? ":" + e.dataset.i : e.dataset.id ? ":" + e.dataset.id : ""), (r.left + r.width / 2) * k, (r.top + r.height / 2) * k]); });
+  app!.tell!({ ...report(), html: spots(html) });
+}, 250);
 
 // ---- Begin
 
@@ -656,7 +667,7 @@ deck.pinned = !!widget?.pinned;
 requestAnimationFrame(frame);
 
 async function connect() {
-  mac = await openMac();
+  mac = await app!.open();
   songs = mac.files ? new Songs(mac) : null;
   const s = await shelf(mac);
   boxes = [...s.boxes, ...boxes];
@@ -674,7 +685,7 @@ async function connect() {
   mac.music?.onDrag((over) => { dragging = over; render(); });
   mac.music?.onDrop((l) => { dragging = false; add(l.filter((x) => x.kind === "audio" && !x.protected).map(fileItem), true); if (view === "songs") go("player"); else render(); });
 }
-if (asking) { try { await connect(); } catch (e) { console.warn("no Mac:", e); refused = true; mac = null; } asking = false; }
+if (asking) { try { await connect(); } catch (e) { console.warn("no Mac:", e); mac = null; } asking = false; }
 if (!queue.items.length) queue.items = mac ? [TUNE] : [TUNE, ...boxes.filter((b) => b.entry).map(exampleItem)];
 if (heard === null && !aside) {
   const place_ = store.get("place", { id: "", at: 0 }), i = Math.max(0, queue.items.findIndex((x) => x.id === place_.id));

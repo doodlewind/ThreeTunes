@@ -1,4 +1,4 @@
-# The web page and the package the ThreeRT client downloads. Started by hand.
+# The web page. Started by hand.
 name: Pages
 on: workflow_dispatch
 permissions: { contents: read, pages: write, id-token: write }
@@ -9,14 +9,11 @@ jobs:
     environment: { name: github-pages, url: "${{ steps.deploy.outputs.page_url }}" }
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/checkout@v5
-        with: { repository: meshy-dev/ThreeRT, path: .threert-src }
       - uses: actions/setup-node@v5
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npm run check && npm test
       - run: node tools/web.ts
-      - run: node .threert-src/cli/threert.ts package --project . && cp -R .threert/package dist/client
       - uses: actions/upload-pages-artifact@v4
         with: { path: dist }
       - id: deploy

@@ -11,8 +11,8 @@
     "tune": "node tools/tune.ts",
     "shots": "node tools/shots.ts",
     "web": "node tools/web.ts",
-    "package": "node ${THREERT:-../ThreeRT}/cli/threert.ts package --project .",
-    "client": "node tools/client.ts"
+    "app": "node tools/macos.ts --run",
+    "try": "node tools/try.ts"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

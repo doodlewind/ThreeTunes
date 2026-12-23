@@ -10,7 +10,7 @@
 
 ## 怎么用
 
-需要 Mac 和 [ThreeRT](https://threert.app) 客户端。在客户端里打开 `github.com/doodlewind/orgel`。
+这是一个 Mac 应用，需要 Apple 芯片和 macOS 14 以上。现在还没有可下载的版本，可以[自己构建](#开发)。
 
 **放歌。** 把文件拖到播放器上，或者点 “Add songs”。三种来源都可以：
 
@@ -22,7 +22,7 @@
 
 **自动换主题。** 自带六个示例主题。放到对应的歌时，Orgel 自己换上它的主题，时间对着你的录音。下一首没有主题，就换回你选的播放器。
 
-**做一个新的。** 放着没有主题的歌时，点 “Make one”。想要什么画面可以写一句，也可以不写。agent 写代码，Orgel 跑一遍，agent 看截图再改，要 3 到 15 分钟，期间音乐照放。做好的主题是 `~/Library/Application Support` 里的几个普通文件，可以打开、改、删。
+**做一个新的。** 放着没有主题的歌时，点 “Make one”。想要什么画面可以写一句，也可以不写。agent 写代码，Orgel 跑一遍，agent 看截图再改，要 3 到 15 分钟，期间音乐照放。做好的主题是几个普通文件，可以打开、改、删（菜单 File → Show My Themes in the Finder）。
 
 制作主题需要本机装好并登录下面三个里的一个。只支持这三个：
 
@@ -36,13 +36,25 @@ Orgel 只运行你自己安装的程序，用你自己的订阅，不接触你�
 
 ## 网页版
 
-`web/` 是介绍页，展示播放器和几个主题，引导下载客户端。它不能读你的歌，也不能做新主题。
+`web/` 是介绍页，展示播放器和几个主题，引导下载应用。它不能读你的歌，也不能做新主题。
 
 ## 开发
 
+应用本身是一个 three.js 页面，但不需要浏览器：[ThreeRT](https://github.com/meshy-dev/ThreeRT) 用 Metal 原生画出来，外面一层很薄的 Swift 外壳负责无边框窗口和读取 Mac 上的东西。目录结构沿用 ThreeRT 的[应用模板](https://github.com/threert/native-app-template)。
+
+需要 Node 24、Xcode 16 以上、[Rust](https://rustup.rs) 和 `brew install xcodegen`。
+
 ```sh
+git submodule update --init   # engine/：没有改动过的 ThreeRT
 npm install
-npm run dev        # 在 Chrome 里打开；Mac 的本机能力由 tools/dev-mac.ts 代替
+npm run app                   # 构建 .build/Orgel.app 并打开
+npm run try                   # 用脚本点一遍真正的应用窗口，并拍照
+```
+
+大部分改动可以直接在 Chrome 里做：
+
+```sh
+npm run dev        # Mac 的本机能力由 tools/dev-mac.ts 代替
 npm test && npm run check
 node tools/app.ts                         # 在 Chrome 里把整个应用走一遍并拍照
 npm run shots -- gunjou --each --dpr 2    # 给主题拍照：亮、暗两种桌面
@@ -57,7 +69,11 @@ npm run web -- --serve 8788               # 网页版
 | `assets/guide.md` | 给 agent 的说明书，也是手写主题时的文档 |
 | `assets/players.md` | 写一台播放器的文档 |
 | `assets/themes/`、`assets/players/` | 示例主题和播放器，每个是一个 JavaScript 文件 |
-| `app/` | 客户端里的应用：列表、声音、切换、制作 |
+| `app/` | 应用的页面：列表、声音、切换、制作 |
+| `macos/App/` | Swift 外壳：窗口、页面、歌曲、Spotify 和音乐 App、三个 agent |
+| `macos/page/host.ts` | 外壳提供给页面的接口 |
+| `tools/macos.ts` | 构建应用 |
+| `engine/` | ThreeRT 子模块 |
 | `web/` | 网页版 |
 
 想手写一个主题，从 `assets/guide.md` 和 `assets/themes/gunjou.js` 看起。

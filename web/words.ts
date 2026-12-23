@@ -2,10 +2,10 @@
 export const T = {
   title: "Orgel: a music player that changes with the song",
   h: "A music player that\nchanges with the song", p: "It looks like the players of twenty years ago, until a song comes on that has a theme of its own. Then the player becomes that theme. The coding agent on your Mac can make one for any song you love.",
-  get: "Get ThreeRT", sound: "Sound on", mute: "Sound off", yours: "Your song", first: (n: string) => `This is “${n}”, one of three that come with it. Scroll, or press Next on it.`,
+  get: "Download for Mac", sound: "Sound on", mute: "Sound off", yours: "Your song", first: (n: string) => `This is “${n}”, one of three that come with it. Scroll, or press Next on it.`,
   nextOffer: "The next song has a theme of its own", nextGo: "Next", offer: "This song has no theme of its own yet", offerGo: "Make one",
   yoursName: "The next one is yours", yoursNote: "When a song has no theme yet, the player offers to have one made. Orgel listens for the beat and the parts. Claude Code, Codex or Antigravity thinks of something that fits no other song, writes it, and improves it from pictures.",
-  getLong: "Get ThreeRT and open Orgel in it", have: "I have it, open Orgel", mac: "Your own songs and new themes need a Mac for now.",
+  mac: "Free and open source. Apple silicon, macOS 14 or newer.",
   noGpu: "This browser has no WebGPU, so these are still pictures. They move in a recent Chrome, Edge or Safari.",
   h0: "The players", p0: "They play every song that has no theme of its own, with a list, lyrics, a ten-band equaliser and a visualiser. Choose the one you like.",
   h1: "No window", p1: "The player stands on the desktop itself, with your wallpaper and your work behind it, and clicks go through where it is empty. When the next song has a theme, the player changes on the spot.", before: "A song without a theme", after: (s: string) => `${s} comes on`,
@@ -16,7 +16,7 @@ export const T = {
     ["It is there from now on", "Whenever this song plays, its theme comes with it. One line changes it later: a brighter chorus, larger words, snow in place of rain."],
   ] as [string, string][],
   h3: "What you need", needs: [
-    ["A Mac", "With the ThreeRT client, which is free."],
+    ["A Mac", "With Apple silicon and macOS 14 or newer."],
     ["A song", "A file will do. Spotify is not needed."],
     ["For new themes: a coding agent", "Claude Code, Codex or Antigravity, installed and signed in. Orgel uses your own plan, with no server of ours in between. The players and the examples work without it."],
   ] as [string, string][],
@@ -27,5 +27,5 @@ export const T = {
     ["The finished theme", "Stays with you, as a .js file you can open and read."],
   ] as [string, string][],
   own: "Pictures, words and sound on this page are not from the recordings: the pictures are original, the words are stand-ins, and the tune is Orgel's own.",
-  foot: "Orgel is a small open-source app made by one person. It has no ties to the artists, their labels, or the makers of the agents and apps it works with.", source: "Source",
+  foot: "Orgel is a small open-source app made by one person. It has no ties to the artists, their labels, or the makers of the agents and apps it works with.", made: "Made with ThreeRT", source: "Source",
 };

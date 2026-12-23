@@ -6,7 +6,7 @@ import { canvasOf } from "./type.ts";
 /** `box`: the solid part of the stage it shows, px from the top left: x0, y0, x1, y1. */
 export interface Portrait { url: string; box: [number, number, number, number] }
 /** A small picture of a theme on nothing, for the shelf, cut to the thing itself: a data: URL short enough for the
- *  client's page. */
+ *  app. */
 export async function portrait(stage: Stage): Promise<Portrait> {
   const px = await stage.shot(W, H);
   let x0 = W, y0 = H, x1 = 0, y1 = 0;

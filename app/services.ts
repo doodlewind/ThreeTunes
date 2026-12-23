@@ -1,5 +1,5 @@
-// What this Mac offers (ThreeRT.local in the ThreeRT client; ThreeRT's docs/LOCAL-SERVICES.md). Without it, in a
-// browser or on another client, Orgel only shows its examples.
+// What this Mac offers the page inside the Mac app (macos/page/host.ts, macos/App/Services.swift). In a browser there is
+// none of it, and only the examples can be seen (tools/dev.ts stands in for it).
 export interface MacFile { id: string; name: string; bytes: number; kind: "audio" | "text" | "image" | "other"; title?: string; artist?: string; album?: string; duration?: number; protected?: boolean }
 export interface MacSong extends MacFile { lyrics?: string; artwork: boolean; bpm?: number }
 export interface Playing { app: "spotify" | "music"; playing: boolean; title: string; artist: string; album: string; duration: number; position?: number; at: number }
@@ -9,7 +9,6 @@ export type AgentId = "claude" | "codex" | "agy";
 /** A coding agent, whether it is here or not; `get`: where to get it, `signIn`: what to type to sign in */
 export interface Agent { id: AgentId; name: string; installed: boolean; signedIn: boolean; version?: string; problem?: string; get: string; signIn: string }
 export interface Mac {
-  services: string[];
   agent?: {
     status(): Promise<Agent[]>;
     open(o: { with: AgentId; system?: string; model?: string; effort?: string }): Promise<{ say(parts: string | Said[], onText?: (soFar: string) => void): Promise<{ text: string; tokens: number; limits: Limits | null }>; close(): void }>;
@@ -26,7 +25,6 @@ export interface Mac {
   };
   fetch?(url: string): Promise<{ status: number; type: string; body: ArrayBuffer }>;
 }
-/** Whether there is a Mac to ask, before asking. */
-export const offered = (): boolean => !!(globalThis as any).ThreeRT?.local;
-export const openMac = (): Promise<Mac> => (globalThis as any).ThreeRT.local.open();
-export const inClient = (): boolean => /ThreeRT\//.test(navigator.userAgent);
+export interface AppHost { panel?: import("./widget.ts").Panel; /** answers once */ open(): Promise<Mac>; /** in a test run */ tell?(state: object): void }
+/** The Mac app, or nothing. */
+export const app: AppHost | undefined = (globalThis as any).AppHost;

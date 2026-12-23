@@ -10,7 +10,7 @@ Most songs play in a classic skinned player, the kind people had twenty years ag
 
 ## Using it
 
-You need a Mac and the [ThreeRT](https://threert.app) client. Open `github.com/doodlewind/orgel` in it.
+It is an app for Macs with Apple silicon and macOS 14 or newer. There is no release to download yet; [build it](#development) from here.
 
 **Play.** Drop files on the player, or press “Add songs”. Orgel plays
 
@@ -22,7 +22,7 @@ You need a Mac and the [ThreeRT](https://threert.app) client. Open `github.com/d
 
 **Let the song choose.** Six example themes are included. When one of their songs comes on, Orgel puts its theme on by itself, fitted to your recording. At the next song without a theme, your player is back.
 
-**Have one made.** Press “Make one” under a song that has no theme. Say what it should look like, or leave that empty. The agent writes the code, Orgel runs it, the agent looks at pictures of it and improves it. That takes 3 to 15 minutes, and the music goes on meanwhile. A finished theme is a few plain files in `~/Library/Application Support` that you can open, change or delete.
+**Have one made.** Press “Make one” under a song that has no theme. Say what it should look like, or leave that empty. The agent writes the code, Orgel runs it, the agent looks at pictures of it and improves it. That takes 3 to 15 minutes, and the music goes on meanwhile. A finished theme is a few plain files that you can open, change or delete (File → Show My Themes in the Finder).
 
 Making themes needs one of these, installed and signed in on this Mac. Orgel works with these three and no others:
 
@@ -36,13 +36,25 @@ Orgel only runs the program you installed, on your own plan, and never touches y
 
 ## The web page
 
-`web/` is an introduction: the players, a few themes, and the way to the client. It cannot read your songs or make themes.
+`web/` is an introduction: the players, a few themes, and the way to the app. It cannot read your songs or make themes.
 
 ## Development
 
+The app is a three.js page that runs without a browser: [ThreeRT](https://github.com/meshy-dev/ThreeRT) draws it natively on Metal, and a small Swift shell gives it a window without a frame and what it needs of the Mac. The layout follows ThreeRT's [app template](https://github.com/threert/native-app-template).
+
+You need Node 24, Xcode 16 or newer, [Rust](https://rustup.rs) and `brew install xcodegen`.
+
 ```sh
+git submodule update --init   # engine/: ThreeRT, unchanged
 npm install
-npm run dev        # opens in Chrome; tools/dev-mac.ts stands in for the Mac's own services
+npm run app                   # builds .build/Orgel.app and opens it
+npm run try                   # the built app in its own window, by scripted clicks, with pictures
+```
+
+Most of it can be worked on in Chrome:
+
+```sh
+npm run dev        # tools/dev-mac.ts stands in for the Mac's own services
 npm test && npm run check
 node tools/app.ts                         # goes through the app in Chrome and takes pictures
 npm run shots -- gunjou --each --dpr 2    # pictures of a theme on a light and a dark desktop
@@ -57,7 +69,11 @@ npm run web -- --serve 8788               # the web page
 | `assets/guide.md` | the manual the agent gets, also the one for writing a theme by hand |
 | `assets/players.md` | the manual for writing a player |
 | `assets/themes/`, `assets/players/` | the examples and the players, one JavaScript file each |
-| `app/` | the app in the client: list, sound, switching, making |
+| `app/` | the page of the app: list, sound, switching, making |
+| `macos/App/` | the shell in Swift: window, page, songs, Spotify and Music, the three agents |
+| `macos/page/host.ts` | what the shell adds to the page |
+| `tools/macos.ts` | builds the app |
+| `engine/` | ThreeRT, as a submodule |
 | `web/` | the web page |
 
 To write a theme by hand, start with `assets/guide.md` and `assets/themes/gunjou.js`.

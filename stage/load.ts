@@ -13,12 +13,12 @@ export interface Loaded { about: About; fn: ThemeFn; source: string }
 
 const NO = [
   "window", "document", "globalThis", "fetch", "XMLHttpRequest", "WebSocket", "EventSource", "importScripts", "localStorage", "sessionStorage", "indexedDB", "navigator",
-  "eval", "Function", "setTimeout", "setInterval", "setImmediate", "requestAnimationFrame", "queueMicrotask", "postMessage", "Worker", "SharedWorker", "ThreeRT", "webkit", "require",
+  "eval", "Function", "setTimeout", "setInterval", "setImmediate", "requestAnimationFrame", "queueMicrotask", "postMessage", "Worker", "SharedWorker", "ThreeRT", "AppHost", "webkit", "require",
 ];
 /** Parameters nobody passes: undefined inside. The second list are words a theme may well use for things of its own. */
 const HIDDEN = [...NO.filter((n) => n !== "eval"), "self", "top", "parent", "frames", "caches", "location", "history", "alert", "prompt", "confirm", "open", "process", "THREE", "TSL"];
 
-/** Names WGSL keeps for itself. Chrome lets some of them pass (`cast`), the client's compiler none. */
+/** Names WGSL keeps for itself. Chrome lets some of them pass (`cast`), the app's compiler none. */
 const KEPT = new Set((
   "alias break case const const_assert continue continuing default diagnostic discard else enable false fn for if let loop override requires return struct " +
   "switch true var while Self abstract active alignas alignof as asm asm_fragment async attribute auto await become cast catch class co_await co_return " +

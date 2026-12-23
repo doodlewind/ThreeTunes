@@ -100,7 +100,7 @@ function say() {
   for (const e of document.querySelectorAll<HTMLElement>("[data-l]")) e.replaceChildren(...((t as any)[e.dataset.l!] as [string, string][]).map(([a, b]) => { const d = make("div"); d.append(make("dt", a), make("dd", b)); return d; }));
   $("sound").textContent = sound ? t.mute : t.sound;
   const link = (name: string, href: string, label: string) => { const a = make("a", label, name) as HTMLAnchorElement; a.href = href; return a; };
-  const both = () => { const d = make("div", "", "do"); d.append(link("go", "https://threert.dev/download/", t.getLong), link("soft", "threert://github.com/doodlewind/orgel", t.have)); return d; };
+  const both = () => { const d = make("div", "", "do"); d.append(link("go", "https://github.com/doodlewind/orgel/releases/latest/download/Orgel.dmg", t.get)); return d; };
   if (i === 0) text.replaceChildren(make("h1", t.h), make("p", t.p, "note"), both(), make("p", t.first(about.name), "fine"));
   else if (p.id === "yours") text.replaceChildren(make("h2", t.yoursName), make("p", t.yoursNote, "note"), both());
   else { const s = make("p", "", "song"); s.append(make("b", p.title), p.artist); text.replaceChildren(s, make("h2", about.name), make("p", about.note, "note")); }

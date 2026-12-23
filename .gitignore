@@ -4,3 +4,5 @@ dist
 .wrangler
 /private
 .DS_Store
+.build
+macos/*.xcodeproj

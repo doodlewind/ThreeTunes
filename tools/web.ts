@@ -97,7 +97,7 @@ async function pictures() {
     const png = (await p.screenshot({ type: "png" })).toString("base64");
     writeFileSync(join(art, `desktop-${n}.webp`), bytes(await p.evaluate(async (s) => { const i = new Image(); i.src = "data:image/png;base64," + s; await i.decode(); const c = document.createElement("canvas"); c.width = i.width; c.height = i.height; c.getContext("2d")!.drawImage(i, 0, 0); return c.toDataURL("image/webp", 0.88); }, png)));
   }
-  // for the ThreeRT library, the README and links
+  // for the README and links
   await p.setViewportSize({ width: 1280, height: 720 });
   await p.setContent(`<style>*{margin:0}body{width:1280px;height:720px;background:${sweep(["#7d8f9a"])};position:relative;overflow:hidden;font-family:system-ui,sans-serif;color:#1d1d1f}b{position:absolute;left:64px;top:56px;font-size:64px;font-weight:600;line-height:1;letter-spacing:-.02em}u{position:absolute;left:67px;top:134px;font-size:24px;line-height:1.4;color:#1d1d1fb0;text-decoration:none}</style>${thing("mercury", 474, 6, 800)}${thing("yumetourou", 30, 250, 800)}<b>Orgel</b><u>A music player that<br>changes with the song</u>`);
   await p.waitForTimeout(300); writeFileSync(at("docs/poster.jpg"), await p.screenshot({ type: "jpeg", quality: 90 }));

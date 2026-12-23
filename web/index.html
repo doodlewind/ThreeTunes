@@ -65,7 +65,7 @@ dt{font-weight:600}dd{margin:0;color:#1d1d1fb8}
 .last{grid-column:2;display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:10px}
 .last span{font-size:12.5px;color:var(--dim);margin-left:6px}
 footer{max-width:1120px;margin:0 auto;padding:22px max(28px,3.4vw) 26px;font-size:12.5px;color:var(--dim);display:flex;gap:40px;justify-content:space-between}
-footer p{margin:0;max-width:660px}footer a{text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
+footer p{margin:0;max-width:660px}footer .links{display:flex;gap:22px}footer a{text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
 [hidden]{display:none!important}
 @media (max-width:820px),(max-aspect-ratio:1/1){
  header{gap:16px;height:56px}header .plain{display:none}
@@ -82,7 +82,7 @@ footer p{margin:0;max-width:660px}footer a{text-decoration:underline;text-underl
 </style>
 </head>
 <body>
-<header><b>Orgel</b><button id="sound"></button><a class="plain" href="https://github.com/doodlewind/orgel" data-t="source"></a><a class="go" href="https://threert.dev/download/" data-t="get"></a></header>
+<header><b>Orgel</b><button id="sound"></button><a class="plain" href="https://github.com/doodlewind/orgel" data-t="source"></a><a class="go" href="https://github.com/doodlewind/orgel/releases/latest/download/Orgel.dmg" data-t="get"></a></header>
 <div class="show" id="show"><div class="hero">
   <div class="back"></div><div class="back" style="opacity:0"></div>
   <div class="stand" id="stand"><img alt="" id="still"><canvas id="canvas"></canvas></div>
@@ -94,8 +94,8 @@ footer p{margin:0;max-width:660px}footer a{text-decoration:underline;text-underl
   <section><h2 data-t="h1"></h2><div class="in"><p data-t="p1"></p><div class="desks"><figure><img src="desktop-1.webp" width="1200" height="800" alt="" loading="lazy"><figcaption data-t="before"></figcaption></figure><figure><img src="desktop-2.webp" width="1200" height="800" alt="" loading="lazy"><figcaption id="after"></figcaption></figure></div></div></section>
   <section id="making"><h2 data-t="h2"></h2><div class="in"><dl data-l="steps"></dl></div></section>
   <section id="needs"><h2 data-t="h3"></h2><div class="in"><dl data-l="needs"></dl></div></section>
-  <section><h2 data-t="h4"></h2><div class="in"><dl data-l="leaves"></dl></div><div class="last"><a class="go" href="https://threert.dev/download/" data-t="getLong"></a><a class="soft" href="threert://github.com/doodlewind/orgel" data-t="have"></a><span data-t="mac"></span></div></section>
-  <footer><p><span data-t="own"></span> <span data-t="foot"></span></p><a href="https://github.com/doodlewind/orgel" data-t="source"></a></footer>
+  <section><h2 data-t="h4"></h2><div class="in"><dl data-l="leaves"></dl></div><div class="last"><a class="go" href="https://github.com/doodlewind/orgel/releases/latest/download/Orgel.dmg" data-t="get"></a><span data-t="mac"></span></div></section>
+  <footer><p><span data-t="own"></span> <span data-t="foot"></span></p><span class="links"><a href="https://threert.dev" data-t="made"></a><a href="https://github.com/doodlewind/orgel" data-t="source"></a></span></footer>
 </main>
 <script type="module" src="main.js"></script>
 </body>

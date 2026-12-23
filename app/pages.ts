@@ -6,13 +6,13 @@ import type { Making } from "./making.ts";
 import type { Item } from "./queue.ts";
 import type { Agent, Limits, MacFile } from "./services.ts";
 import { FLOOR, MIDDLE } from "./room.ts";
-import { T } from "./words.ts";
+import { NAME, T } from "./words.ts";
 import { SIZES, type Rect } from "./widget.ts";
 
 export const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const clock = (s: number) => (s ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "");
 const px = (n: number) => n.toFixed(1) + "px";
-const bar = (back: string, closes: boolean) => `<div class="logo">Orgel</div><div class="edge">${back ? `<button data-act="back">${back}</button>` : ""}${closes ? `<button class="shut" data-act="close" title="${T.close}">×</button>` : ""}</div>`;
+const bar = (back: string, closes: boolean) => `<div class="logo">${NAME}</div><div class="edge">${back ? `<button data-act="back">${back}</button>` : ""}${closes ? `<button class="shut" data-act="close" title="${T.close}">×</button>` : ""}</div>`;
 
 /** Something in the room: a player, or a song's theme. */
 export type Piece = { skin: Skin; box?: undefined } | { box: Box; skin?: undefined };

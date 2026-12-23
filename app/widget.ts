@@ -1,13 +1,14 @@
-// Orgel on the desktop: ThreeRT opens it without a window (threert.json `"window": "widget"`; ThreeRT.widget), clear
-// where nothing is drawn. This file tells the client where things are: what can be held and moved, what is a button,
-// and what is the desktop's. In a browser there is no such thing, and a desk is drawn behind it.
+// The app is a thing on the desktop without a window (macos/App/Panel.swift), clear where nothing is drawn. This file
+// tells the panel where things are: what can be held and moved, what is a button, and what is the desktop's. In a browser
+// there is no such thing, and a desk is drawn behind it.
+import { app } from "./services.ts";
 import type { Play, Stage } from "../stage/stage.ts";
 
-interface Widget {
+export interface Panel {
   shape(cells: Uint8Array, w: number, h: number): void; size: number; resize(k: number): void; pinned: boolean; pin(on: boolean): void;
   hovered: boolean; onHover(f: (over: boolean) => void): () => void; onChange(f: () => void): () => void; close(): void;
 }
-export const widget: Widget | undefined = (globalThis as any).ThreeRT?.widget;
+export const widget: Panel | undefined = app?.panel;
 export const SIZES = [0.6, 0.8, 1, 1.3];
 
 const W = 96, H = 54, CLEAR = 0, HOLD = 1, PRESS = 2, TYPE = 3;

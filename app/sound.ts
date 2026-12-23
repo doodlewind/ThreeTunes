@@ -2,7 +2,7 @@
 // the tune that comes with Orgel. All of them answer the same questions: where are we, and is it running?
 import type { Analysis } from "../stage/analysis.ts";
 import { HERTZ } from "../stage/deck.ts";
-import type { Mac, Playing } from "./services.ts";
+import { app, type Mac, type Playing } from "./services.ts";
 
 export interface Sound {
   readonly kind: "file" | "live" | "tune";
@@ -15,13 +15,24 @@ export interface Sound {
 let audio: AudioContext | null = null;
 export const context = () => (audio ??= new AudioContext());
 
+/** In a test run nobody hears it: it is measured and ends there. */
+let ear: AnalyserNode | null = null;
+function end(c: AudioContext): AudioNode {
+  if (!app?.tell) return c.destination;
+  ear = c.createAnalyser(); ear.fftSize = 2048;
+  const none = c.createGain(); none.gain.value = 0;
+  ear.connect(none); none.connect(c.destination);
+  return ear;
+}
+export function loudness(): number { if (!ear) return 0; const b = new Float32Array(2048); ear.getFloatTimeDomainData(b); return Math.sqrt(b.reduce((n, x) => n + x * x, 0) / b.length); }
+
 /** Everything Orgel plays goes through the equaliser: a shelf at each end, bells between. */
 let bands: BiquadFilterNode[] | null = null;
 export function out(): AudioNode {
   const c = context();
   if (!bands) {
     bands = HERTZ.map((f, i) => { const b = c.createBiquadFilter(); b.type = i === 0 ? "lowshelf" : i === HERTZ.length - 1 ? "highshelf" : "peaking"; b.frequency.value = f; if (b.type === "peaking") b.Q.value = 1.1; b.gain.value = 0; return b; });
-    bands.forEach((b, i) => b.connect(bands![i + 1] ?? c.destination));
+    bands.forEach((b, i) => b.connect(bands![i + 1] ?? end(c)));
   }
   return bands[0];
 }

@@ -1,4 +1,4 @@
-// The app in a browser, with this computer behind it as in the ThreeRT client (a stand-in for ThreeRT.local):
+// The app in a browser, with this computer behind it as in the Mac app (a stand-in for macos/App/Services.swift):
 //   node tools/dev.ts [--port 8840] [--fake <theme.js>] [--data /tmp/orgel-data] [--music <folder>]
 // --fake answers with a finished theme in place of asking an agent, to look at the screens without using anyone's plan;
 // --agents none|out|all: which coding agents are here (out: installed, not signed in).

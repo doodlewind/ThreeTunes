@@ -1,18 +1,17 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
-import { exampleFor, freeId, save, shelf, type Box } from "../app/boxes.ts";
 import { applyAnswer, calm, MAKE, Maker, moments, readConcept, readFindings, RESEARCH, type Bench, type Facts, type Session } from "../make/maker.ts";
 import { unpack } from "../stage/analysis.ts";
-import { DEMO, standIn, type Entry } from "../stage/demo.ts";
+import { DEMO, standIn } from "../stage/demo.ts";
 import { bare, lint, loadTheme } from "../stage/load.ts";
 import { partsOf } from "../stage/parts.ts";
 import { pins } from "../stage/score.ts";
 import { along, pointAt, type Seek } from "../stage/along.ts";
+import { examples, pretty } from "../tools/themes.ts";
 
 const root = join(import.meta.dirname, ".."), read = (f: string) => readFileSync(join(root, f), "utf8");
-const index: Entry[] = JSON.parse(read("assets/themes/index.json"));
 
 test("a theme gets three.js and the kit, and nothing of the page", () => {
   const ok = 'export const about = { name: "a", note: "window.top fetch()", palette: ["#112233", "red"] };\nexport default function ({ THREE, kit }) { const open = 1; /* document */ return { frame() {} }; }';
@@ -28,15 +27,13 @@ test("a theme gets three.js and the kit, and nothing of the page", () => {
 });
 
 test("the examples load, name themselves and carry a picture and the times of their song, not its words", () => {
-  assert.ok(index.length >= 15);
-  for (const e of index) {
-    const t = loadTheme(read(`assets/themes/${e.id}.js`));
-    assert.ok(t.about.name && t.about.note && t.about.palette.length >= 3, e.id);
-    assert.ok(existsSync(join(root, "assets/themes", e.id + ".png")));
-    assert.ok(e.titles.length && e.artists.length && e.best < e.duration);
-    assert.ok(e.lines.every((l) => l.length === 2 && l.every(Number.isFinite)), "only times");
-    const m = moments({ song: standIn(e), sections: standIn(e).parts! });
-    assert.ok(m.length >= 4 && m.every((x) => x.t > 0 && x.t < e.duration));
+  const all = examples();
+  assert.ok(all.length >= 15);
+  for (const { id, source, poster, entry: e, manifest: m } of all) {
+    const about = loadTheme(source).about, song = standIn(e), at = moments({ song, sections: song.parts! });
+    assert.ok(about.name && about.note && about.palette.length >= 3 && poster, id);
+    assert.ok(e.best < e.duration && m.song.box, id);
+    assert.ok(at.length >= 4 && at.every((x) => x.t > 0 && x.t < e.duration), id);
   }
   loadTheme(read("tools/fixtures/trial.js"));
   assert.ok(calm({ song: DEMO, sections: partsOf(DEMO.lines, DEMO.duration) }) > 0);
@@ -90,32 +87,10 @@ test("findings: from the web or not at all, and a theme is made without them too
   assert.match(heard[4], /written for a film/);
 });
 
-test("boxes are plain files that come back, one step of undo included", async () => {
-  const disk = new Map<string, string | Uint8Array>();
-  const files = {
-    read: async (p: string) => (disk.has(p) ? String(disk.get(p)) : null), readBytes: async (p: string) => { const b = disk.get(p); return b instanceof Uint8Array ? b.buffer : null; },
-    write: async (p: string, d: string | Uint8Array) => void disk.set(p, d), remove: async (p: string) => { for (const k of [...disk.keys()]) if (k === p || k.startsWith(p + "/")) disk.delete(k); },
-    list: async () => [...new Set([...disk.keys()].map((k) => k.split("/")[0]))].map((name) => ({ name, folder: true, bytes: 0, changed: 0 })), reveal: async () => {},
-  };
-  const mac = { files } as any, source = read("assets/themes/lemon.js"), song = { ...DEMO, title: "../A/B:", artist: "me" };
-  const id = await freeId(mac, song);
-  assert.ok(!/[\/:]/.test(id) && !id.startsWith("."));
-  const b = { id, made: true, best: 3, box: [1, 2, 3, 4], cover: null } as unknown as Box;
-  await save(mac, b, { real: song, theme: source });
-  await save(mac, b, { real: song, theme: source + "\n" });
-  assert.equal(disk.get(`${id}/theme.before.js`), source);
-  assert.notEqual(await freeId(mac, song), id);
-  disk.set("broken/box.json", "{"); disk.set("broken/theme.js", "x");
-  const s = await shelf(mac);
-  assert.deepEqual([s.boxes.length, s.boxes[0].song.artist, s.boxes[0].box, s.broken.map((x) => x.name)], [1, "me", [1, 2, 3, 4], ["broken"]]);
-  assert.deepEqual(index.map((e) => e.id + ".js").filter((f) => !readdirSync(join(root, "assets/themes")).includes(f)), []);
-});
-
-test("the example for a song is found under its other names", () => {
-  const boxes = index.map((e) => ({ id: e.id, entry: e })) as unknown as Box[];
-  assert.equal(exampleFor(boxes, "Lemon", "Kenshi Yonezu")?.id, "lemon");
-  assert.equal(exampleFor(boxes, "届かない恋 (Valentine Live)", "小木曽雪菜")?.id, "todokanai");
-  assert.equal(exampleFor(boxes, "Lemon", "Somebody Else"), undefined);
+test("a manifest is written as a person would: short lists on a line, and nothing in it changed", () => {
+  const v = { a: [1, 2, 3], b: "[ not\n a list ]", c: [{ d: ["x", "y z"] }], e: [[1, 2], [3, 4]], f: [] };
+  assert.deepEqual(JSON.parse(pretty(v)), v);
+  assert.match(pretty(v), /"a": \[1, 2, 3\]/); assert.match(pretty(v), /"d": \["x", "y z"\]/);
 });
 
 test("a progress line may be any curve", () => {

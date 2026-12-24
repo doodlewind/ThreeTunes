@@ -12,7 +12,7 @@ import { backdrop, sweep } from "../stage/tint.ts";
 import { Warp } from "../stage/warp.ts";
 import { Deck, type Host, type Offer } from "../stage/deck.ts";
 import { sleeve } from "../stage/sleeve.ts";
-import { context, equalise, out } from "../app/sound.ts";
+import { context, equalise, out } from "./sound.ts";
 import { deckOf, listOf } from "./deck.ts";
 import { T } from "./words.ts";
 

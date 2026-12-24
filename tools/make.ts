@@ -7,6 +7,7 @@ import { Maker, moments, type Bench, type Facts } from "../make/maker.ts";
 import { partsOf } from "../stage/parts.ts";
 import type { Song } from "../stage/song.ts";
 import { bytes, open, root } from "./browser.ts";
+import { folderOf } from "./themes.ts";
 import { claude } from "./claude.ts";
 
 const argv = process.argv.slice(2), name = argv[0], opt = (n: string, d?: string) => { const i = argv.indexOf("--" + n); return i < 0 ? d : argv[i + 1]; };
@@ -35,7 +36,7 @@ try {
     looks: +opt("looks", "2")!,
     onProgress(p) { while (looked < p.looked.length) { const l = p.looked[looked++]; log(`  ${l.kind}: ${l.what}`); } if (p.findings && !known) { known = true; writeFileSync(join(dir, "findings.json"), JSON.stringify(p.findings, null, 1)); log(`found: ${p.findings.background.slice(0, 700)}\n        heart: ${p.findings.heart}\n        ${p.findings.sources.map((s) => s.url).join("\n        ")}`); } if (p.step !== step) { step = p.step; log(`${p.step} (look ${p.round}/${p.rounds})`); } if (p.concept && !told) { told = true; log(`「${p.concept.name}」 ${p.concept.idea} ${p.concept.palette.join(" ")}`); } },
   });
-  const from = [opt("from"), join(root, "assets/themes", name + ".js"), join(dir, "theme.js")].find((f) => f && existsSync(f));
+  const from = [opt("from"), join(folderOf(name), "theme.js"), join(dir, "theme.js")].find((f) => f && existsSync(f));
   const source = change ? await maker.change(readFileSync(from!, "utf8"), change) : await maker.make();
   writeFileSync(join(dir, "theme.js"), source);
   log(`done: ${source.split("\n").length} lines, ${session.used.turns} turns, ${session.used.looks.length} look-ups, ${session.used.output} output tokens → ${dir} (${moments(facts).map((m) => m.t.toFixed(0)).join(" ")} s)`);

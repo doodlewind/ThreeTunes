@@ -16,7 +16,7 @@ export const DEMO: Song = {
 export const MORE = ["窓", "手紙", "雨の音", "まだ眠れない", "灯りをひとつ", "海まで歩こう", "白い息がほどけて", "名前を呼んでみる", "知らない駅で降りた", "鞄の底の古い地図", "屋根の上を渡る風", "きみの靴音が近づく", "忘れものを取りに帰る", "少しだけ遠回りをして", "鉛筆で描いた小さな月", "話の続きはまた明日にしよう", "ポケットの中で鍵が鳴っている", "雪がやんだら会いに行くと決めた"];
 
 export interface Entry {
-  id: string; title: string; artist: string; titles: string[]; artists: string[];
+  id: string; title: string; artist: string;
   duration: number; bpm: number; lines: [number, number][]; parts: [Section["kind"], number, number, number][];
   /** where the theme shows itself best (s) */
   best: number;

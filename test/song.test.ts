@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { flacTags, fromName, plainTitle, wordsFrom } from "../app/lookup.ts";
+import { plainTitle, wordsFrom } from "../core/known.ts";
+import { fromName } from "../songs/file.ts";
 import { DEMO, standIn, WORDS } from "../stage/demo.ts";
 import { parseLrc, timeLines, type Song } from "../stage/song.ts";
 import { fit, sameTitle, Warp } from "../stage/warp.ts";
@@ -31,7 +32,6 @@ test("titles and file names", () => {
   assert.equal(plainTitle("届かない恋 -live at campus fes-"), "届かない恋");
   assert.deepEqual(fromName("03 Someone - A Song - Live.mp3"), { artist: "Someone", title: "A Song - Live" });
   assert.deepEqual(fromName("01. Title.flac"), { artist: "", title: "Title" });
-  assert.deepEqual(flacTags(new ArrayBuffer(100)), {});
 });
 
 test("another recording of a song bends to the theme's times", () => {

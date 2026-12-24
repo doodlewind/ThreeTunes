@@ -1,13 +1,13 @@
 // The letters the themes show on the page, for people without a Mac's fonts: small subsets from Google Fonts (all under the SIL Open
 // Font License, web/fonts/README.md) → web/fonts/*.woff2 and fonts.css.   node tools/fonts.ts
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MORE, WORDS } from "../stage/demo.ts";
+import { examples, root } from "./themes.ts";
 
-const root = join(import.meta.dirname, ".."), dir = join(root, "web/fonts");
-const index = JSON.parse(readFileSync(join(root, "assets/themes/index.json"), "utf8"));
+const dir = join(root, "web/fonts"), index = examples();
 const ascii = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).join("");
-const sung = [...new Set(ascii + "、。・ー〜…「」『』！？　" + WORDS.join("") + MORE.join("") + "夜明けの便り" + index.map((e: any) => e.title + e.artist).join("") + (index.map((e: any) => readFileSync(join(root, "assets/themes", e.id + ".js"), "utf8")).join("").match(/[぀-ヿ㐀-鿿]/g) ?? []).join(""))].join("");
+const sung = [...new Set(ascii + "、。・ー〜…「」『』！？　" + WORDS.join("") + MORE.join("") + "夜明けの便り" + index.map((t) => t.entry.title + t.entry.artist).join("") + (index.map((t) => t.source).join("").match(/[぀-ヿ㐀-鿿]/g) ?? []).join(""))].join("");
 const fonts: [string, string, string, string][] = [
   ["Orgel Mincho", "Shippori+Mincho:wght@600", "600", sung], ["Orgel Gothic", "Zen+Kaku+Gothic+New:wght@700", "700", sung], ["Orgel Round", "Zen+Maru+Gothic:wght@700", "700", sung],
   ["Orgel Hand", "Klee+One:wght@600", "600", sung], ["Orgel Poster", "Dela+Gothic+One", "400", sung],

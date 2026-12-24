@@ -12,17 +12,17 @@ import { sweep } from "../stage/tint.ts";
 import { deckOf, listOf } from "../web/deck.ts";
 import { T } from "../web/words.ts";
 import { bytes, open, root } from "./browser.ts";
+import { examples, players as all, type Player, type Theme } from "./themes.ts";
 
 const has = (n: string) => process.argv.includes("--" + n), arg = (n: string) => { const i = process.argv.indexOf("--" + n); return i < 0 ? null : process.argv[i + 1]; };
-const at = (...p: string[]) => join(root, ...p), read = (f: string) => readFileSync(at(f), "utf8"), dist = at("dist"), art = at("web/art");
-// 群青 first: the player turns into an easel
-const index: Entry[] = JSON.parse(read("assets/themes/index.json")).sort((a: Entry, b: Entry) => +(b.id === "gunjou") - +(a.id === "gunjou"));
-const players: { id: string; box: Entry["box"] }[] = JSON.parse(read("assets/players/index.json"));
+const at = (...p: string[]) => join(root, ...p), dist = at("dist"), art = at("web/art");
+// (群青 comes first in themes/threert.json: the player turns into an easel)
+const themes = examples(), faces = all(), index = themes.map((t) => t.entry), players = faces.map((p) => ({ id: p.id, box: p.manifest.player.box ?? [0, 0, 960, 540] as Entry["box"] })), of = (id: string): Theme | Player => [...themes, ...faces].find((t) => t.id === id)!;
 
 if (has("stills") || !existsSync(join(art, "desktop-1.webp"))) await pictures();
 rmSync(dist, { recursive: true, force: true }); for (const d of ["themes", "players"]) mkdirSync(join(dist, d), { recursive: true });
 const out = await build({ entryPoints: [at("web/main.ts")], bundle: true, minify: true, format: "esm", target: "es2022", outfile: join(dist, "main.js"), metafile: true, logLevel: "error" });
-const look = (folder: string) => <E extends { id: string }>(e: E) => { const file = `${folder}/${e.id}`; cpSync(at("assets", file + ".js"), join(dist, file + ".js")); return { ...e, file, about: loadTheme(read(`assets/${file}.js`)).about }; };
+const look = (folder: string) => <E extends { id: string }>(e: E) => { const file = `${folder}/${e.id}`, { source } = of(e.id); writeFileSync(join(dist, file + ".js"), source); return { ...e, file, about: loadTheme(source).about }; };
 writeFileSync(join(dist, "index.json"), JSON.stringify({ songs: index.map(look("themes")), players: players.map(look("players")) }));
 for (const f of ["tune.m4a", "tune.table"]) cpSync(at("assets", f), join(dist, f));
 cpSync(art, dist, { recursive: true }); cpSync(at("docs/poster.jpg"), join(dist, "poster.jpg")); cpSync(at("web/index.html"), join(dist, "index.html"));
@@ -83,10 +83,10 @@ async function pictures() {
   rmSync(join(art, "stills"), { recursive: true, force: true }); mkdirSync(join(art, "stills"), { recursive: true });
   const chrome = await open({ dpr: 2 }), page = await chrome.page(), table = [...readFileSync(at("assets/tune.table"))], url: Record<string, string> = {};
   const deck = deckOf(listOf(index, T.yours), 0, { text: T.nextOffer, action: T.nextGo, progress: null }), tune = { ...DEMO, parts: partsOf(DEMO.lines, DEMO.duration) };
-  for (const [id, folder, song, t, d] of [...index.map((e) => [e.id, "themes", standIn(e), e.best, null] as const), ...players.map((p) => [p.id, "players", tune, 41, deck] as const)]) {
-    url[id] = await page.evaluate((a: any) => (globalThis as any).still(...a), [read(`assets/${folder}/${id}.js`), song, table, t, 1440, 810, d] as any);
+  for (const [id, song, t, d] of [...index.map((e) => [e.id, standIn(e), e.best, null] as const), ...players.map((p) => [p.id, tune, 41, deck] as const)]) {
+    url[id] = await page.evaluate((a: any) => (globalThis as any).still(...a), [of(id).source, song, table, t, 1440, 810, d] as any);
     writeFileSync(join(art, "stills", id + ".webp"), bytes(url[id])); console.log(`${id}: ${(bytes(url[id]).length / 1024).toFixed(0)} KB`);
-    const small = "data:image/png;base64," + readFileSync(at(`assets/${folder}/${id}.png`)).toString("base64");
+    const small = "data:image/png;base64," + readFileSync(of(id).poster!).toString("base64");
     writeFileSync(join(art, "stills", id + "-small.webp"), bytes(await page.evaluate(async (u) => { const i = new Image(); i.src = u; await i.decode(); const k = Math.min(1, 200 / i.width, 130 / i.height), c = document.createElement("canvas"); c.width = i.width * k; c.height = i.height * k; const g = c.getContext("2d")!; g.imageSmoothingQuality = "high"; g.drawImage(i, 0, 0, c.width, c.height); return c.toDataURL("image/webp", 0.9); }, small)));
   }
   const p = await chrome.page();

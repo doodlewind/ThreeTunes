@@ -1,5 +1,6 @@
 // Shows one theme at a time on a WebGPU canvas: opens it, gives it the music, draws its layers into one picture in
 // linear light, then adds the bloom, grain and vignette it asked for. The same file runs in ThreeRT and in a browser.
+import { along } from "./along.ts";
 import * as THREE from "three/webgpu";
 import * as TSL from "three/tsl";
 import { bloom } from "three/addons/tsl/display/BloomNode.js";
@@ -80,26 +81,7 @@ export class Play {
     const b = this.kit.controls_.buttons?.find((b) => nameOf(b) === h.name);
     if (b) { if (typeof b.do === "function") b.do(); else host.order(b.do); } else if (h.name === "play") host.order("play");
   }
-  /** The place in the song a point on the progress line stands for, 0..1; null away from it. `loose`: while dragging. */
-  along(x: number, y: number, loose = false): number | null {
-    const s = this.kit.controls_.seek;
-    if (!s) return null;
-    const reach = s.reach ?? 14;
-    if ("r" in s) {
-      const d = Math.hypot(x - s.x, y - s.y);
-      if (!loose && Math.abs(d - s.r) > reach) return null;
-      const start = s.start ?? Math.PI / 2, turn = s.turn ?? -Math.PI * 2;
-      let a = Math.atan2(y - s.y, x - s.x) - start;
-      const dir = Math.sign(turn) || 1;
-      a = (((a * dir) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-      const q = a / Math.abs(turn);
-      return q <= 1 ? q : loose ? (a - Math.abs(turn) < Math.PI * 2 - a ? 1 : 0) : null;
-    }
-    const dx = s.to[0] - s.from[0], dy = s.to[1] - s.from[1], l = dx * dx + dy * dy || 1, q = ((x - s.from[0]) * dx + (y - s.from[1]) * dy) / l;
-    const c = Math.min(1, Math.max(0, q));
-    if (!loose && Math.hypot(x - s.from[0] - dx * c, y - s.from[1] - dy * c) > reach) return null;
-    return c;
-  }
+  private along(x: number, y: number, loose = false) { return along(this.kit.controls_.seek, x, y, loose); }
   /** What is plainly wrong with the picture of this moment, in words for the theme's author. */
   notes(): string[] {
     const out: string[] = [], a = new THREE.Vector3();

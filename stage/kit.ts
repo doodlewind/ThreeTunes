@@ -1,5 +1,6 @@
 // What a theme is given. A theme is one function: it builds its scene from these parts and returns frame(m), which is
 // called with the music of the moment. The author's side of this file is assets/guide.md; keep the two together.
+import type { Seek } from "./along.ts";
 import * as THREE from "three/webgpu";
 import * as TSL from "three/tsl";
 import { compile, MUSIC, type Kind } from "./wgsl.ts";
@@ -29,7 +30,7 @@ export interface LyricOptions extends TextOptions { lead?: number; tail?: number
 export interface Post { bloom?: number | [strength: number, radius?: number, threshold?: number]; grain?: number; shadow?: number }
 export interface Controls {
   play?: Area;
-  seek?: { from: [number, number]; to: [number, number]; reach?: number } | { x: number; y: number; r: number; start?: number; turn?: number; reach?: number };
+  seek?: Seek;
   /** players only */
   buttons?: Button[]; sliders?: Slider[]; rows?: Rows;
 }

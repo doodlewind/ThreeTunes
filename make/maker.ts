@@ -33,7 +33,7 @@ export function dossier(f: Facts): string {
     `Title: ${song.title}`, `Artist: ${song.artist || "unknown"}`, song.album && `Album: ${song.album}`,
     `Length: ${stamp(song.duration)} (${song.duration.toFixed(1)} s)`, f.bpm ? `Tempo: ${f.bpm.toFixed(1)} BPM` : "",
     f.hasSound ? "The recording is on this computer: m carries its real beats, spectrum and loudness." : "The recording plays in a streaming app: m only moves gently, and the sections below are guessed from the lyrics.",
-    f.colors?.length ? `Colours of the cover: ${f.colors.join(" ")}` : "",
+    f.colors?.length ? `Colours of the cover (a hint, not an order): ${f.colors.join(" ")}` : "",
   ].filter(Boolean);
   const parts = f.sections.map((s) => `${s.start.toFixed(1)}–${s.end.toFixed(1)} ${s.kind} (energy ${s.energy.toFixed(2)})`).join("\n");
   const curve = f.energy?.length ? `\nLoudness, one figure every ${(song.duration / f.energy.length).toFixed(1)} s (0–9): ${f.energy.map((e) => Math.min(9, Math.round(e * 9))).join("")}\n` : "";
@@ -50,7 +50,7 @@ Lyrics with their times in seconds, so that you know what the song says and wher
 ${words}
 </lyrics>
 ${f.wish?.trim() ? `\nThe listener asks for this, which counts more than anything above:\n<wish>\n${f.wish.trim()}\n</wish>\n` : ""}
-Write to the listener in English, whatever language the song or the request is in.${f.cover ? " The cover is attached." : ""}`;
+Write to the listener in English, whatever language the song or the request is in.${f.cover ? " The cover is attached; what the song says counts more." : ""}`;
 }
 
 /** Moments worth looking at: the middle of a line in each kind of section, the opening, the last chorus, the end. */

@@ -45,6 +45,7 @@ G.film = async (source: string, times: number[], looks: { look: Record<string, n
     const cost = async (change: boolean) => { await queue().onSubmittedWorkDone(); const a = performance.now(); for (let i = 0; i < 60; i++) { if (change) { memo.at = (i / 60) * 7; memo.look = { ...looks[0].look, dusk: 0.3 + i / 200 }; } stage.frame(5, 1 / 60, true); } await queue().onSubmittedWorkDone(); return (performance.now() - a) / 60; };
     log.push(`afterwards a frame takes ${(await cost(false)).toFixed(2)} ms, ${(await cost(true)).toFixed(2)} ms while lamps change; again ${(await cost(false)).toFixed(2)}, ${(await cost(true)).toFixed(2)}`);
     for (const l of looks) { memo.look = l.look; memo.at = l.at; memo.eye = l.eye; stage.frame(5, 1 / 60, true); stage.frame(5, 1 / 60, true); await shoot(); }
+    { const P = await light.picture(); let bad = 0, none = 0, most = 0; for (let i = 0; i < P.length; i += 4) { if (!(Number.isFinite(P[i]) && Number.isFinite(P[i + 1]) && Number.isFinite(P[i + 2]))) bad++; else most = Math.max(most, P[i], P[i + 1], P[i + 2]); if (P[i + 3] === 0) none++; } log.push(`the sheet: ${bad} texels are not numbers, ${none} empty, the brightest ${most.toFixed(1)}`); }
     void play;
   } catch (e) { errors.push(String((e as Error).stack ?? e).slice(0, 2000)); }
   return { shots, log, errors: [...new Set(errors)] };
@@ -91,7 +92,8 @@ G.checks = async () => {
     }
     // a ball under a sky that is 1 everywhere
     { const l = room((put) => { put(new THREE.SphereGeometry(30, 40, 24), { color: "#808080" }, 0, 50); return { sky: { sky: ["#ffffff", "#ffffff", "#ffffff"] } }; }); await bake(l); const s = await l.sheet(false, 0), v = used(l).map((i) => s[i * 3]); say(Math.abs(v.reduce((a, b) => a + b) / v.length - 1) < 0.01, `a ball under a white sky: ${wide(v)}; it must be 1`); l.dispose(); }
-    // a box with a red and a green wall, two blocks, one lamp of each kind, against slow paths one by one
+    // a box with a red and a green wall, two blocks, one lamp of each kind, against slow paths one by one (these look at
+    // a point, the sheet at a texel or, for a lamp that moves, at four: at the edge of a shadow that is not the same)
     const lamps = (put: any): LightOptions["lamps"] => {
       const white = { color: "#c0b8a8" };
       put(new THREE.BoxGeometry(100, 4, 100), white, 0, -2); put(new THREE.BoxGeometry(100, 4, 100), white, 0, 102); put(new THREE.BoxGeometry(108, 108, 4), white, 0, 50, -52); put(new THREE.BoxGeometry(4, 108, 100), { color: "#b03020" }, -52, 50); put(new THREE.BoxGeometry(4, 108, 100), { color: "#309040" }, 52, 50);
@@ -105,13 +107,19 @@ G.checks = async () => {
     let nan = 0, black = 0; for (const s of sheets) for (const v of s) if (!Number.isFinite(v)) nan++;
     for (const i of all) if (!sheets.slice(0, 4).some((s) => s[i * 3])) black++;
     say(nan === 0, `${nan} values are not numbers`); log.push(`  ${black} of ${all.length} texels are black for every lamp`);
-    const { reference } = await import("./light-reference.ts"), T = l.tables, off: number[][] = names.map(() => []), rows: string[] = [];
+    const { reference } = await import("./light-reference.ts"), T = l.tables, off: [number, number][][] = names.map(() => []), rows: string[] = [];
     let seed = 7; const pick = () => { for (;;) { seed = (seed * 16807) % 2147483647; const i = all[seed % all.length], p = [T.spot[i * 4], T.spot[i * 4 + 1], T.spot[i * 4 + 2]]; if (p.every((v, a) => v > [-49, 1, -49][a] && v < [49, 99, 49][a]) || (Math.abs(p[0]) < 49 && p[2] < 40 && Math.abs(p[1]) < 0.01 && Math.abs(p[2]) < 40)) return i; } };
-    for (let k = 0; k < 12; k++) {
-      const i = pick(), r = reference(l, i, 60000), half = ((Math.floor(i / W) >> 1) * (W >> 1)) + ((i % W) >> 1);
-      names.forEach((_, n) => { const s = sheets[n], o = (n < 4 ? i : half) * 3, got = (s[o] + s[o + 1] + s[o + 2]) / 3, want = (r[n][0] + r[n][1] + r[n][2]) / 3; if (want > 0.05) off[n].push(got / want - 1); if (want > 0.05 && Math.abs(got / want - 1) > 0.08) rows.push(`    ${names[n]} at ${[0, 1, 2].map((a) => T.spot[i * 4 + a].toFixed(0)).join(" ")}: ${got.toFixed(3)}, by paths ${want.toFixed(3)}`); });
+    for (let k = 0; k < 30; k++) {
+      // eight times over, so that one knows how sure the slow way is itself
+      const i = pick(), runs = Array.from({ length: 8 }, () => reference(l, i, 8000).map((c) => (c[0] + c[1] + c[2]) / 3)), half = ((Math.floor(i / W) >> 1) * (W >> 1)) + ((i % W) >> 1);
+      names.forEach((_, n) => {
+        const s = sheets[n], o = (n < 4 ? i : half) * 3, got = (s[o] + s[o + 1] + s[o + 2]) / 3, want = runs.reduce((a, r) => a + r[n], 0) / 8, sure = Math.sqrt(runs.reduce((a, r) => a + (r[n] - want) ** 2, 0) / 56) / want;
+        if (want < 0.05) return;
+        const e = got / want - 1, ok = Math.abs(e) < 0.05 + 2 * sure; off[n].push([e, ok ? 1 : 0]);
+        if (!ok) rows.push(`    ${names[n]} at ${[0, 1, 2].map((a) => T.spot[i * 4 + a].toFixed(0)).join(" ")}: ${got.toFixed(3)}, by paths ${want.toFixed(3)} ± ${(sure * want).toFixed(3)}`);
+      });
     }
-    names.forEach((n, j) => { const e = off[j], mean = e.reduce((a, b) => a + b, 0) / e.length, most = Math.max(...e.map(Math.abs)); say(Math.abs(mean) < 0.03 && e.filter((x) => Math.abs(x) > 0.05).length <= e.length * 0.25, `${n}: ${e.length} points, on the average ${(mean * 100).toFixed(1)} % off, at most ${(most * 100).toFixed(1)} %`); });
+    names.forEach((n, j) => { const e = off[j], mean = e.reduce((a, b) => a + b[0], 0) / e.length, right = e.filter((x) => x[1]).length; say(Math.abs(mean) < 0.03 && right >= e.length * 0.75, `${n}: ${right} of ${e.length} points within 5 % (and what the slow way is unsure of), on the average ${(mean * 100).toFixed(1)} % off`); });
     log.push(...rows);
     // each lamp alone gives what it gives among the others
     { const one = room((put) => { const a = lamps(put) as any; return { ball: a.ball }; }); await bake(one); const s = await one.sheet(false, 0); let a = 0, b = 0; for (const i of used(one)) { a += s[i * 3 + 1]; b += sheets[0][i * 3 + 1]; } say(Math.abs(a / b - 1) < 0.01, `the ball lamp alone gives ${((a / b) * 100).toFixed(2)} % of what it gives among the others`); one.dispose(); }

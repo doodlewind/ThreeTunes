@@ -37,6 +37,8 @@ export class StageBench implements Bench {
         this.stage ??= new Stage(this.renderer, [1280, 720]);
         const play = this.stage.put(this.stage.make(loadTheme(source).fn, this.song, this.table, { cover: this.cover }));
         await this.stage.warm(play, times[0] ?? 0);
+        // (in small pieces: another theme may be playing meanwhile)
+        await this.stage.bake(play, 60, 1, 8);
         for (const [i, t] of times.entries()) {
           for (let k = 40; k >= 0; k--) { this.stage.draw(Math.max(0, t - k / 30), 1 / 30, true); if (k % 6 === 0) { await nextFrame(); if (this.stopped) throw new Error("stopped"); } }
           const px = await this.stage.shot(W, H);

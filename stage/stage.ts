@@ -88,6 +88,7 @@ export class Play {
   notes(): string[] {
     const out: string[] = [], a = new THREE.Vector3(), often = (this.kit.redraws - this.drawn) / Math.max(1, this.played);
     this.played = 0; this.drawn = this.kit.redraws;
+    if (this.kit.baking) out.push("the light of kit.light was not ready yet: the picture is still grainy");
     if (often > 20) out.push(`canvases are redrawn ${Math.round(often)} times a second; each redraw takes 1 to 10 ms, so the picture can stutter: draw the phases once into an atlas and let the shader pick, or move it with uniforms`);
     const { play, seek, buttons } = this.kit.controls_;
     if (!play && !buttons?.some((b) => b.do === "play")) out.push("no play button is registered with kit.controls");

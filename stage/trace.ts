@@ -190,7 +190,9 @@ fn dead(at: u32) -> bool { let s = seen[at]; let no = (s >> 12u) & 4095u; return
 fn gather(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= F.count) { return; }
   let at = idx[F.first + id.x];
-  if (dead(at) && F.turn % 8u != 0u) { return; }
+  // (one that cannot see: asked less often, and the backs of things are let through; that is a guess at least)
+  let guess = F.coarse == 0u && dead(at);
+  if (guess && F.turn % 8u != 0u) { return; }
   let s = spot[at]; let rec = RECORDS + (kind[at].x & 0xffffffu) * 6u; let seed = mixed(vec2u(at, 4711u));
   let n = normalOf(s.w); let leaf = idx[rec + 4u]; let tri = TRIS + (leaf & 0x1fffffffu) * 3u; let loose = (leaf & 0x40000000u) != 0u;
   var g = n;
@@ -207,9 +209,12 @@ fn gather(@builtin(global_invocation_id) id: vec3u) {
     if (wall.tri != NONE && (wall.front || (idx[RECORDS + bitcast<u32>(geo[TRIS + wall.tri * 3u].w) * 6u + 5u] & 256u) != 0u) && (yes > 0u || F.coarse != 0u)) { return; }
     o += by;
   }
-  // lamps kept at half size: the texels of a square take turns
+  // lamps kept at half size: the texels of a square take turns; a guess is only for squares where nobody can see
   let x = at % W; let y = at / W; var lows = F.coarse != 0u;
-  if (LOW > 0u && !lows) {
+  if (LOW > 0u && guess) {
+    let base = (y & 0xfffffffeu) * W + (x & 0xfffffffeu); lows = true;
+    for (var k = 0u; k < 4u; k++) { let b = base + (k & 1u) + (k >> 1u) * W; if (kind[b].x != NONE && !dead(b)) { lows = false; } }
+  } else if (LOW > 0u && !lows) {
     let base = (y & 0xfffffffeu) * W + (x & 0xfffffffeu); let mine = (x & 1u) + (y & 1u) * 2u; var have = 0u; var before = 0u;
     for (var k = 0u; k < 4u; k++) { if (kind[base + (k & 1u) + (k >> 1u) * W].x != NONE) { have++; if (k < mine) { before++; } } }
     lows = F.turn % have == before;
@@ -221,13 +226,21 @@ fn gather(@builtin(global_invocation_id) id: vec3u) {
     let u = even(seed, F.seq + k); let r = sqrt(u.x); let a = u.y * 6.2831853;
     var d = base * vec3f(r * cos(a), r * sin(a), sqrt(max(0.0, 1.0 - u.x)));
     let under = dot(d, g); if (under <= 0.0) { d = normalize(d - g * (2.0 * under - 0.002)); }
-    let h = closest(o, d, 1e30);
+    var h = closest(o, d, 1e30);
+    if (guess) {
+      if (h.tri != NONE && h.t < near) { shut++; } var begin = o;
+      for (var i = 0u; i < 4u; i++) {
+        if (h.tri == NONE || h.front || (idx[RECORDS + bitcast<u32>(geo[TRIS + h.tri * 3u].w) * 6u + 5u] & 256u) != 0u) { break; }
+        if (i == 0u) { dark++; }
+        begin += d * (h.t + du.w * 0.01 + 0.0005); h = closest(begin, d, 1e30);
+      }
+    }
     if (h.tri == NONE) {${o.skies.map((s) => `\n      sum[${s.layer}] += skylight${s.layer}(d);`).join("")}
       continue;
     }
     var to = RECORDS + bitcast<u32>(geo[TRIS + h.tri * 3u].w) * 6u; let about = idx[to + 5u];
-    if (h.t < near) { shut++; }
-    if (!h.front) { if ((about & 256u) == 0u) { dark++; continue; } to = RECORDS + (about >> 9u) * 6u; }
+    if (!guess && h.t < near) { shut++; }
+    if (!h.front) { if ((about & 256u) == 0u) { if (!guess) { dark++; } continue; } to = RECORDS + (about >> 9u) * 6u; }
     if ((about & 255u) != 0u && (lows || (about & 255u) <= FULL)) {
       // the ray ran into a lamp
       let l = (about & 255u) - 1u; let e1 = geo[TRIS + h.tri * 3u + 1u].xyz; let e2 = geo[TRIS + h.tri * 3u + 2u].xyz;
@@ -254,17 +267,17 @@ fn gather(@builtin(global_invocation_id) id: vec3u) {
   // it: it is covered. Neither is ever seen, and must not darken what is seen beside it.
   let blind = dark * 2u > F.rays || shut * 10u > F.rays * 9u;
   if (F.coarse == 0u) { seen[at] = (was & 0xff000000u) | min(yes + select(1u, 0u, blind), 4095u) | (min(no + select(0u, 1u, blind), 4095u) << 12u); }
-  if (blind) { return; }
+  if (blind && !guess) { return; }
   let share = 1.0 / f32(F.rays);
   // every look counts the same; what the coarse rounds found counts as half a one
-  let blend = select(1.0 / (f32(yes) + 1.5), F.blend, F.coarse != 0u);
+  let blend = select(select(1.0 / (f32(yes) + 1.5), 8.0 / f32(max(F.turn, 8u)), guess), F.blend, F.coarse != 0u);
   for (var l = 0u; l < FULL + select(0u, LOW, lows); l++) {
     let now = sum[l] * share + vec3f(direct(l, o, n, g, seed)); let r = vec3f(unit(mixed(seed + vec2u(F.seq + l * 977u, 23u)).x));
     if (l < FULL) {
       let v = pack9(mix(light9(full[at * FULL + l]), now, blend), r);
       if (F.coarse == 0u) { full[at * FULL + l] = v; } else { let c = (y / 4u) * 4u * W + (x / 4u) * 4u; for (var k = 0u; k < 16u; k++) { full[(c + (k & 3u) + (k >> 2u) * W) * FULL + l] = v; } }
     } else {
-      let j = l - FULL; let t2 = x / 2u + (y / 2u) * (W / 2u); let v = pack9(mix(light9(low[t2 * LOW + j]), now, F.blend), r);
+      let j = l - FULL; let t2 = x / 2u + (y / 2u) * (W / 2u); let v = pack9(mix(light9(low[t2 * LOW + j]), now, select(F.blend, blend, guess)), r);
       if (F.coarse == 0u) { low[t2 * LOW + j] = v; } else { let c = (y / 4u) * 2u * (W / 2u) + (x / 4u) * 2u; for (var k = 0u; k < 4u; k++) { low[(c + (k & 1u) + (k >> 1u) * (W / 2u)) * LOW + j] = v; } }
     }
   }
@@ -319,15 +332,15 @@ fn lend(@builtin(global_invocation_id) id: vec3u) {
 }
 fn lender(at: u32) -> u32 { let s = seen[at] >> 24u; if (s == 0u) { return at; } return u32(i32(at) + i32(s & 15u) - 8 + (i32(s >> 4u) - 8) * i32(W)); }
 
-/// Nobody to borrow from: nothing is known about this place.
-fn lost(at: u32) -> bool { return dead(at) && lender(at) == at; }
+/// A place in the air that is inside of something: nothing is known about it.
+fn lost(at: u32) -> bool { return dead(at) && (idx[(kind[at].x & 0xffffffu) * 6u + 4u] & 0x20000000u) != 0u; }
 
 /// Lamps of half size first, mixed on a sheet of half size behind the other.
 @compute @workgroup_size(8, 8)
 fn lows(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= W / 2u || id.y >= H / 2u) { return; }
   let at = id.y * (W / 2u) + id.x; var c = vec3f(0.0); var live = 0.0;
-  for (var k = 0u; k < 4u; k++) { let b = (id.y * 2u + (k >> 1u)) * W + id.x * 2u + (k & 1u); if (kind[b].x != NONE && !dead(b)) { live = 1.0; } }
+  for (var k = 0u; k < 4u; k++) { let b = (id.y * 2u + (k >> 1u)) * W + id.x * 2u + (k & 1u); if (kind[b].x != NONE) { live = max(live, select(1.0, 0.001, dead(b))); } }
   if (live > 0.0) { for (var i = S.full; i < S.full + S.low; i++) { c += light9(low[at * LOW + u32(S.w[i].w)]) * S.w[i].rgb; } }
   now[S.behind + at] = tight(vec4f(c, live));
 }

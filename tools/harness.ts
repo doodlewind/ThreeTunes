@@ -32,6 +32,7 @@ const ready = (async () => {
   try {
     const img = cover ? await createImageBitmap(await (await fetch(cover)).blob()) : null;
     const play = stage.open(loadTheme(source).fn, song, table ? unpack(Uint8Array.from(table)) : null, { cover: img });
+    await stage.bake(play);
     for (const [k, t] of times.entries()) {
       for (let f = 72; f >= 0; f--) {
         const a = performance.now();
@@ -62,7 +63,7 @@ const forPlayer = async (deck: Record<string, any> | null) => (deck ? { deck: Ob
 (globalThis as any).still = async (source: string, song: Song, table: number[], t: number, w: number, h: number, deck: Record<string, any> | null = null) => {
   await ready;
   const play = stage.open(loadTheme(source).fn, song, unpack(Uint8Array.from(table)), await forPlayer(deck));
-  await stage.warm(play, t);
+  await stage.warm(play, t); await stage.bake(play);
   for (let f = 90; f >= 0; f--) { stage.frame(t - f / 30, 1 / 30, true); if (f % 12 === 0) await new Promise((r) => setTimeout(r, 0)); }
   return cutOut(await stage.shot(w, h), w, h).toDataURL("image/webp", 0.86);
 };
@@ -73,7 +74,7 @@ let going: { play: unknown; t: number } | null = null;
   await ready;
   if (o) {
     const play = stage.open(loadTheme(o.source).fn, o.song, unpack(Uint8Array.from(o.table)), await forPlayer(o.deck ?? null));
-    await stage.warm(play, o.from);
+    await stage.warm(play, o.from); await stage.bake(play);
     going = { play, t: o.from - 2 };
     while (going.t < o.from) { stage.frame(going.t, 1 / 30, true); going.t += 1 / 30; await new Promise((r) => setTimeout(r, 0)); }
   }
@@ -95,6 +96,7 @@ export interface State { deck: Record<string, any>; t: number; playing: boolean;
       const deck = Object.assign(new Deck(), { list: DEMO_LIST.slice(0, s.list ?? 12), at: 0 }, s.deck), none = s.song === "none";
       const what: Song = none ? { id: "", title: "", artist: "", album: "", duration: 0, lines: [] } : { ...song, title: deck.track?.title ?? song.title, artist: deck.track?.artist ?? song.artist, lines: s.song ? [] : song.lines };
       const play = stage.open(theme.fn, what, none || s.song === "wordless" ? null : sound, { cover: none ? null : art, deck, memo: s.memo ?? {} });
+      await stage.bake(play);
       const c = play.kit;
       for (let f = 60; f >= 0; f--) {
         const a = performance.now(), at = controlAt(c, s.press ?? s.hover, s.row ?? -1);

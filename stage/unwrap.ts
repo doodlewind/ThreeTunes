@@ -297,6 +297,15 @@ function fullRow(taken: Uint32Array, at: number, W: number) { for (let k = 0; k 
 export interface Texels { w: number; h: number; tri: Int32Array; b1: Float32Array; b2: Float32Array; far: Float32Array }
 export const texels = (w: number, h: number): Texels => ({ w, h, tri: new Int32Array(w * h).fill(-1), b1: new Float32Array(w * h), b2: new Float32Array(w * h), far: new Float32Array(w * h).fill(9) });
 
+/** Where on the way from a to b one passes within a texel of p, sideways and upwards: the middle of that piece, or -1. */
+function through(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  let t0 = 0, t1 = 1;
+  for (const [o, d] of [[ax - px, bx - ax], [ay - py, by - ay]]) {
+    if (Math.abs(d) < 1e-12) { if (Math.abs(o) >= 1) return -1; continue; }
+    const a = (-1 - o) / d, b = (1 - o) / d; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b));
+  }
+  return t1 > t0 ? (t0 + t1) / 2 : -1;
+}
 /** Writes one chart's triangles. A texel whose middle is on the chart stands for that point; one that is less than a
  *  texel beside it (a lookup near the edge reads it) for the nearest point on the chart, a hair inside of its edge.
  *  `at`: corners in texels of the sheet, 6 per triangle; `base` is added to the triangles' numbers. */
@@ -305,8 +314,8 @@ export function raster(at: Float32Array, list: Uint32Array, first: number, end: 
   for (let k = first; k < end; k++) {
     const t = list[k], i = t * 6, x0 = at[i], y0 = at[i + 1], ex = at[i + 2] - x0, ey = at[i + 3] - y0, fx = at[i + 4] - x0, fy = at[i + 5] - y0, det = ex * fy - fx * ey;
     const ax = Math.max(0, Math.ceil(x0 + Math.min(0, ex, fx) - 1.5)), bx = Math.min(w - 1, Math.floor(x0 + Math.max(0, ex, fx) + 0.5)), ay = Math.max(0, Math.ceil(y0 + Math.min(0, ey, fy) - 1.5)), by = Math.min(h - 1, Math.floor(y0 + Math.max(0, ey, fy) + 0.5));
-    // how far to go inside: a tenth of a texel, or less in a small triangle
-    const around = Math.hypot(ex, ey) + Math.hypot(fx, fy) + Math.hypot(ex - fx, ey - fy), into = Math.min(0.5, (0.1 * around) / Math.max(1e-6, Math.abs(det)));
+    // how far to go inside: a tenth of a texel, or less in a small triangle; and never far along a thin one
+    const around = Math.hypot(ex, ey) + Math.hypot(fx, fy) + Math.hypot(ex - fx, ey - fy), into = Math.min(0.5, (0.1 * around) / Math.max(1e-6, Math.abs(det)), 1 / Math.max(1e-6, around));
     const flat = !(Math.abs(det) > 1e-9), ee = ex * ex + ey * ey, ff = fx * fx + fy * fy, gx = fx - ex, gy = fy - ey, gg = gx * gx + gy * gy;
     for (let y = ay; y <= by; y++) for (let x = ax; x <= bx; x++) {
       const o = y * w + x;
@@ -322,8 +331,12 @@ export function raster(at: Float32Array, list: Uint32Array, first: number, end: 
         if (db < d) { d = db; u = 0; v = b; }
         const c = gg > 0 ? Math.min(1, Math.max(0, ((px - ex) * gx + (py - ey) * gy) / gg)) : 0, dc = (px - ex - c * gx) ** 2 + (py - ey - c * gy) ** 2;
         if (dc < d) { d = dc; u = 1 - c; v = c; }
-        const qx = Math.abs(px - u * ex - v * fx), qy = Math.abs(py - u * ey - v * fy);
-        if (qx >= 1 || qy >= 1) continue;
+        if (d >= 2) continue;
+        if (Math.abs(px - u * ex - v * fx) >= 1 || Math.abs(py - u * ey - v * fy) >= 1) {
+          // (the nearest one is too far to one side, but an edge may still pass by at a corner)
+          const e = through(px, py, 0, 0, ex, ey), f = through(px, py, 0, 0, fx, fy), g = through(px, py, ex, ey, fx, fy);
+          if (e >= 0) { u = e; v = 0; } else if (f >= 0) { u = 0; v = f; } else if (g >= 0) { u = 1 - g; v = g; } else continue;
+        }
         d += 1e-6; u += (1 / 3 - u) * into; v += (1 / 3 - v) * into;
       }
       if (d < far[o]) { far[o] = d; tri[o] = base + t; b1[o] = u; b2[o] = v; }

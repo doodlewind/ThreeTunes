@@ -1,6 +1,7 @@
 // The coding agents that make themes (the page asks for them through Services.swift `agent`): Claude
 // Code, Codex and Antigravity, as the person installed them and signed in to them. Each conversation is a process of
-// theirs that is told to answer in words, in an empty folder of its own, with its tools off or refused. This app never
+// theirs in an empty folder of its own, that may search the web and read pages there, and answers in words: a theme begins
+// with finding out about its song. Commands, files and everything else are off or refused. This app never
 // sees a password, a token or who they are; what an agent says about the account is read for one thing, signed in or not.
 import Foundation
 
@@ -110,6 +111,9 @@ enum Agents {
     }
 }
 
+/// What it looks up while it answers: the words of a search, or the address of a page.
+struct Look: Sendable { let kind: String, what: String }
+
 /// One conversation: a process that reads and writes a JSON object per line. What the lines mean is up to the kinds below.
 class AgentSession: @unchecked Sendable {
     let agent: Agents.Found
@@ -120,7 +124,7 @@ class AgentSession: @unchecked Sendable {
     // on `queue`
     private var buffer = Data(), complaint = Data()
     private var unsent = "", flushing = false
-    private var turn: (more: @MainActor (String) -> Void, end: (Result<[String: Any], Error>) -> Void)?
+    private var turn: (more: @MainActor (String) -> Void, look: @MainActor (Look) -> Void, end: (Result<[String: Any], Error>) -> Void)?
     fileprivate var text = "", tokens = 0, limits: [String: Any]?
 
     init(_ agent: Agents.Found, _ args: [String]) throws {
@@ -165,7 +169,7 @@ class AgentSession: @unchecked Sendable {
         }
     }
 
-    func say(_ parts: [[String: Any]], more: @escaping @MainActor (String) -> Void) async throws -> [String: Any] {
+    func say(_ parts: [[String: Any]], look: @escaping @MainActor (Look) -> Void = { _ in }, more: @escaping @MainActor (String) -> Void) async throws -> [String: Any] {
         for p in parts {
             if p["type"] as? String == "text", p["text"] is String { continue }
             if p["type"] as? String == "image", p["data"] is String, let mime = p["mime"] as? String, ["image/jpeg", "image/png", "image/webp"].contains(mime) { continue }
@@ -176,7 +180,7 @@ class AgentSession: @unchecked Sendable {
                 guard self.turn == nil else { return c.resume(throwing: Failure("One message at a time")) }
                 guard self.process.isRunning else { return c.resume(throwing: Failure("The conversation has ended")) }
                 self.text = ""; self.unsent = ""; self.tokens = 0
-                self.turn = (more, { c.resume(with: $0) })
+                self.turn = (more, look, { c.resume(with: $0) })
                 do { try self.begin(parts) } catch { self.finish(.failure(error)) }
             }
         }
@@ -211,6 +215,15 @@ class AgentSession: @unchecked Sendable {
         }
     }
 
+    /// It says something new, after it has looked something up.
+    func paragraph() { if !text.isEmpty { add("\n\n") } }
+
+    func looks(_ kind: String, _ what: String?) {
+        guard let t = turn, let what = what?.trimmingCharacters(in: .whitespacesAndNewlines), !what.isEmpty else { return }
+        let l = Look(kind: kind, what: String(what.prefix(300)))
+        DispatchQueue.main.async { MainActor.assumeIsolated { t.look(l) } }
+    }
+
     /// The answer is complete. The page gets the words, how many tokens they took, and how much of the plan is used.
     func answered(_ whole: String? = nil) { finish(.success(["text": text.isEmpty ? whole ?? "" : text, "tokens": tokens, "limits": limits ?? NSNull()])) }
 
@@ -232,11 +245,13 @@ class AgentSession: @unchecked Sendable {
     }
 }
 
-/// `claude -p` with stream-json both ways: no tools, none of the person's settings, nothing kept.
+/// `claude -p` with stream-json both ways: it can search the web and read pages, and nothing else; none of the person's
+/// settings, nothing kept.
 final class ClaudeSession: AgentSession, @unchecked Sendable {
     init(_ agent: Agents.Found, system: String, model: String?, effort: String?) throws {
+        let web = "WebSearch,WebFetch"
         var args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-                    "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence", "--permission-prompts", "none"]
+                    "--tools", web, "--allowedTools", web, "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence", "--permission-prompts", "none"]
         if !system.isEmpty { args += ["--system-prompt", system] }
         if let model { args += ["--model", model] }
         if let effort { args += ["--effort", effort] }
@@ -253,8 +268,15 @@ final class ClaudeSession: AgentSession, @unchecked Sendable {
     override func take(_ e: [String: Any]) {
         switch e["type"] as? String {
         case "stream_event":
-            guard let x = e["event"] as? [String: Any], x["type"] as? String == "content_block_delta", let d = x["delta"] as? [String: Any], d["type"] as? String == "text_delta", let t = d["text"] as? String else { return }
+            guard let x = e["event"] as? [String: Any] else { return }
+            if x["type"] as? String == "content_block_start", (x["content_block"] as? [String: Any])?["type"] as? String == "text" { return paragraph() }
+            guard x["type"] as? String == "content_block_delta", let d = x["delta"] as? [String: Any], d["type"] as? String == "text_delta", let t = d["text"] as? String else { return }
             add(t)
+        case "assistant":
+            for c in (e["message"] as? [String: Any])?["content"] as? [[String: Any]] ?? [] where c["type"] as? String == "tool_use" {
+                guard let i = c["input"] as? [String: Any] else { continue }
+                if let q = i["query"] as? String { looks("search", q) } else { looks("page", i["url"] as? String) }
+            }
         case "rate_limit_event":
             guard let info = e["rate_limit_info"] as? [String: Any], let windows = info["unifiedWindows"] as? [String: Any] else { return }
             var out: [String: Any] = [:]
@@ -268,6 +290,9 @@ final class ClaudeSession: AgentSession, @unchecked Sendable {
         }
     }
 }
+
+/// Told to those whose other tools can only be refused, not taken away.
+private let webOnly = "The only tools you may use are web search and reading web pages. Run no commands, touch no files, start no other agents, make no artifacts. Your answer is the text of your reply itself."
 
 /// An agent that speaks JSON-RPC, one message per line. It is greeted first; what is said meanwhile waits.
 class RPCSession: AgentSession, @unchecked Sendable {
@@ -318,8 +343,8 @@ class RPCSession: AgentSession, @unchecked Sendable {
     }
 }
 
-/// `codex app-server`: a thread that is not kept, in a read-only sandbox without network, that may ask for nothing. Its
-/// extras and the person's own MCP servers are off.
+/// `codex app-server`: a thread that is not kept, in a read-only sandbox, that may ask for nothing. It can search the web;
+/// its other extras and the person's own MCP servers are off.
 final class CodexSession: RPCSession, @unchecked Sendable {
     private static let off = ["hooks", "plugins", "apps", "memories", "multi_agent", "browser_use", "computer_use", "image_generation", "shell_tool", "unified_exec", "skill_search", "tool_suggest", "goals"]
     private var thread = "", item = ""
@@ -337,9 +362,9 @@ final class CodexSession: RPCSession, @unchecked Sendable {
             try? self.write(["jsonrpc": "2.0", "method": "initialized"])
             self.request("account/rateLimits/read", [:]) { if case .success(let a) = $0 { self.count(a["rateLimits"]) } }
             self.request("config/read", ["includeLayers": false]) { r in
-                var config: [String: Any] = ["web_search": "disabled", "features": Dictionary(uniqueKeysWithValues: CodexSession.off.map { ($0, false) })]
+                var config: [String: Any] = ["web_search": "live", "features": Dictionary(uniqueKeysWithValues: CodexSession.off.map { ($0, false) })]
                 if case .success(let a) = r, let own = (a["config"] as? [String: Any])?["mcp_servers"] as? [String: Any] { for name in own.keys { config["mcp_servers.\(name).enabled"] = false } }
-                var p: [String: Any] = ["ephemeral": true, "cwd": self.folder.path, "sandbox": "read-only", "approvalPolicy": "never", "config": config, "developerInstructions": "Answer in words only, in the reply itself. Do not call tools."]
+                var p: [String: Any] = ["ephemeral": true, "cwd": self.folder.path, "sandbox": "read-only", "approvalPolicy": "never", "config": config, "developerInstructions": webOnly]
                 if !system.isEmpty { p["baseInstructions"] = system }
                 if let model { p["model"] = model }
                 self.request("thread/start", p) { r in
@@ -374,6 +399,11 @@ final class CodexSession: RPCSession, @unchecked Sendable {
             if !item.isEmpty, item != now { add("\n\n") }
             item = now
             add(t)
+        case "item/completed":
+            guard let i = p["item"] as? [String: Any], i["type"] as? String == "webSearch" else { return }
+            let a = i["action"] as? [String: Any]
+            if let q = i["query"] as? String, !q.isEmpty { looks("search", q) }
+            else { looks("page", a?["url"] as? String ?? (i["results"] as? [[String: Any]])?.first?["url"] as? String) }
         case "thread/tokenUsage/updated": tokens = ((p["tokenUsage"] as? [String: Any])?["last"] as? [String: Any])?["outputTokens"] as? Int ?? tokens
         case "turn/completed":
             let t = p["turn"] as? [String: Any] ?? [:]
@@ -396,8 +426,8 @@ final class CodexSession: RPCSession, @unchecked Sendable {
     }
 }
 
-/// `agy acp`: Antigravity over the Agent Client Protocol (agentclientprotocol.com), sandboxed, asking before everything;
-/// it is always told no. The conversation stays in Antigravity's own history.
+/// `agy acp`: Antigravity over the Agent Client Protocol (agentclientprotocol.com), sandboxed. It searches the web without
+/// asking; it asks before everything else, and is always told no. The conversation stays in Antigravity's own history.
 final class AntigravitySession: RPCSession, @unchecked Sendable {
     private var session = "", step = ""
 
@@ -409,7 +439,7 @@ final class AntigravitySession: RPCSession, @unchecked Sendable {
     private func greet(_ system: String, _ model: String?, _ effort: String?) {
         request("initialize", ["protocolVersion": 1, "clientCapabilities": ["fs": ["readTextFile": false, "writeTextFile": false], "terminal": false] as [String: Any], "clientInfo": ["name": appName.lowercased(), "title": appName, "version": appVersion]]) { r in
             if case .failure(let e) = r { return self.ready(e) }
-            let words = (system.isEmpty ? "" : system + "\n\n") + "Answer in words only, in the reply itself. Do not call tools and do not write files or artifacts."
+            let words = (system.isEmpty ? "" : system + "\n\n") + webOnly
             self.request("session/new", ["cwd": self.folder.path, "mcpServers": [Any](), "_meta": ["antigravity": ["systemPrompt": ["append": words]]]]) { r in
                 guard case .success(let a) = r, let id = a["sessionId"] as? String else { if case .failure(let e) = r { self.ready(e) } else { self.ready(Failure("Antigravity did not open a conversation")) }; return }
                 self.session = id
@@ -442,7 +472,9 @@ final class AntigravitySession: RPCSession, @unchecked Sendable {
     }
 
     override func notified(_ method: String, _ p: [String: Any]) {
-        guard method == "session/update", let u = p["update"] as? [String: Any], u["sessionUpdate"] as? String == "agent_message_chunk", let t = (u["content"] as? [String: Any])?["text"] as? String else { return }
+        guard method == "session/update", let u = p["update"] as? [String: Any] else { return }
+        if u["sessionUpdate"] as? String == "tool_call", u["name"] as? String == "search_web" { return looks("search", (u["rawInput"] as? [String: Any])?["query"] as? String) }
+        guard u["sessionUpdate"] as? String == "agent_message_chunk", let t = (u["content"] as? [String: Any])?["text"] as? String else { return }
         let now = u["messageId"] as? String ?? ""
         if !step.isEmpty, step != now { add("\n\n") }
         step = now

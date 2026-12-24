@@ -9,9 +9,9 @@ const hears = new Set<(p: any) => void>();
 (globalThis as any).AppHost = { open: async () => ({
   agent: { status: () => json("agent.status"), async open(o: any) { const session = await json("agent.open", o); return {
     close: () => void json("agent.close", { session }),
-    async say(parts: any, onText?: (s: string) => void) {
+    async say(parts: any, onText?: (s: string) => void, onLook?: (l: any) => void) {
       const r = await call("agent.say", { session, parts }), reader = r.body!.getReader(), dec = new TextDecoder(); let rest = "", text = "";
-      for (;;) { const { done, value } = await reader.read(); if (done) break; rest += dec.decode(value, { stream: true }); const rows = rest.split("\n"); rest = rows.pop()!; for (const x of rows) if (x) { text += JSON.parse(x).text; onText?.(text); } }
+      for (;;) { const { done, value } = await reader.read(); if (done) break; rest += dec.decode(value, { stream: true }); const rows = rest.split("\n"); rest = rows.pop()!; for (const x of rows) if (x) { const p = JSON.parse(x); if (p.look) onLook?.(p.look); else { text += p.text; onText?.(text); } } }
       if (!rest) throw new Error("the answer broke off"); return JSON.parse(rest).done;
     } }; } },
   music: { pick: () => json("music.pick"), library: () => json("music.library"), info: (file: string) => json("music.info", { file }), read: (file: string) => bytes("music.read", { file }), artwork: (file: string) => bytes("music.artwork", { file }), onDrop: (f: any) => { drops.add(f); return () => drops.delete(f); }, onDrag: () => () => {} },

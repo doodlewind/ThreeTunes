@@ -1,7 +1,7 @@
 // The built app (tools/macos.ts) in its own window, by scripted clicks, picture by picture:
 //   node tools/try.ts [player own room skins make keys away …] [--out /tmp/orgel-try] [--app <.app>] [--wait 600]
 // With a folder of its own, away from the listener's songs and themes, and Spotify and Music left alone. It shows windows,
-// so it only runs while nobody uses the Mac, and closes the app when they come back. Nothing is heard.
+// so it only runs while nobody uses the Mac (and the screen is not locked), and closes the app when they come back. Nothing is heard.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -12,6 +12,8 @@ const name = JSON.parse(readFileSync(join(root, "threert.json"), "utf8")).name a
 mkdirSync(out, { recursive: true });
 const songs = music(join(out, "music"), root), rest = (ms: number) => new Promise((f) => setTimeout(f, ms));
 const idle = () => +execFileSync("ioreg", ["-c", "IOHIDSystem"], { encoding: "utf8" }).match(/"HIDIdleTime" = (\d+)/)![1] / 1e9;
+/** Behind the lock screen WebKit draws nothing, and the app's forms are WebKit's. */
+const locked = () => /"CGSSessionScreenIsLocked"=Yes/.test(execFileSync("ioreg", ["-n", "Root", "-d1"], { encoding: "utf8" }));
 
 class Gone extends Error {}
 interface State { pid: number; t: number; toFirstPicture: number; failure: string | null; typing: boolean; frames: number; msInFrame: number; slowestMs: number; panel: any; page?: any }
@@ -67,7 +69,7 @@ const fits = (worn: RegExp | null) => (s: State) => s.page?.dressed && (worn ? w
 const PAPER = "Nora Vale - Paper Lighthouse.wav", LEMON = "米津玄師 - Lemon.wav", SEAT = "The Late Ferry - Window Seat.wav";
 const near = (a: number, b: number, by = 0.06) => Math.abs(a - b) < by;
 
-const PARTS: Record<string, { song?: string; after?: string; f: (r: Run) => Promise<void> }> = {
+const PARTS: Record<string, { song?: string; after?: string; /** only when it is named: it uses the plan of whoever is signed in */ asks?: boolean; f: (r: Run) => Promise<void> }> = {
   // the first look, a song without a theme, then the list
   player: { song: PAPER, f: async (r) => {
     const s = await r.until("the player", fits(null)); console.log(`  first picture after ${s.toFirstPicture.toFixed(1)} s`);
@@ -98,6 +100,11 @@ const PARTS: Record<string, { song?: string; after?: string; f: (r: Run) => Prom
     await r.until("the next song, unseen", plays("Window Seat")); await r.until("its sound", (s) => s.page.loud > 0.005 && s.page.time > 1); r.do({ type: "unhide" }); await r.shot("back", 1200); if (!(r.state()!.frames > 8)) throw new Error("it does not draw again");
   } },
   type: { f: async (r) => { await r.until("the player", fits(null)); r.give(PAPER); await r.until("the song", plays("Paper Lighthouse")); await r.click("offer"); await r.click("wish"); await r.until("the keyboard", (s) => s.typing); r.do({ type: "type", text: "a lamp, please" }); await r.shot("typed", 900); await r.click("shut-pane"); await r.until("the player", (s) => !s.page.pane); } },
+  // a real agent is asked for a theme and looks the song up on the web (nobody ever sang this one); stopped before it writes
+  research: { asks: true, f: async (r) => {
+    await r.until("the player", fits(null)); r.give(PAPER); await r.until("the song", plays("Paper Lighthouse")); await r.click("offer"); await r.click("start"); await r.until("a search", (s) => s.page.making?.looked.length, 60); await r.shot("reading", 1500);
+    const m = (await r.until("what it found", (s) => s.page.making?.findings || s.page.making?.error, 240)).page.making; if (m.error) throw new Error(m.error); console.log(`  ${m.looked.length} look-ups; ${m.findings.background.slice(0, 300)}`); await r.shot("found", 700); await r.click("stop-making"); await r.until("stopped", (s) => !s.page.making);
+  } },
   // the other two players
   skins: { f: async (r) => {
     await r.until("the player", fits(null)); r.give(PAPER, SEAT); await r.until("the song", plays("Paper Lighthouse"));
@@ -107,12 +114,12 @@ const PARTS: Record<string, { song?: string; after?: string; f: (r: Run) => Prom
 };
 const names = argv.filter((a) => a in PARTS), wait = +opt("wait", "0"), until = Date.now() + wait * 1000;
 let wrong = 0;
-for (const part of names.length ? names : Object.keys(PARTS)) {
-  while (idle() < 45) { if (Date.now() > until) { console.log("somebody uses this Mac; nothing was opened"); process.exit(9); } await rest(3000); }
+for (const part of names.length ? names : Object.keys(PARTS).filter((k) => !PARTS[k].asks)) {
+  while (idle() < 45 || locked()) { if (Date.now() > until) { console.log(locked() ? "the screen is locked; nothing was opened" : "somebody uses this Mac; nothing was opened"); process.exit(9); } await rest(3000); }
   const r = new Run(part, PARTS[part]), t = Date.now();
   try { await PARTS[part].f(r); console.log(`${part}: ok, ${((Date.now() - t) / 1000).toFixed(1)} s, slowest frame ${r.slowest.toFixed(0)} ms`); }
   catch (e) { if (e instanceof Gone) { await r.close(); console.log(`${part}: they are back, closed`); process.exit(9); } wrong++; console.log(`✗ ${part}: ${(e as Error).message}`); try { await r.shot("wrong"); } catch { /* no window */ } }
   await r.close();
-  for (const l of new Set(r.log.split("\n").filter((l) => /error|warn|panic/i.test(l)))) console.log("  " + l.slice(0, 300));
+  for (const l of new Set(r.log.split("\n").filter((l) => /error|warn|panic/i.test(l) && !/"type":"diagnostic"/.test(l)))) console.log("  " + l.slice(0, 300));
 }
 process.exit(wrong ? 1 : 0);

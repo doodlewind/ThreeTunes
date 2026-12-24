@@ -52,10 +52,10 @@ const mac: Mac = {
     async open(o) {
       const session = await ask<number>("agent.open", o);
       return {
-        async say(message, onText) {
+        async say(message, onText, onLook) {
           let text = "";
           const parts = typeof message === "string" ? [{ type: "text", text: message }] : message;
-          const r = await ask<any>("agent.say", { session, parts }, (e) => { if (e.event === "text") { text += e.value; onText?.(text); } });
+          const r = await ask<any>("agent.say", { session, parts }, (e) => { if (e.event === "text") { text += e.value; onText?.(text); } else if (e.event === "look") onLook?.(e.value); });
           return { ...r, text: text || r.text };
         },
         close: () => void ask("agent.close", { session }).catch(() => {}),

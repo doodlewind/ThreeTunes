@@ -1,6 +1,6 @@
 // A small music folder nobody owns, for trying the app: tones on the beat, with our own words beside them. One of the
 // songs has the name and the times of an example, so that its theme comes on.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DEMO, standIn, type Entry } from "../../stage/demo.ts";
 import type { Song } from "../../stage/song.ts";
@@ -22,6 +22,7 @@ export function music(folder: string, root: string) {
   const lemon = (JSON.parse(readFileSync(join(root, "assets/themes/index.json"), "utf8")) as Entry[]).find((e) => e.id === "lemon")!;
   const put = (name: string, seconds: number, bpm: number, words?: Song) => { writeFileSync(join(folder, name + ".wav"), wav(seconds, bpm, name.length)); if (words) writeFileSync(join(folder, name + ".lrc"), lrc(words)); };
   put("Nora Vale - Paper Lighthouse", DEMO.duration, 92, DEMO);
+  copyFileSync(join(root, "macos/icon.png"), join(folder, "Nora Vale - Paper Lighthouse.png"));
   put("米津玄師 - Lemon", lemon.duration, lemon.bpm, standIn(lemon));
   put("The Late Ferry - Window Seat", 41, 104);
   return folder;

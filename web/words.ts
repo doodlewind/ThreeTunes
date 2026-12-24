@@ -12,7 +12,7 @@ export const T = {
   h2: "Making one", steps: [
     ["Play a song", "An MP3, M4A, FLAC or WAV, something you bought in the Music app, or what Spotify is playing now."],
     ["Say what you would like to see", "Or say nothing. What you write comes first: a platform in the snow, and the train arrives in the chorus."],
-    ["The agent writes, Orgel tries it", "A first version plays soon. Then the agent looks at pictures of it and finds fault. It takes 3 to 15 minutes, and the music goes on meanwhile."],
+    ["The agent reads up on it, then writes", "It looks on the web for what the song was made for and what its makers said. Then it writes the player, looks at pictures of it and finds fault. It takes 3 to 15 minutes, and the music goes on meanwhile."],
     ["It is there from now on", "Whenever this song plays, its theme comes with it. One line changes it later: a brighter chorus, larger words, snow in place of rain."],
   ] as [string, string][],
   h3: "What you need", needs: [
@@ -23,7 +23,7 @@ export const T = {
   h4: "What leaves your computer", leaves: [
     ["The sound", "Never. Beat and parts are worked out on your Mac."],
     ["Title and artist", "Go to LRCLIB and iTunes, to look for lyrics and the cover."],
-    ["Lyrics, times, the cover and your line", "Go to the maker of the agent you chose, through your own copy of it, and only when you have a theme made."],
+    ["Title, lyrics, times, the cover and your line", "Go to the maker of the agent you chose, through your own copy of it, and only when you have a theme made. The agent also searches the web for the song."],
     ["The finished theme", "Stays with you, as a .js file you can open and read."],
   ] as [string, string][],
   own: "Pictures, words and sound on this page are not from the recordings: the pictures are original, the words are stand-ins, and the tune is Orgel's own.",

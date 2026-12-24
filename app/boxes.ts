@@ -3,6 +3,7 @@
 // that it can be looked at, kept and changed.
 import type { Mac } from "./services.ts";
 import type { Cover } from "./lookup.ts";
+import type { Findings } from "../make/maker.ts";
 import { loadTheme, type Loaded } from "../stage/load.ts";
 import { pack, unpack, type Analysis } from "../stage/analysis.ts";
 import { standIn, type Entry } from "../stage/demo.ts";
@@ -23,11 +24,11 @@ export interface Box {
   /** the thing alone, and the part of the stage it takes (px from the top left: x0, y0, x1, y1) */
   poster: string; box: [number, number, number, number];
   /** where it looks its best (s, in the theme's time) */
-  best: number; wish?: string;
+  best: number; wish?: string; /** what the agent found out about the song before it made the theme, and where */ findings?: Findings | null;
 }
 /** A player for every song. */
 export interface Skin { id: string; theme: Loaded; name: string; note: string; poster: string; box: Box["box"]; best: number }
-interface Saved { version: 1; song: Song; audio?: string; best: number; box?: Box["box"]; wish?: string; cover?: string; made: string }
+interface Saved { version: 1; song: Song; audio?: string; best: number; box?: Box["box"]; wish?: string; findings?: Findings | null; cover?: string; made: string }
 
 const get = async (path: string) => { const r = await fetch(path); if (!r.ok) throw new Error(`${r.status} ${path}`); return r; };
 export const assets = { text: async (p: string) => (await get("assets/" + p)).text(), bytes: async (p: string) => (await get("assets/" + p)).arrayBuffer(), json: async (p: string) => (await get("assets/" + p)).json() };
@@ -81,7 +82,7 @@ export async function save(mac: Mac, b: Box, o: { real: Song; theme?: string; po
   if (b.cover && cover) await f.write(`${b.id}/${cover}`, b.cover.bytes);
   if (o.poster) await f.write(`${b.id}/poster.png`, Uint8Array.from(atob(o.poster.slice(o.poster.indexOf(",") + 1)), (c) => c.charCodeAt(0)));
   if (o.table) await f.write(`${b.id}/sound.table`, pack(o.table));
-  const saved: Saved = { version: 1, song: o.real, audio: b.audio, best: b.best, box: b.box, wish: b.wish, cover, made: new Date().toISOString().slice(0, 10) };
+  const saved: Saved = { version: 1, song: o.real, audio: b.audio, best: b.best, box: b.box, wish: b.wish, findings: b.findings ?? undefined, cover, made: new Date().toISOString().slice(0, 10) };
   await f.write(`${b.id}/box.json`, JSON.stringify(saved, null, 1));
 }
 
@@ -97,7 +98,7 @@ export async function shelf(mac: Mac): Promise<{ boxes: Box[]; broken: { name: s
       const cover = art ? { bytes: art, mime: s.cover!.endsWith("png") ? "image/png" : "image/jpeg" } : null, sound = table ? unpack(new Uint8Array(table)) : null;
       if (!source) return;
       const theme = loadTheme(source);
-      own.push({ at: Date.parse(s.made) || 0, b: { id: name, made: true, theme, name: theme.about.name, note: theme.about.note, song: s.song, own: true, clock: null, audio: s.audio, table: sound, cover, poster: poster ? dataUrl(poster, "image/png") : "", box: s.box ?? [180, 60, 780, 500], best: s.best, wish: s.wish } });
+      own.push({ at: Date.parse(s.made) || 0, b: { id: name, made: true, theme, name: theme.about.name, note: theme.about.note, song: s.song, own: true, clock: null, audio: s.audio, table: sound, cover, poster: poster ? dataUrl(poster, "image/png") : "", box: s.box ?? [180, 60, 780, 500], best: s.best, wish: s.wish, findings: s.findings } });
     } catch (e) { broken.push({ name, why: (e as Error).message }); }
   }));
   own.sort((a, b) => b.at - a.at);

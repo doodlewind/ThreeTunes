@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { exampleFor, freeId, save, shelf, type Box } from "../app/boxes.ts";
-import { applyAnswer, calm, Maker, moments, readConcept, type Bench, type Facts, type Session } from "../make/maker.ts";
+import { applyAnswer, calm, MAKE, Maker, moments, readConcept, readFindings, RESEARCH, type Bench, type Facts, type Session } from "../make/maker.ts";
 import { unpack } from "../stage/analysis.ts";
 import { DEMO, standIn, type Entry } from "../stage/demo.ts";
 import { bare, lint, loadTheme } from "../stage/load.ts";
@@ -61,16 +61,33 @@ test("answers: a whole module, edits, edits that do not fit, half an answer", ()
 
 test("making: a version that fails is repaired, then looked at", async () => {
   const theme = (n: number) => `export const about = { name: "n", note: "", palette: [] };\nexport default function () { return ${n}; }\n`;
-  const heard: string[] = [], answers = [`<concept>{"name":"n","idea":"","palette":[]}</concept><theme>${theme(1)}</theme>`, "<edit><old>return 1;</old><new>return 2;</new></edit>", "<edit><old>return 2;</old><new>return 3;</new></edit>", "<done/>"];
-  const session: Session = { say: async (parts, on) => { heard.push(parts.map((p) => (p.type === "text" ? p.text : "[picture]")).join("\n")); const a = answers.shift()!; on?.(a); return a; } } as Session;
+  const found = '<findings>{"song":"s","background":"written for a film","heart":"h","sources":[{"title":"t","url":"https://a.example/x"},{"title":"no","url":"javascript:1"}]}</findings>';
+  const heard: string[] = [], answers = [found, found, `<concept>{"name":"n","idea":"","palette":[]}</concept><theme>${theme(1)}</theme>`, "<edit><old>return 1;</old><new>return 2;</new></edit>", "<edit><old>return 2;</old><new>return 3;</new></edit>", "<done/>"];
+  const session: Session = { say: async (parts, on, look) => { heard.push(parts.map((p) => (p.type === "text" ? p.text : "[picture]")).join("\n")); const a = answers.shift()!; if (heard.length === 2) look?.({ kind: "search", what: "q" }); on?.(a); return a; } } as Session;
   const bench: Bench = { try: async (source, times) => (source.includes("return 1") ? { errors: ["it broke"], notes: [], shots: [] } : { errors: [], notes: ["too small"], shots: times.map((t) => ({ t, data: "" })) }) } as Bench;
   const steps = new Set<string>(), runs: string[] = [];
   const facts = { song: DEMO, sections: partsOf(DEMO.lines, DEMO.duration) } as Facts;
-  const out = await new Maker(session, bench, facts, { looks: 2, onProgress: (p) => steps.add(p.step), onTheme: (s) => runs.push(s) }).make();
+  let known: any = null;
+  const out = await new Maker(session, bench, facts, { looks: 2, onProgress: (p) => { steps.add(p.step); known = p.findings; }, onTheme: (s) => runs.push(s) }).make();
   assert.ok(out.includes("return 3;"));
   assert.equal(runs.length, 2);
-  assert.match(heard[1], /it broke/); assert.match(heard[2], /too small/); assert.match(heard[2], /\[picture\]/);
-  for (const s of ["thinking", "trying", "fixing", "looking", "done"]) assert.ok(steps.has(s), s);
+  // it is sent to the web first, and again if it answers without having looked; the theme comes only then
+  assert.ok(heard[0].includes(RESEARCH)); assert.match(heard[1], /You have not searched the web/); assert.equal(heard[2], MAKE);
+  assert.deepEqual([known.background, known.searched, known.sources], ["written for a film", 1, [{ title: "t", url: "https://a.example/x" }]]);
+  assert.match(heard[3], /it broke/); assert.match(heard[4], /too small/); assert.match(heard[4], /\[picture\]/);
+  for (const s of ["researching", "thinking", "trying", "fixing", "looking", "done"]) assert.ok(steps.has(s), s);
+});
+
+test("findings: from the web or not at all, and a theme is made without them too", async () => {
+  assert.equal(readFindings("nothing"), null); assert.equal(readFindings("<findings>{oops</findings>"), null); assert.equal(readFindings('<findings>{"sources":[]}</findings>'), null);
+  const theme = 'export const about = { name: "n", note: "", palette: [] };\nexport default function () { return 1; }\n', answers = ["I know this song.", "The search does not work here.", `<theme>${theme}</theme>`, "<done/>"], heard: string[] = [];
+  const session = { say: async (parts: any[]) => { heard.push(parts[0].text); return answers.shift()!; } } as Session, bench = { try: async () => ({ errors: [], notes: [], shots: [] }) } as Bench;
+  assert.equal(await new Maker(session, bench, { song: DEMO, sections: partsOf(DEMO.lines, DEMO.duration) } as Facts).make(), theme);
+  assert.equal(heard.length, 4);
+  // a change later is told what was known
+  answers.push("<done/>");
+  await new Maker(session, bench, { song: DEMO, sections: partsOf(DEMO.lines, DEMO.duration) } as Facts).change(theme, "larger words", { song: "s", background: "written for a film", heart: "", sources: [], searched: 3 });
+  assert.match(heard[4], /written for a film/);
 });
 
 test("boxes are plain files that come back, one step of undo included", async () => {

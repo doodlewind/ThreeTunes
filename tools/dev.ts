@@ -7,6 +7,7 @@ import { createServer } from "node:http";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, existsSync } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
+import { MAKE, RESEARCH } from "../make/maker.ts";
 import { claude } from "./claude.ts";
 
 export const root = join(import.meta.dirname, "..");
@@ -26,8 +27,8 @@ export async function serve(o: DevOptions = {}) {
     "agent.open": (a) => { if (!o.fake && a.with !== "claude") throw new Error("Only Claude Code answers here"); sessions.set(++n, o.fake ? null : claude(a.system, a)); return n; },
     "agent.close": (a) => { sessions.get(a.session)?.close(); sessions.delete(a.session); },
     "music.library": songs, "music.pick": () => songs().slice(0, 1),
-    "music.info": (a) => { const lrc = join(music, a.file.replace(/\.\w+$/, ".lrc")); return { ...songs().find((s) => s.id === a.file), artwork: false, lyrics: existsSync(lrc) ? readFileSync(lrc, "utf8") : undefined }; },
-    "music.read": (a) => readFileSync(join(music, basename(a.file))), "music.artwork": () => null,
+    "music.info": (a) => { const lrc = join(music, a.file.replace(/\.\w+$/, ".lrc")); return { ...songs().find((s) => s.id === a.file), artwork: existsSync(join(music, a.file.replace(/\.\w+$/, ".png"))), lyrics: existsSync(lrc) ? readFileSync(lrc, "utf8") : undefined }; },
+    "music.read": (a) => readFileSync(join(music, basename(a.file))), "music.artwork": (a) => readFileSync(join(music, basename(a.file).replace(/\.\w+$/, ".png"))),
     "now.get": () => o.now ?? null, "now.toggle": () => null, "now.seek": () => null, "now.next": () => null, "now.previous": () => null,
     "files.read": (a) => (existsSync(join(data, a.path)) ? readFileSync(join(data, a.path), "utf8") : null), "files.bytes": (a) => (existsSync(join(data, a.path)) ? readFileSync(join(data, a.path)) : null),
     "files.write": (a) => { mkdirSync(dirname(join(data, a.path)), { recursive: true }); writeFileSync(join(data, a.path), a.text ?? Buffer.from(a.base64, "base64")); },
@@ -45,13 +46,14 @@ export async function serve(o: DevOptions = {}) {
           r.setHeader("content-type", "application/x-ndjson");
           const s = sessions.get(a.session);
           if (!s) {
-            const first = JSON.stringify(a.parts).includes("Make the player for this song"), code = readFileSync(o.fake!, "utf8");
-            const all = first ? `<concept>${JSON.stringify({ name: "A Trial", idea: "Words to look at the interface with: the rain has stopped outside, one lamp after the other comes on, and in the chorus the whole street is awake.", palette: ["#c2dcd9", "#f3d3e6", "#fbd24e", "#10292f"] })}</concept>\n<theme>\n${code}</theme>` : "It holds together now: the words can be read at every moment, and the chorus is brighter than the verse. <done/>";
+            const said = JSON.stringify(a.parts), code = readFileSync(o.fake!, "utf8");
+            if (said.includes(RESEARCH.slice(0, 50))) for (const look of [{ kind: "search", what: "the song, an interview with its writer" }, { kind: "page", what: "https://www.example.org/interview" }]) { r.write(JSON.stringify({ look }) + "\n"); await new Promise((f) => setTimeout(f, 1200)); }
+            const all = said.includes(RESEARCH.slice(0, 50)) ? `<findings>${JSON.stringify({ song: "Somebody waits for the rain to end.", background: "Words to look at the interface with: it was written for a short film, where it is heard once, when the lamps go on. Its writer says that it is about the minute before one goes home.", heart: "The minute before.", sources: [{ title: "An interview", url: "https://www.example.org/interview" }, { title: "The film", url: "https://film.example.com/" }] })}</findings>` : said.includes(MAKE.slice(0, 40)) ? `<concept>${JSON.stringify({ name: "A Trial", idea: "Words to look at the interface with: the rain has stopped outside, one lamp after the other comes on, and in the chorus the whole street is awake.", palette: ["#c2dcd9", "#f3d3e6", "#fbd24e", "#10292f"] })}</concept>\n<theme>\n${code}</theme>` : "It holds together now: the words can be read at every moment, and the chorus is brighter than the verse. <done/>";
             for (let i = 0; i < all.length; i += 900) { r.write(JSON.stringify({ text: all.slice(i, i + 900) }) + "\n"); await new Promise((f) => setTimeout(f, 60)); }
             return r.end(JSON.stringify({ done: { text: all, tokens: 1, limits: { seven_day: { used: 0.31 } } } }));
           }
           let sent = 0;
-          const text = await s.say(a.parts, (t) => { r.write(JSON.stringify({ text: t.slice(sent) }) + "\n"); sent = t.length; });
+          const text = await s.say(a.parts, (t) => { r.write(JSON.stringify({ text: t.slice(sent) }) + "\n"); sent = t.length; }, (look) => r.write(JSON.stringify({ look }) + "\n"));
           return r.end(JSON.stringify({ done: { text, tokens: s.used.output, limits: null } }));
         }
         const v = await ops[a.op]?.(a);

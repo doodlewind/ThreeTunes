@@ -4,6 +4,8 @@ export interface MacFile { id: string; name: string; bytes: number; kind: "audio
 export interface MacSong extends MacFile { lyrics?: string; artwork: boolean; bpm?: number }
 export interface Playing { app: "spotify" | "music"; playing: boolean; title: string; artist: string; album: string; duration: number; position?: number; at: number }
 export type Said = { type: "text"; text: string } | { type: "image"; mime: string; data: string };
+/** what an agent looks up while it answers: the words of a search, or the address of a page */
+export interface Look { kind: "search" | "page"; what: string }
 export interface Limits { [window: string]: { used: number; resetsAt?: number | null } }
 export type AgentId = "claude" | "codex" | "agy";
 /** A coding agent, whether it is here or not; `get`: where to get it, `signIn`: what to type to sign in */
@@ -11,7 +13,7 @@ export interface Agent { id: AgentId; name: string; installed: boolean; signedIn
 export interface Mac {
   agent?: {
     status(): Promise<Agent[]>;
-    open(o: { with: AgentId; system?: string; model?: string; effort?: string }): Promise<{ say(parts: string | Said[], onText?: (soFar: string) => void): Promise<{ text: string; tokens: number; limits: Limits | null }>; close(): void }>;
+    open(o: { with: AgentId; system?: string; model?: string; effort?: string }): Promise<{ say(parts: string | Said[], onText?: (soFar: string) => void, onLook?: (l: Look) => void): Promise<{ text: string; tokens: number; limits: Limits | null }>; close(): void }>;
   };
   music?: {
     pick(): Promise<MacFile[]>; library(): Promise<MacFile[]>; info(id: string): Promise<MacSong>;

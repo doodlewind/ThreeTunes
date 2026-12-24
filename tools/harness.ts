@@ -22,7 +22,7 @@ const ready = (async () => {
   stage = new Stage(renderer);
 })();
 
-(globalThis as any).run = async (source: string, song: Song, table: number[] | null, cover: string | null, times: number[], bare = false, w = 960, h = 540) => {
+(globalThis as any).run = async (source: string, song: Song, table: number[] | null, cover: string | null, times: number[], bare = false, scale = 1, w = 960, h = 540) => {
   await ready;
   errors.length = 0;
   const shots: string[] = [];
@@ -41,7 +41,8 @@ const ready = (async () => {
       }
       const px = await stage.shot(w, h);
       if (bare) cut = await portrait(stage);
-      shots.push(onDesk(px, w, h, k % 2 === 1).toDataURL("image/jpeg", 0.9));
+      const big = scale === 1 ? px : await stage.shot(w * scale, h * scale);
+      shots.push(onDesk(big, w * scale, h * scale, k % 2 === 1).toDataURL("image/jpeg", 0.9));
       for (const n of [...play.notes(), ...outline(px, w, h)]) notes.add(`at ${t.toFixed(1)} s: ${n}`);
     }
     const queue = (stage.renderer.backend as any).device.queue, t = times.at(-1)!;

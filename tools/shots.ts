@@ -23,7 +23,7 @@ await Promise.all(Array.from({ length: Math.min(3, queue.length) }, async () => 
     const path = own ? join(root, "private", id + ".json") : opt("song"), song = path ? JSON.parse(readFileSync(path, "utf8")) : DEMO;
     const table = song === DEMO || argv.includes("--table") ? [...readFileSync(join(root, "assets/tune.table"))] : null;
     const times = opt("times")?.split(",").map(Number) ?? (song === DEMO ? [2.5, 14, 29, 41] : moments({ song, sections: partsOf(song.lines, song.duration) }).map((m) => m.t));
-    const r = await chrome.run(page, readFileSync(file, "utf8"), song, table, image(opt("cover") ?? path?.replace(/\.json$/, ".jpg")), times);
+    const r = await chrome.run(page, readFileSync(file, "utf8"), song, table, image(opt("cover") ?? path?.replace(/\.json$/, ".jpg")), times, false, argv.includes("--each") ? +opt("dpr", "1")! : 1);
     if (r.errors.length) { failed++; console.log(`✗ ${id}\n  ${r.errors.join("\n  ")}`); }
     if (r.shots.length) {
       writeFileSync(join(out, id + ".jpg"), bytes(await chrome.sheet(page, r.shots)));

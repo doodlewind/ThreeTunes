@@ -3,6 +3,7 @@ import { backdrop } from "../stage/tint.ts";
 import type { Loaded } from "../stage/load.ts";
 import type { Box, Skin } from "./boxes.ts";
 import type { Making } from "./making.ts";
+import type { Progress } from "../make/maker.ts";
 import type { Item } from "./queue.ts";
 import type { Agent, Limits, MacFile } from "./services.ts";
 import { FLOOR, MIDDLE } from "./room.ts";
@@ -103,15 +104,24 @@ export function needPane(agents: Agent[] | null, asking: boolean): string {
 const chips = (l?: string[]) => (l ?? []).map((x) => `<i style="background:${esc(x)}"></i>`).join("");
 export const stepOf = (m: Making): string => {
   const p = m.progress, who = m.order.agent.name;
-  return m.error ? T.failed : !p || p.step === "thinking" ? T.imagining(who) : p.step === "writing" ? T.writing(who, m.lines) : p.step === "fixing" ? T.fixing(who) : p.step === "looking" ? T.looking(who, Math.max(1, p.round), Math.max(1, p.rounds)) : T.trying;
+  return m.error ? T.failed : !p || p.step === "researching" ? T.reading(who) : p.step === "thinking" ? T.imagining(who) : p.step === "writing" ? T.writing(who, m.lines) : p.step === "fixing" ? T.fixing(who) : p.step === "looking" ? T.looking(who, Math.max(1, p.round), Math.max(1, p.rounds)) : T.trying;
 };
+const site = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return ""; } };
+/** Where it read about the song. */
+const reads = (p: Progress | null): string => {
+  if (!p || p.concept || p.code) return "";
+  if (p.step === "researching") return "";
+  const from = [...new Set((p.findings?.sources ?? []).map((s) => { const a = site(s.url); return /^vertexaisearch\./.test(a) ? short(s.title, 40) : a; }).filter(Boolean))]; // Antigravity gives its search's own links
+  return from.length ? T.readAt(from.slice(0, 5).join(", ")) : p.findings ? T.foundNothing : "";
+};
+const short = (s: string, n: number) => (s.length > n ? s.slice(0, n).replace(/\s+\S*$/, "") + "…" : s);
 /** What changes while it is being made: selector → HTML. */
 export function making(m: Making): Record<string, string> {
-  const p = m.progress, c = p?.concept, code = p?.code ? p.code.split("\n").slice(-6).map((r) => esc(r.slice(0, 150))).join("\n") : "";
+  const p = m.progress, c = p?.concept, code = p?.code ? p.code.split("\n").slice(-6).map((r) => esc(r.slice(0, 150))).join("\n") : p?.step === "researching" ? p.looked.slice(-6).map((l) => esc(l.kind === "search" ? T.searching(l.what) : T.opening(site(l.what) || l.what)).slice(0, 150)).join("\n") : "";
   return {
     "[data-step]": `${esc(stepOf(m))}<span>${T.minutes(m.seconds)}</span>`,
-    "[data-name]": esc(c?.name ?? m.order.changing?.name ?? m.order.song.title), "[data-idea]": esc(m.error || (c?.idea ?? m.order.wish)).slice(0, 420), "[data-chips]": chips(c?.palette ?? m.order.changing?.theme.about.palette),
-    "[data-says]": esc(m.error ? "" : p?.says ?? "").slice(0, 300), ...(code ? { "[data-tape]": code } : {}),
+    "[data-name]": esc(c?.name ?? m.order.changing?.name ?? m.order.song.title), "[data-idea]": esc(short(m.error || (c?.idea ?? (p?.findings?.background || p?.findings?.song || m.order.wish)), 420)), "[data-chips]": chips(c?.palette ?? m.order.changing?.theme.about.palette),
+    "[data-says]": esc(short(m.error ? "" : reads(p) || (p?.says ?? ""), 300)), ...(code ? { "[data-tape]": code } : {}),
     "[data-bar]": `<u style="width:${(m.share * 100).toFixed(1)}%"></u>`,
   };
 }

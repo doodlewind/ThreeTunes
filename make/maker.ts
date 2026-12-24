@@ -1,12 +1,14 @@
-// Makes a theme for one song: tells a coding agent about the song, runs what it writes, hands back errors and pictures, and
-// applies its corrections. It knows neither the app nor how the agent is reached: `Session` talks, `Bench` runs themes.
+// Makes a theme for one song: tells a coding agent about the song, has it find out more on the web, runs what it writes, hands
+// back errors and pictures, and applies its corrections. It knows neither the app nor how the agent is reached: `Session` talks, `Bench` runs themes.
 import type { Section, Song } from "../stage/song.ts";
 import { lint } from "../stage/load.ts";
 
 export type Part = { type: "text"; text: string } | { type: "image"; mime: string; data: string };
+/** What the agent looks up while it answers: the words of a search, or the address of a page. */
+export interface Look { kind: "search" | "page"; what: string }
 export interface Session {
   /** One turn. `onText` gets the answer as it grows; the promise resolves to all of it. */
-  say(parts: Part[], onText: (soFar: string) => void): Promise<string>;
+  say(parts: Part[], onText: (soFar: string) => void, onLook?: (l: Look) => void): Promise<string>;
 }
 export interface Shot { t: number; data: string }
 export interface Tried { errors: string[]; notes: string[]; shots: Shot[] }
@@ -15,9 +17,11 @@ export interface Bench {
   try(source: string, times: number[]): Promise<Tried>;
 }
 export interface Concept { name: string; idea: string; palette: string[] }
+/** What the agent found out about the song before it thought of a theme. `searched`: how often it looked something up. */
+export interface Findings { song: string; background: string; heart: string; sources: { title: string; url: string }[]; searched: number }
 export interface Facts { song: Song; sections: Section[]; bpm: number; hasSound: boolean; energy?: number[]; cover?: { mime: string; data: string } | null; colors?: string[]; wish?: string }
-export type Step = "thinking" | "writing" | "trying" | "fixing" | "looking" | "done";
-export interface Progress { step: Step; round: number; rounds: number; concept: Concept | null; says: string; code: string }
+export type Step = "researching" | "thinking" | "writing" | "trying" | "fixing" | "looking" | "done";
+export interface Progress { step: Step; round: number; rounds: number; concept: Concept | null; findings: Findings | null; /** what it has looked up, the last one at the end */ looked: Look[]; says: string; code: string }
 
 export class MakeError extends Error {
   readonly kind: "session" | "theme";
@@ -25,6 +29,11 @@ export class MakeError extends Error {
 }
 
 const stamp = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
+
+/** What is asked of it first, and what then. tools/dev.ts knows the two by these words. */
+export const RESEARCH = "First find out about this song, before you think of any picture. Search the web now, in the song's own language and in English, as the guide describes: what it was made for and where it is heard, what its makers said, what its words mean. Then answer with <findings> only, without a concept and without code.";
+export const MAKE = "Now the player: the <concept>, then the module in <theme>. Build it on what you found out, not on what the title or the cover suggest.";
+const AGAIN = "You have not searched the web, or the findings could not be read. Search now, at least three times, then answer with <findings> as the guide shows it. If the search does not work or finds nothing, say so in it.";
 
 /** What the agent is told about the song. */
 export function dossier(f: Facts): string {
@@ -38,7 +47,7 @@ export function dossier(f: Facts): string {
   const parts = f.sections.map((s) => `${s.start.toFixed(1)}–${s.end.toFixed(1)} ${s.kind} (energy ${s.energy.toFixed(2)})`).join("\n");
   const curve = f.energy?.length ? `\nLoudness, one figure every ${(song.duration / f.energy.length).toFixed(1)} s (0–9): ${f.energy.map((e) => Math.min(9, Math.round(e * 9))).join("")}\n` : "";
   const words = song.lines.length ? song.lines.map((l) => `[${l.start.toFixed(1)}–${l.end.toFixed(1)}] ${l.text}`).join("\n") : "(none found; the theme should do without words, or show the title large)";
-  return `Make the player for this song.
+  return `This is the song.
 
 ${rows.join("\n")}
 
@@ -82,6 +91,17 @@ export function readConcept(answer: string): Concept | null {
   try { const c = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)); return { name: String(c.name ?? ""), idea: String(c.idea ?? ""), palette: (Array.isArray(c.palette) ? c.palette : []).map(String).filter((x: string) => /^#[0-9a-f]{6}$/i.test(x)).slice(0, 6) }; } catch { return null; }
 }
 
+export function readFindings(answer: string, searched = 0): Findings | null {
+  const raw = between(answer, "findings");
+  if (!raw) return null;
+  try {
+    const f = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)), text = (x: unknown) => String(x ?? "").trim().slice(0, 2000);
+    const sources = (Array.isArray(f.sources) ? f.sources : []).map((s: any) => ({ title: text(s?.title).slice(0, 160), url: text(s?.url) })).filter((s: { url: string }) => /^https?:\/\/[^\s<>"]+$/.test(s.url)).slice(0, 10);
+    return text(f.song) || text(f.background) ? { song: text(f.song), background: text(f.background), heart: text(f.heart), sources, searched } : null;
+  } catch { return null; }
+}
+const recall = (f: Findings | null | undefined) => (f ? `\n\nWhat was found out about the song when the player was made:\n${[f.song, f.background, f.heart].filter(Boolean).join("\n")}` : "");
+
 /** The new module, or why the answer does not give one. */
 export function applyAnswer(current: string, answer: string): { source: string; wrong: string[]; changed: boolean } {
   const whole = between(answer, "theme");
@@ -123,7 +143,7 @@ export class Maker {
   private readonly session: Session; private readonly bench: Bench; private readonly facts: Facts; private readonly o: MakeOptions;
   constructor(session: Session, bench: Bench, facts: Facts, o: MakeOptions = {}) {
     this.session = session; this.bench = bench; this.facts = facts; this.o = o;
-    this.state = { step: "thinking", round: 0, rounds: o.looks ?? 2, concept: null, says: "", code: "" };
+    this.state = { step: "researching", round: 0, rounds: o.looks ?? 2, concept: null, findings: null, looked: [], says: "", code: "" };
   }
   private report(p: Partial<Progress>) { Object.assign(this.state, p); this.o.onProgress?.({ ...this.state }); }
 
@@ -131,10 +151,20 @@ export class Maker {
     this.report({ step, says: "", code: "" });
     const answer = await this.session.say(parts, (s) => {
       const c = readConcept(s), a = s.indexOf("<theme>"), code = a >= 0 ? s.slice(a + 7) : s.includes("<edit>") ? s.slice(s.indexOf("<edit>")).replace(/<\/?(edit|old|new)>/g, "") : "";
-      const says = s.replace(/<concept>[\s\S]*?(<\/concept>|$)/, "").split(/<(?:theme|edit|done)/)[0].trim();
+      const says = s.replace(/<(concept|findings)>[\s\S]*?(<\/\1>|$)/g, "").split(/<(?:theme|edit|done)/)[0].trim();
       this.report({ step: code ? (step === "thinking" ? "writing" : step) : step, concept: c ?? this.state.concept, code: code.replace(/<\/theme>[\s\S]*$/, ""), says });
-    });
+    }, (look) => this.report({ looked: [...this.state.looked, look] }));
     return answer;
+  }
+
+  /** What the song is about, looked up on the web. Asked for a second time if it was not; after that the words have to do. */
+  private async research(): Promise<Findings | null> {
+    const parts: Part[] = [{ type: "text", text: `${dossier(this.facts)}\n\n${RESEARCH}` }];
+    if (this.facts.cover) parts.push({ type: "image", mime: this.facts.cover.mime, data: this.facts.cover.data });
+    for (let k = 0; ; k++) {
+      const answer = await this.say(k ? [{ type: "text", text: AGAIN }] : parts, "researching"), searched = this.state.looked.length, found = readFindings(answer, searched);
+      if (k || (found && searched)) { this.report({ findings: found }); return found; }
+    }
   }
 
   private shots(tried: Tried, at: { t: number; what: string }[], intro: string): Part[] {
@@ -145,9 +175,8 @@ export class Maker {
 
   /** From nothing to a theme. */
   async make(): Promise<string> {
-    const first: Part[] = [{ type: "text", text: dossier(this.facts) }];
-    if (this.facts.cover) first.push({ type: "image", mime: this.facts.cover.mime, data: this.facts.cover.data });
-    const answer = await this.say(first, "thinking"), got = applyAnswer("", answer);
+    await this.research();
+    const answer = await this.say([{ type: "text", text: MAKE }], "thinking"), got = applyAnswer("", answer);
     if (!got.source) throw new MakeError(answer.trim().slice(0, 400) || "no theme came back", "theme");
     const at = moments(this.facts);
     let good = await this.untilItRuns(got.source, got.wrong, at);
@@ -164,11 +193,11 @@ export class Maker {
   }
 
   /** A change the listener asks for, on a theme that exists. */
-  async change(source: string, wish: string): Promise<string> {
+  async change(source: string, wish: string, known?: Findings | null): Promise<string> {
     const at = moments(this.facts);
     this.report({ step: "looking" });
     const tried = await this.bench.try(source, at.map((x) => x.t));
-    const head: Part[] = [{ type: "text", text: `${dossier({ ...this.facts, wish: undefined })}\n\nThe player exists already. Its module:\n<theme>\n${source}</theme>` }];
+    const head: Part[] = [{ type: "text", text: `${dossier({ ...this.facts, wish: undefined })}${recall(known)}\n\nThe player exists already. Its module:\n<theme>\n${source}</theme>` }];
     if (this.facts.cover) head.push({ type: "image", mime: this.facts.cover.mime, data: this.facts.cover.data });
     const parts = [...head, ...this.shots(tried, at, "How it looks:"), { type: "text", text: `The listener asks for this change:\n<wish>\n${wish}\n</wish>\nMake it, and leave the rest as it is.${this.noted(tried)}` } as Part];
     const got = await this.improve({ source, tried }, parts, at);

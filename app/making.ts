@@ -1,4 +1,4 @@
-// A theme being made: the listener's own coding agent writes it, Orgel tries it out and shows the agent pictures of it,
+// A theme being made: the listener's own coding agent reads up on the song, writes it, Orgel tries it out and shows the agent pictures of it,
 // until it is good. It goes on beside the music; nobody has to watch.
 import type * as THREE from "three/webgpu";
 import { loadTheme } from "../stage/load.ts";
@@ -25,7 +25,7 @@ export function shrink(b: ImageBitmap, size = 640): string { const k = Math.min(
 export class Making {
   readonly since = Date.now(); readonly order: Order;
   progress: Progress | null = null; error = ""; limits: Limits | null = null; box: Box | null = null;
-  /** its newest picture (JPEG, base64) */
+  /** its newest picture (JPEG, base64); the cover until there is one */
   shot = "";
   private stopped = false; private most = 0;
   private talk: { close(): void } | null = null; private trial: StageBench | null = null;
@@ -37,7 +37,7 @@ export class Making {
   /** How far it is, 0..1. A guess that never goes back. */
   get share(): number {
     const p = this.progress, soft = (x: number) => 1 - Math.exp(-x);
-    const v = this.box ? 1 : !p || p.step === "thinking" ? 0.22 * soft(this.seconds / 45) : p.step === "writing" ? 0.24 + 0.36 * soft(this.lines / 260) : p.step === "trying" || p.step === "fixing" ? 0.62 : p.step === "looking" ? 0.66 + (0.28 * Math.max(0, p.round - 1)) / Math.max(1, p.rounds) + 0.1 * soft(this.lines / 200) : 0.97;
+    const v = this.box ? 1 : !p || p.step === "researching" ? 0.18 * soft(this.seconds / 70) : p.step === "thinking" ? 0.2 + 0.04 * soft((this.seconds - 60) / 60) : p.step === "writing" ? 0.24 + 0.36 * soft(this.lines / 260) : p.step === "trying" || p.step === "fixing" ? 0.62 : p.step === "looking" ? 0.66 + (0.28 * Math.max(0, p.round - 1)) / Math.max(1, p.rounds) + 0.1 * soft(this.lines / 200) : 0.97;
     return (this.most = Math.max(this.most, v));
   }
   stop() { this.stopped = true; this.talk?.close(); this.trial?.dispose(); }
@@ -48,6 +48,7 @@ export class Making {
     try {
       o.table ??= (await o.heard) ?? null;
       const song: Song = { ...o.song, parts: o.song.parts ?? (o.table?.sections.length ? o.table.sections : partsOf(o.song.lines, o.song.duration)) }, cover = await picture(o.cover);
+      if (cover) { this.shot = shrink(cover); this.changed(); }
       const trial = (this.trial = new StageBench(this.renderer, song, o.table, cover)), guide = await assets.text("guide.md");
       if (this.stopped) return null;
       const talk = await this.mac.agent!.open({ with: o.agent.id, system: guide, model: o.agent.id === "claude" ? "opus" : undefined, effort: o.fine ? "high" : "medium" });
@@ -55,13 +56,13 @@ export class Making {
       if (this.stopped) { talk.close(); return null; }
       const t = o.table, energy = t ? Array.from({ length: 60 }, (_, i) => t.energy[Math.min(t.n - 1, Math.floor(((i + 0.5) / 60) * t.n))] / 255) : undefined;
       const facts: Facts = { song, sections: song.parts!, bpm: t?.bpm ?? song.bpm ?? 0, hasSound: !!t, energy, cover: cover ? { mime: "image/jpeg", data: shrink(cover) } : null, colors: undefined, wish: o.wish };
-      const session = { say: async (parts: any, onText: any) => { const r = await talk.say(parts, onText); this.limits = r.limits ?? this.limits; return r.text; } };
+      const session = { say: async (parts: any, onText: any, onLook: any) => { const r = await talk.say(parts, onText, onLook); this.limits = r.limits ?? this.limits; return r.text; } };
       const maker = new Maker(session, trial, facts, {
         looks: o.changing ? undefined : o.fine ? 4 : 2,
         onProgress: (p) => { this.progress = p; this.changed(); },
         onTheme: (_, tried) => { this.shot = tried.shots[Math.floor(tried.shots.length * 0.7)]?.data ?? this.shot; this.changed(); },
       });
-      const source = await (o.changing ? maker.change(o.changing.theme.source, o.wish) : maker.make());
+      const source = await (o.changing ? maker.change(o.changing.theme.source, o.wish, o.changing.findings) : maker.make());
       if (this.stopped) return null;
       this.box = await this.keep(source, song, trial);
       return this.box;
@@ -74,7 +75,7 @@ export class Making {
   private async keep(source: string, song: Song, trial: StageBench): Promise<Box> {
     const o = this.order, theme = loadTheme(source), at = moments({ song, sections: song.parts! }), concept = this.progress?.concept;
     const best = (at.find((x) => x.what === "last chorus") ?? at.find((x) => x.what === "first chorus") ?? at[Math.floor(at.length / 2)])?.t ?? 10;
-    const b: Box = o.changing ?? { id: await freeId(this.mac, song), made: true, theme, name: "", note: "", song, own: true, clock: null, audio: o.audio, table: o.table, cover: o.cover, poster: "", box: [180, 60, 780, 500], best, wish: o.wish };
+    const b: Box = o.changing ?? { id: await freeId(this.mac, song), made: true, theme, name: "", note: "", song, own: true, clock: null, audio: o.audio, table: o.table, cover: o.cover, poster: "", box: [180, 60, 780, 500], best, wish: o.wish, findings: this.progress?.findings };
     b.theme = theme; b.name = theme.about.name || concept?.name || b.name || song.title; b.note = theme.about.note || concept?.idea || b.note;
     const p = await trial.portrait(source, b.best);
     if (p) { b.poster = p.url; b.box = p.box; }

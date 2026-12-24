@@ -1,6 +1,6 @@
 // What the page may use of this Mac (macos/page/host.ts is its side, app/services.ts the types):
 //
-//   agent   the listener's own coding agent, as they installed and signed in to it: it only answers in words (Agents.swift)
+//   agent   the listener's own coding agent, as they installed and signed in to it: it looks things up on the web and answers in words (Agents.swift)
 //   music   songs they pick, drop on the thing, or have in the Music app's folder (Songs.swift)
 //   now     what Spotify or Music plays, and play, pause, seek, next and previous there (NowPlaying.swift)
 //   files   one folder, in the Finder like any other
@@ -89,7 +89,7 @@ final class Services {
         case "agent.say":
             guard let n = m["session"] as? Int, let talk = talks[n] else { throw Failure("No such conversation") }
             guard let parts = m["parts"] as? [[String: Any]] else { throw Failure("Nothing to say") }
-            done(id, try await talk.say(parts) { [weak self] more in self?.part(id, "text", more) })
+            done(id, try await talk.say(parts, look: { [weak self] l in self?.part(id, "look", ["kind": l.kind, "what": l.what]) }) { [weak self] more in self?.part(id, "text", more) })
         case "agent.close":
             if let n = m["session"] as? Int { talks.removeValue(forKey: n)?.close() }
             done(id)

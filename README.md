@@ -22,7 +22,7 @@ It is an app for Macs with Apple silicon and macOS 14 or newer. There is no rele
 
 **Let the song choose.** Six example themes are included. When one of their songs comes on, Orgel puts its theme on by itself, fitted to your recording. At the next song without a theme, your player is back.
 
-**Have one made.** Press “Make one” under a song that has no theme. Say what it should look like, or leave that empty. The agent writes the code, Orgel runs it, the agent looks at pictures of it and improves it. That takes 3 to 15 minutes, and the music goes on meanwhile. A finished theme is a few plain files that you can open, change or delete (File → Show My Themes in the Finder).
+**Have one made.** Press “Make one” under a song that has no theme. Say what it should look like, or leave that empty. The agent first reads up on the song on the web: what it was written for, what its makers said, what the words mean. It writes the code, Orgel runs it, the agent looks at pictures of it and improves it. That takes 3 to 15 minutes, and the music goes on meanwhile. A finished theme is a few plain files that you can open, change or delete (File → Show My Themes in the Finder).
 
 Making themes needs one of these, installed and signed in on this Mac. Orgel works with these three and no others:
 
@@ -32,7 +32,7 @@ Making themes needs one of these, installed and signed in on this Mac. Orgel wor
 | [Codex](https://openai.com/codex) | `codex` |
 | [Antigravity](https://antigravity.google) | `agy` |
 
-Orgel only runs the program you installed, on your own plan, and never touches your account or keys. Without one, the players and the examples still work.
+Orgel only runs the program you installed, on your own plan, and never touches your account or keys. For a theme the agent gets the title, artist, lyrics, times and cover of that one song. It may search the web and read pages, and can do nothing else: no commands, no files. Without one, the players and the examples still work.
 
 ## The web page
 
@@ -65,7 +65,7 @@ npm run web -- --serve 8788               # the web page
 | Folder | |
 |---|---|
 | `stage/` | draws themes and players: their tools (`kit.ts`), marks that stay (`marks.ts`), type, sound analysis, timing, and what a player knows (`deck.ts`) |
-| `make/` | how an agent makes a theme: facts, trial, pictures, criticism, repair |
+| `make/` | how an agent makes a theme: facts, research on the web, trial, pictures, criticism, repair |
 | `assets/guide.md` | the manual the agent gets, also the one for writing a theme by hand |
 | `assets/players.md` | the manual for writing a player |
 | `assets/themes/`, `assets/players/` | the examples and the players, one JavaScript file each |

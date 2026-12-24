@@ -1,6 +1,7 @@
 // The core in the app: macos/App/Core.swift runs this script in a JavaScriptCore context of its own, without a page, and
 // gives it `native`. Swift calls the functions of `core`.
 import { App } from "./app.ts";
+import { errorText } from "../stage/load.ts";
 import type { AgentId, Host, Limits, Look, Said } from "./host.ts";
 
 declare const native: {
@@ -12,7 +13,7 @@ declare const native: {
 const send = (name: string, args: object = {}) => native.send(name, JSON.stringify(args));
 const call = <T,>(name: string, args: object = {}) => new Promise<T>((done, stop) => native.call(name, JSON.stringify(args), (error, value) => (error === null ? done(value === null ? (null as T) : JSON.parse(value)) : stop(new Error(error)))));
 
-const show = (a: unknown[]) => a.map((x) => (x instanceof Error ? (x.stack ?? x.message) : typeof x === "string" ? x : JSON.stringify(x))).join(" ");
+const show = (a: unknown[]) => a.map((x) => (x instanceof Error ? errorText(x) : typeof x === "string" ? x : JSON.stringify(x))).join(" ");
 (globalThis as any).console = Object.fromEntries(["log", "info", "debug", "warn", "error"].map((level) => [level, (...a: unknown[]) => send("log", { level, text: show(a) })]));
 
 let next = 1;

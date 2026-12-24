@@ -87,3 +87,6 @@ export function loadTheme(source: string): Loaded {
   const a = out.about ?? {};
   return { source, fn: out.fn, about: { player: a.player === true, name: String(a.name ?? "").slice(0, 60), note: String(a.note ?? "").slice(0, 240), palette: (Array.isArray(a.palette) ? a.palette : []).map(String).filter((c) => /^#[0-9a-f]{6}$/i.test(c)).slice(0, 6) } };
 }
+
+/** An error with what it says and where it was. (JavaScriptCore's `stack` has only the places in it, V8's has both.) */
+export const errorText = (e: unknown): string => { const { stack, message, name } = (e ?? {}) as Error; return !message ? String(e) : stack?.includes(message) ? stack : `${name ?? "Error"}: ${message}${stack ? `\n${stack}` : ""}`; };

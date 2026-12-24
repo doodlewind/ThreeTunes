@@ -19,7 +19,7 @@ if (behind) {
   const copy = join(out, basename(app));
   rmSync(copy, { recursive: true, force: true }); execFileSync("ditto", [app, copy]);
   execFileSync("plutil", ["-replace", "UIDesignRequiresCompatibility", "-bool", "YES", join(copy, "Contents/Info.plist")]);
-  execFileSync("codesign", ["--force", "--sign", "-", "--timestamp=none", copy], { stdio: "ignore" });
+  execFileSync("codesign", ["--force", "--sign", "-", "--timestamp=none", "--preserve-metadata=entitlements", copy], { stdio: "ignore" });
   app = copy;
 }
 
@@ -33,7 +33,7 @@ class Player extends Run<S> {
     const folder = join(out, part);
     if (!data) rmSync(folder, { recursive: true, force: true });
     mkdirSync(folder, { recursive: true });
-    super(app, folder, behind ? { THREERT_LOCKED: "1" } : {}, data);
+    super(app, folder, { THREERT_AGENTS: join(root, "tools/fixtures/agents"), ...(behind ? { THREERT_LOCKED: "1" } : {}) }, data);
     this.songs = join(folder, "music");
     if (!existsSync(this.songs)) music(this.songs, root);
   }
@@ -130,6 +130,23 @@ const known = "sha256:" + createHash("sha256").update(readFileSync(join(r.songs,
     r.do({ type: "look", page: "examples" }); await r.picture("library", "examples", 900);
     r.do({ type: "look", page: "players" }); await r.picture("library", "players");
     r.do({ type: "asks" }); await r.picture("library", "add", 900);
+    return r;
+  },
+  // A theme is made (by a stand-in), worn, changed back, and shared.
+  async make() {
+    const r = new Player("make"); await r.up(); await r.give(PAPER);
+    r.act("agents"); r.act("make", { song: r.song("Paper Lighthouse").id, wish: "a music box", agent: "claude" });
+    await r.open("make"); await r.until("it looks things up", (s) => s.making?.looked?.length, 15); await r.picture("make", "researching", 100);
+    let last = ""; const steps: string[] = [];
+    const s = await r.until("the theme", (s) => { if (s.making && s.making.step !== last) steps.push(last = s.making.step); if (s.making?.error) throw new Error(s.making.error); return s.songs[0].theme; }, 60);
+    console.log(`  ${steps.join(" → ")}`);
+    assert.match(s.songs[0].theme!, /^mine\//); assert.equal(s.songs[0].themeName, "Cylinder and Comb");
+    await r.shows(s.songs[0].theme!); await r.picture("make", "made", 800);
+    const at = join(r.folder, "data/My Themes", s.songs[0].theme!.slice(5)), files = ["poster.png", "song.print", "theme.js", "threert.json", "times.json"];
+    assert.deepEqual(files.filter((f) => !existsSync(join(at, f))), []);
+    cpSync(join(at, "poster.png"), join(r.folder, "poster.png"));
+    const { song } = JSON.parse(readFileSync(join(at, "threert.json"), "utf8")); assert.match(song.recordings[0].audio[0], /^sha256:/); assert.ok(song.box[2] - song.box[0] > 100);
+    await r.open("library"); r.do({ type: "look", page: "mine" }); await r.picture("library", "mine");
     return r;
   },
   // Every window once.

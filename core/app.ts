@@ -1,6 +1,7 @@
 // The app without its windows: what is in the list, what plays, which theme it wears and why, what is being made. The
 // windows (Swift) get it as State, part by part, and answer with acts; the stage (page/main.ts) draws and is told what
 // to open. Nothing in here knows AppKit or three.js, so all of it is tested without a Mac (test/core.test.ts).
+import { errorText } from "../stage/load.ts";
 import { Deck, type Offer, type Order, type Track } from "../stage/deck.ts";
 import { DEMO } from "../stage/demo.ts";
 import type { Song as StageSong } from "../stage/song.ts";
@@ -41,7 +42,7 @@ export class App {
   /** the turn for which the player is wanted in place of the theme, only this once */
   private peek = -1;
   private notice: { text: string; stop: () => void } | null = null;
-  private agents: Agent[] | null = null; private agentsAt = 0; private looking = false;
+  private agents: Agent[] | null = null; private agentsAt = 0; private looking: Promise<void> | null = null;
   private making: Making | null = null; private notes: Record<string, Note> = {};
   private trials = new Map<number, { tried: (t: Tried) => void; portrait: (p: any) => void }>(); private trialNo = 0;
   private memos: Record<string, Record<string, unknown>> = {}; private readonly works = new Map<string, Work>();
@@ -119,7 +120,7 @@ export class App {
       case "queue": return { items: this.queue.items, at: this.aside ? -1 : this.queue.at };
       case "shelf": return this.shelfState();
       case "now": return this.nowState();
-      case "agents": return { list: this.agents ?? [], looking: this.looking, asked: !!this.agents };
+      case "agents": return { list: this.agents ?? [], looking: !!this.looking, asked: !!this.agents };
       case "work": return [...this.works.values()];
       case "making": return this.makingState();
     }
@@ -327,11 +328,13 @@ export class App {
 
   // ---- Making
 
-  private async askAgents(force = false) {
-    if (this.looking || (!force && this.agents && this.host.now() - this.agentsAt < 600_000)) return;
-    this.looking = true; this.tell("agents");
-    try { this.agents = await this.host.agents.status(); this.agentsAt = this.host.now(); } catch { this.agents ??= []; }
-    this.looking = false; this.tell("agents"); this.sync();
+  /** (Who asks while somebody is looking already waits for the same answer.) */
+  private askAgents(force = false): Promise<void> {
+    if (this.looking) return this.looking;
+    if (!force && this.agents && this.host.now() - this.agentsAt < 600_000) return Promise.resolve();
+    this.looking = this.host.agents.status().then((l) => { this.agents = l; this.agentsAt = this.host.now(); }, () => { this.agents ??= []; }).then(() => { this.looking = null; this.tell("agents"); this.sync(); });
+    this.tell("agents");
+    return this.looking;
   }
   private bench = (song: StageSong, k: Known): Trial => {
     const n = ++this.trialNo, h = this.host, base = { n, song, table: k.table && h.url(k.table), cover: k.cover && h.url(k.cover) }; let closed = false;
@@ -504,7 +507,7 @@ export class App {
     };
     const f = acts[name];
     if (!f) return void console.warn(`There is no act ${name}`);
-    Promise.resolve().then(f).catch((e) => console.warn(`${name}: ${(e as Error).stack ?? e}`));
+    Promise.resolve().then(f).catch((e) => console.warn(`${name}: ${errorText(e)}`));
   }
   private playable(id: string) { const s = this.library.songs.get(id); return !!s && !s.locked && !s.lost; }
   private async again(s: Song) { this.rematch(); const k = await this.knowledge.learn(s); if (this.item.kind === "song" && this.item.song.id === s.id) { this.known = k; this.sync(); await this.dress(); void this.listen(s, k, this.turn); } this.rematch(); }

@@ -5,7 +5,7 @@ import { H, outline, Stage, W } from "../stage/stage.ts";
 import { onDesk } from "../stage/desk.ts";
 import { around } from "../stage/demo.ts";
 import { portrait, type Portrait } from "../stage/portrait.ts";
-import { loadTheme } from "../stage/load.ts";
+import { loadTheme, errorText } from "../stage/load.ts";
 import type { Analysis } from "../stage/analysis.ts";
 import type { Song } from "../stage/song.ts";
 import type { Tried } from "../make/maker.ts";
@@ -47,7 +47,7 @@ export class Trial {
           if (shelf) this.picture = await portrait(this.stage, this.picture?.box);
           if (this.complaints.length) break;
         }
-      } catch (e) { out.errors.push(String((e as Error).stack ?? e).slice(0, 1200)); }
+      } catch (e) { out.errors.push(errorText(e).slice(0, 1200)); }
       out.errors.push(...new Set(this.complaints));
       out.notes.push(...notes);
       this.stage?.close();

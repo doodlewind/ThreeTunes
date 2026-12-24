@@ -10,7 +10,7 @@
 import * as THREE from "three/webgpu";
 import { unpack, type Analysis } from "../stage/analysis.ts";
 import { Deck, type Host } from "../stage/deck.ts";
-import { loadTheme, type Loaded } from "../stage/load.ts";
+import { loadTheme, errorText, type Loaded } from "../stage/load.ts";
 import { sleeve } from "../stage/sleeve.ts";
 import type { Song } from "../stage/song.ts";
 import { Stage, type Play } from "../stage/stage.ts";
@@ -20,7 +20,7 @@ import { Trial } from "./trial.ts";
 
 interface Show { n: number; piece: string; source: string; song: Song; table: string | null; cover: string | null; sleeve?: boolean; clock: [number, number][] | null; player: boolean; memo: Record<string, any> | null; t: number; playing: boolean }
 const rt = (globalThis as any).ThreeRT, widget = rt.widget, say = (m: object) => rt.host.post(m);
-const why = (e: unknown) => String((e as Error)?.stack ?? e).slice(0, 900);
+const why = (e: unknown) => errorText(e).slice(0, 900);
 
 const canvas = document.body.appendChild(document.createElement("canvas"));
 const renderer = new THREE.WebGPURenderer({ canvas, antialias: false, alpha: true });

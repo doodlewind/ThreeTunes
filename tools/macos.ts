@@ -42,7 +42,7 @@ const done = macApp({
   sources: readdirSync(join(root, "macos/App"), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".swift")).map((f) => join(root, "macos/App", f)),
   frameworks: ["AVFoundation", "CryptoKit", "MediaPlayer", "SwiftUI"],
   resources: { app: page.out, page: at("page"), core: at("core"), licenses: at("licenses"), themes: join(root, "themes"), players: join(root, "players"), assets: join(root, "assets"), "widget.host.json": join(engine, "hosts/macos-widget/threert.host.json") },
-  identity: release ? who : undefined, entitlements: release ? join(root, "macos/App.entitlements") : undefined,
+  identity: release ? who : undefined,
   plist: {
     LSApplicationCategoryType: "public.app-category.music",
     NSAppleMusicUsageDescription: "To play songs that lie in the Music app's folder.", NSDesktopFolderUsageDescription: "To play songs you keep there.", NSDocumentsFolderUsageDescription: "To play songs you keep there.", NSDownloadsFolderUsageDescription: "To play songs you keep there.",

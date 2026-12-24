@@ -1,4 +1,4 @@
-// The coding agents that make themes (the page asks for them through Services.swift `agent`): Claude
+// The coding agents that make themes (the core asks for them, Core.swift): Claude
 // Code, Codex and Antigravity, as the person installed them and signed in to them. Each conversation is a process of
 // theirs in an empty folder of its own, that may search the web and read pages there, and answers in words: a theme begins
 // with finding out about its song. Commands, files and everything else are off or refused. This app never
@@ -55,7 +55,7 @@ enum Agents {
         var env = await shell.value
         for k in kind.marks { env[k] = nil }
         let home = NSHomeDirectory(), extra = ["\(home)/.local/bin", "\(home)/.claude/local", "\(home)/.bun/bin", "/opt/homebrew/bin", "/usr/local/bin"]
-        let paths = (env["PATH"] ?? "").split(separator: ":").map(String.init) + extra
+        let paths = (Hooks.testing ? Hooks.env["THREERT_AGENTS"].map { [$0] } ?? [] : []) + (env["PATH"] ?? "").split(separator: ":").map(String.init) + extra
         guard let path = paths.map({ $0 + "/" + kind.rawValue }).first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else { return .missing }
         // some of them are scripts that look for `node` themselves
         env["PATH"] = paths.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: ":")

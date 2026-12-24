@@ -1,0 +1,20 @@
+#!/usr/bin/env node
+// Stands in for Claude Code when the app is tried by script (tools/try.ts, THREERT_AGENTS): speaks its stream-json, knows
+// one theme, and uses nobody's plan. The first version of the theme has a mistake in it, to be repaired.
+import { readFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+import { join } from "node:path";
+const args = process.argv.slice(2), say = (o) => process.stdout.write(JSON.stringify(o) + "\n");
+if (args[0] === "--version") { console.log("0.0.1 (stand-in)"); process.exit(0); }
+if (args[0] === "auth") { console.log('{"loggedIn":true}'); process.exit(0); }
+const theme = readFileSync(join(import.meta.dirname, "../trial.js"), "utf8");
+let turn = 0;
+createInterface({ input: process.stdin }).on("line", async (line) => {
+  const parts = JSON.parse(line).message.content, asked = parts.filter((p) => p.type === "text").map((p) => p.text).join("\n"), n = ++turn;
+  if (n === 1) for (const query of ["Paper Lighthouse song background", "Nora Vale interview"]) { say({ type: "assistant", message: { content: [{ type: "tool_use", input: { query } }] } }); await new Promise((r) => setTimeout(r, 250)); }
+  const answer = n === 1 ? '<findings>{"song":"A tune for a music box","background":"Written to try this app","heart":"small and exact","sources":[{"title":"Nowhere","url":"https://example.com/"}]}</findings>'
+    : n === 2 ? `<concept>{"name":"Cylinder and Comb","idea":"A brass cylinder turns toward a steel comb.","palette":["#c9953b","#4a2c0e","#262c33"]}</concept>\n<theme>\n${theme.replace("export default function", "missing();\nexport default function")}\n</theme>`
+    : /missing/.test(asked) ? "<edit><old>missing();\n</old><new></new></edit>" : parts.some((p) => p.type === "image") ? "It holds together. <done/>" : `No pictures came: ${asked.slice(0, 300)}`;
+  for (let i = 0; i < answer.length; i += 400) { say({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: answer.slice(i, i + 400) } } }); if (i % 4000 === 0) await new Promise((r) => setTimeout(r, 20)); }
+  say({ type: "result", subtype: "success", result: answer, usage: { output_tokens: Math.round(answer.length / 4) } });
+});

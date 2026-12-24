@@ -3,6 +3,7 @@
 //
 //   {"type":"act","name":"play","args":{…}}      {"type":"window","name":"library"}      {"type":"page","message":{…}}
 //   {"type":"snap","window":"library","to":"/…/a.png"}      {"type":"look","page":"next"}      {"type":"strip","on":true}      {"type":"tab","window":"settings","at":1}
+//   THREERT_AGENTS=<folder>   agents that stand in for the real ones (tools/fixtures/agents)
 import AppKit
 import SwiftUI
 

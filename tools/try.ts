@@ -10,6 +10,7 @@ import { music } from "./fixtures/music.ts";
 const root = join(import.meta.dirname, ".."), argv = process.argv.slice(2), opt = (n: string, d: string) => { const i = argv.indexOf("--" + n); return i < 0 ? d : argv[i + 1]; };
 const name = JSON.parse(readFileSync(join(root, "threert.json"), "utf8")).name as string, app = opt("app", join(root, `.build/${name}.app`)), out = opt("out", "/tmp/orgel-try");
 mkdirSync(out, { recursive: true });
+const examples = JSON.parse(readFileSync(join(root, "assets/themes/index.json"), "utf8")).length as number;
 const songs = music(join(out, "music"), root), rest = (ms: number) => new Promise((f) => setTimeout(f, ms));
 const idle = () => +execFileSync("ioreg", ["-c", "IOHIDSystem"], { encoding: "utf8" }).match(/"HIDIdleTime" = (\d+)/)![1] / 1e9;
 /** Behind the lock screen WebKit draws nothing, and the app's forms are WebKit's. */
@@ -111,7 +112,7 @@ const PARTS: Record<string, { song?: string; after?: string; /** only when it is
     await r.until("the player", fits(null)); r.give(PAPER, SEAT); await r.until("the song", plays("Paper Lighthouse"));
     for (const [i, id] of [[1, "lagoon"], [2, "mercury"]] as const) { await r.click("themes"); await r.click(`choose:${i}`); await r.until("the player in the room", (s) => s.page.up); await r.click("use"); await r.until(id, (s) => s.page.skin === id && fits(null)(s)); await r.shot(id, 2200); }
   } },
-  room: { f: async (r) => { await r.until("the player", fits(null)); await r.click("themes"); await r.until("the room", (s) => s.page.up); await r.shot("player", 900); for (const i of [3, 4, 5, 6, 7, 8]) { await r.click(`choose:${i}`); await r.until("the theme", (s) => s.page.up); await r.shot(`theme-${i}`, 1600); } } },
+  room: { f: async (r) => { await r.until("the player", fits(null)); await r.click("themes"); await r.until("the room", (s) => s.page.up); await r.shot("player", 900); for (let i = 3; i < 3 + examples; i++) { await r.click(`choose:${i}`); await r.until("the theme", (s) => s.page.up); await r.shot(`theme-${i}`, 1600); } } },
 };
 const names = argv.filter((a) => a in PARTS), wait = +opt("wait", "0"), until = Date.now() + wait * 1000;
 let wrong = 0;

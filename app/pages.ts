@@ -29,6 +29,10 @@ export function inRoom([x0, y0, x1, y1]: Box["box"]): Rect {
 const STEP = 92, GAP = 24, ROW = 872;
 export const railEnd = (l: Piece[]) => Math.max(0, (l.length + 1) * STEP + GAP - ROW);
 export const railTo = (l: Piece[], i: number) => Math.max(0, Math.min(railEnd(l), i * STEP + (l[i]?.box ? GAP : 0) - 300));
+/** Moves the row no further than it takes to see this one and a neighbour on either side. */
+export const railShow = (l: Piece[], i: number, rail: number) => { const x = i * STEP + (l[i]?.box ? GAP : 0); return Math.max(0, Math.min(railEnd(l), Math.max(x + 2 * STEP - ROW, Math.min(x - STEP, rail)))); };
+/** The row fades out on a side where it goes on. */
+export const railFade = (l: Piece[], rail: number) => `--l:${rail > 1 ? 56 : 0}px;--r:${rail < railEnd(l) - 1 ? 56 : 0}px`;
 export function roomPage(o: { list: Piece[]; chosen: number; rail: number; up: boolean; using: string; mac: boolean; agents: boolean; removing: boolean; can: "play" | "try" | "none"; closes: boolean }): string {
   const p = o.list[o.chosen];
   if (!p) return `<section>${bar(T.back, o.closes)}</section>`;
@@ -38,7 +42,7 @@ export function roomPage(o: { list: Piece[]; chosen: number; rail: number; up: b
       <div class="acts">${b ? (o.can === "none" ? `<span class="dim small">${T.notInList}</span>` : `<button class="go" data-act="wear">${o.can === "play" ? T.play : T.tryIt}</button>`) : o.using === p.skin!.id ? `<button class="soft" data-act="use">${T.inUse}</button>` : `<button class="go" data-act="use">${T.useThis}</button>`}${b?.made && o.agents && o.can === "play" ? `<button class="soft" data-act="change-this">${T.change}</button>` : ""}</div>
       ${b?.made ? `<div class="acts more"><button data-act="reveal">${T.reveal}</button><button data-act="remove">${o.removing ? T.removeSure : T.remove}</button></div>` : ""}</div>
     <img class="veil${o.up ? " up" : ""}" src="${t.poster}" style="left:${px(h.x + (h.w * t.box[0]) / 960)};top:${px(h.y + (h.h * t.box[1]) / 540)};width:${px((h.w * (t.box[2] - t.box[0])) / 960)};height:${px((h.h * (t.box[3] - t.box[1])) / 540)}">
-    <div class="rail"><div class="track" style="transform:translateX(${-o.rail}px)">
+    <div class="rail" style="${railFade(o.list, o.rail)}"><div class="track" style="transform:translateX(${-o.rail}px)">
       ${o.list.map((x, i) => { const y = thing(x); return `<button class="tile${i === o.chosen ? " on" : ""}${x.box && !o.list[i - 1]?.box ? " first" : ""}" data-act="choose" data-i="${i}"><i style="background:${backdrop(y.theme.about.palette)}"><img src="${y.poster}"></i><b>${esc(x.box ? x.box.song.title : y.name)}</b></button>`; }).join("")}
       ${o.mac ? `<button class="tile new" data-act="songs"><i>＋</i><b>${T.addSongs}</b></button>` : ""}
     </div></div></section>`;

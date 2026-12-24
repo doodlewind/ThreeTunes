@@ -18,7 +18,7 @@ import { Making, picture, shrink } from "./making.ts";
 import { Queue, type Item } from "./queue.ts";
 import { app, type Agent, type AgentId, type Limits, type Mac, type MacFile, type Playing } from "./services.ts";
 import { context, equalise, loudness, Following, Recording, type Sound } from "./sound.ts";
-import { changePane, inRoom, listPane, making as told, makePane, MINE, mineRows, needPane, railEnd, railTo, ready, roomPage, rows, songsPage, stepOf, themeTags, theirRows, THEIRS, thing, watchPane, type Piece } from "./pages.ts";
+import { changePane, inRoom, listPane, making as told, makePane, MINE, mineRows, needPane, railEnd, railFade, railShow, railTo, ready, roomPage, rows, songsPage, stepOf, themeTags, theirRows, THEIRS, thing, watchPane, type Piece } from "./pages.ts";
 import { T } from "./words.ts";
 import { Shape, SIZES, widget, type Rect } from "./widget.ts";
 import { FLOOR, MIDDLE, PANEL, Room } from "./room.ts";
@@ -447,7 +447,7 @@ async function preview(p: Piece | undefined) {
   const r = await show(t.theme, p.box ? p.box.song : { ...DEMO, title: d.track!.title, artist: d.track!.artist }, p.box ? { table: p.box.table ?? tune?.table, cover: p.box.cover, clock: p.box.clock, at } : { table: tune?.table, cover: SLEEVE, deck: d, memo: {}, at });
   if (r === "ok" && view === "room") { previewing = true; ui.querySelector(".veil")?.classList.add("up"); }
 }
-function choose(i: number) { const l = pieces(); chosen = Math.max(0, Math.min(l.length - 1, i)); removing = false; previewing = false; render(); void preview(l[chosen]); }
+function choose(i: number) { const l = pieces(); chosen = Math.max(0, Math.min(l.length - 1, i)); rail = railShow(l, chosen, rail); removing = false; previewing = false; render(); void preview(l[chosen]); }
 function go(v: View) {
   const from = view;
   view = v; pane = ""; removing = false; previewing = false;
@@ -550,7 +550,7 @@ function list(name: string) {
 addEventListener("wheel", (e) => {
   const at = (e.target as HTMLElement)?.closest?.<HTMLElement>("[data-list]")?.dataset.list ?? (view === "songs" ? (e.clientX * (960 / innerWidth) < 480 ? "mine" : "theirs") : pane === "list" ? "slip" : "");
   if (at) { scrolls[at] += e.deltaY; list(at); }
-  else if (view === "room") { rail = Math.max(0, Math.min(railEnd(pieces()), rail + e.deltaY + e.deltaX)); const t = ui.querySelector<HTMLElement>(".track"); if (t) t.style.transform = `translateX(${-rail}px)`; }
+  else if (view === "room") { const l = pieces(), t = ui.querySelector<HTMLElement>(".track"); rail = Math.max(0, Math.min(railEnd(l), rail + e.deltaY + e.deltaX)); if (t) { t.style.transform = `translateX(${-rail}px)`; t.parentElement!.style.cssText = railFade(l, rail); } }
   else if (view === "player" && !worn) { const r = stage.play?.kit.controls_.rows; if (r) goal = Math.max(0, Math.min(lowest(), goal + e.deltaY / r.row)); }
 });
 addEventListener("keydown", (e) => {
@@ -558,7 +558,7 @@ addEventListener("keydown", (e) => {
   const side = e.code === "ArrowLeft" ? -1 : e.code === "ArrowRight" ? 1 : 0, up = e.code === "ArrowUp" ? 1 : e.code === "ArrowDown" ? -1 : 0;
   if (e.code === "Escape") { if (pane) acts["shut-pane"](ui); else if (view !== "player") go("player"); }
   else if (e.code === "Space") { e.preventDefault?.(); if (!e.repeat) toggle(); }
-  else if (view === "room" && side) { choose(chosen + side); rail = railTo(pieces(), chosen); render(); }
+  else if (view === "room" && side) { choose(chosen + side); }
   else if (view === "room" && e.code === "Enter") main();
   else if (view === "player" && side && sound) { sound.seek(sound.time() + side * 5); awake(); }
   else if (view === "player" && up) host.slide("volume", Math.max(0, Math.min(1, deck.volume + up * 0.05)));

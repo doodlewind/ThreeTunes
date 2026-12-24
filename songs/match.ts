@@ -7,7 +7,7 @@
 //        and then the same song by title and artist, whatever recording it is
 //
 // Among themes that fit equally well: one made here, then the collections in the listener's order, then the examples.
-import { sameTitle } from "../stage/warp.ts";
+import { titleKey } from "../stage/warp.ts";
 import { key } from "../stage/song.ts";
 import type { SongFacts } from "./format.ts";
 
@@ -38,41 +38,51 @@ export const holds = (c: { is: string } | { contains: string }, value: string) =
 export const fits = (w: When, s: Wanted) => FIELDS.some((f) => w[f]) && FIELDS.every((f) => !w[f] || holds(w[f]!, s[f]));
 
 const sameArtist = (artist: string, s: SongFacts) => { const a = key(artist); return !a || [s.artist, ...(s.also?.artists ?? [])].some((x) => { const b = key(x); return !!b && (a.includes(b) || b.includes(a)); }); };
-export function sameSong(w: Pick<Wanted, "title" | "artist" | "duration">, s: SongFacts): boolean {
-  if (![s.title, ...(s.also?.titles ?? [])].some((t) => sameTitle(t, w.title))) return false;
-  // a file that names no artist has to be as long as the song
-  return key(w.artist) ? sameArtist(w.artist, s) : Math.abs(w.duration - s.duration) < 8;
-}
 const lengths = (s: SongFacts) => [s.duration, ...(s.recordings ?? []).map((r) => r.duration)];
 const off = (d: number, s: SongFacts) => (d ? Math.min(...lengths(s).map((x) => Math.abs(x - d))) : 0);
 
-/** The themes that fit by themselves, the best first. */
-export function candidates(w: Wanted, all: Offered[]): { id: string; why: Why; offset?: number }[] {
-  const grade = (o: Offered): [number, Why] | null => {
-    const s = o.song;
-    if (w.audio && s.recordings?.some((r) => r.audio?.includes(w.audio!))) return [0, "file"];
-    if (w.prints && o.id in w.prints) return [1, "print"];
-    if (w.isrc && s.isrc?.includes(w.isrc) && off(w.duration, s) < 4) return [1, "isrc"];
-    return sameSong(w, s) ? [2, "name"] : null;
-  };
-  return all.flatMap((o) => { const g = grade(o); return g ? [{ o, g: g[0], why: g[1], off: off(w.duration, o.song) }] : []; })
-    .sort((a, b) => a.g - b.g || a.o.rank - b.o.rank || a.off - b.off)
-    .map(({ o, why }) => ({ id: o.id, why, ...(w.prints && o.id in w.prints ? { offset: w.prints[o.id] } : {}) }));
+/** The themes, found by what a song has. Made once for a set of them; a library of thousands asks it song by song. */
+export class Themes {
+  readonly all: Map<string, Offered>;
+  private readonly audio = new Map<string, Offered[]>(); private readonly isrc = new Map<string, Offered[]>(); private readonly title = new Map<string, Offered[]>();
+  constructor(list: Offered[]) {
+    this.all = new Map(list.map((o) => [o.id, o]));
+    const put = (m: Map<string, Offered[]>, k: string, o: Offered) => { const l = m.get(k); if (!l) m.set(k, [o]); else if (!l.includes(o)) l.push(o); };
+    for (const o of list) {
+      for (const r of o.song.recordings ?? []) for (const a of r.audio ?? []) put(this.audio, a, o);
+      for (const i of o.song.isrc ?? []) put(this.isrc, i, o);
+      for (const t of [o.song.title, ...(o.song.also?.titles ?? [])]) put(this.title, titleKey(t), o);
+    }
+  }
+  /** A theme names the hash of a file about this long: worth reading the whole file for. */
+  hashed(duration: number) { for (const o of this.all.values()) for (const r of o.song.recordings ?? []) if (Math.abs(r.duration - duration) < 1.5 && r.audio?.some((a) => a.startsWith("sha256:"))) return true; return false; }
+
+  /** The ones that fit by themselves, the best first. */
+  candidates(w: Wanted): { id: string; why: Why; offset?: number }[] {
+    const got = new Map<string, { o: Offered; g: number; why: Why }>(), take = (o: Offered | undefined, g: number, why: Why) => { if (o && (got.get(o.id)?.g ?? 9) > g) got.set(o.id, { o, g, why }); };
+    if (w.audio) this.audio.get(w.audio)?.forEach((o) => take(o, 0, "file"));
+    for (const id of Object.keys(w.prints ?? {})) take(this.all.get(id), 1, "print");
+    if (w.isrc) this.isrc.get(w.isrc)?.forEach((o) => { if (off(w.duration, o.song) < 4) take(o, 1, "isrc"); });
+    // (a file that names no artist has to be as long as the song)
+    for (const o of this.title.get(titleKey(w.title)) ?? []) if (key(w.artist) ? sameArtist(w.artist, o.song) : off(w.duration, o.song) < 8) take(o, 2, "name");
+    return [...got.values()].sort((a, b) => a.g - b.g || a.o.rank - b.o.rank || off(w.duration, a.o.song) - off(w.duration, b.o.song))
+      .map(({ o, why }) => ({ id: o.id, why, ...(w.prints && o.id in w.prints ? { offset: w.prints[o.id] } : {}) }));
+  }
 }
 
-export function match(w: Wanted, all: Offered[], m: Matching): Match {
+export function match(w: Wanted, themes: Themes, m: Matching): Match {
   const use = (u: Use, why: Why, rule?: number): Match | null => {
     const more = rule === undefined ? {} : { rule };
     if (u === "player") return { theme: null, why, ...more };
     if (u.startsWith("player:")) return { theme: null, player: u.slice(7), why, ...more };
     // (a theme that is gone: as if nobody had named it)
-    return all.some((o) => o.id === u) ? { theme: u, why, ...more, ...(w.prints && u in w.prints ? { offset: w.prints[u] } : {}) } : null;
+    return themes.all.has(u) ? { theme: u, why, ...more, ...(w.prints && u in w.prints ? { offset: w.prints[u] } : {}) } : null;
   };
   const own = m.songs[w.id], first = own && use(own, "chosen");
   if (first) return first;
   for (const [i, r] of m.rules.entries()) if (!r.off && fits(r.when, w)) { const u = use(r.use, "rule", i); if (u) return u; }
   if (m.automatic !== "off") {
-    const c = candidates(w, all).find((x) => m.automatic === "any" || x.why !== "name");
+    const c = themes.candidates(w).find((x) => m.automatic === "any" || x.why !== "name");
     if (c) return { theme: c.id, why: c.why, ...(c.offset === undefined ? {} : { offset: c.offset }) };
   }
   return { theme: null, why: null };

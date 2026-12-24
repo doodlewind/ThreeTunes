@@ -4,5 +4,5 @@
     "types": ["node", "@webgpu/types"], "strict": true, "noUncheckedIndexedAccess": false, "noEmit": true, "allowImportingTsExtensions": true,
     "skipLibCheck": true, "resolveJsonModule": true, "allowJs": true, "checkJs": false
   },
-  "include": ["app", "stage", "make", "web", "tools", "test", "macos/page", "assets"]
+  "include": ["core", "songs", "page", "stage", "make", "web", "tools", "test", "assets", "themes", "players"]
 }

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { isSong, readCollection, readProject, readTimes, type SongFacts } from "../songs/format.ts";
 import { fromName, isrcOf, readFacts, type Source } from "../songs/file.ts";
-import { candidates, match, MATCHING, readMatching, type Offered, type Wanted } from "../songs/match.ts";
+import { match, MATCHING, readMatching, Themes, type Wanted } from "../songs/match.ts";
 import { compare, packPrint, print, STEP, unpackPrint } from "../songs/print.ts";
 
 const root = join(import.meta.dirname, ".."), json = (p: string) => JSON.parse(readFileSync(join(root, p), "utf8"));
@@ -44,11 +44,11 @@ test("a project that cannot be used says why", () => {
 
 const song = (o: Partial<SongFacts> & { title: string; artist: string }): SongFacts => ({ format: 1, duration: 200, times: "times.json", ...o });
 const want = (o: Partial<Wanted>): Wanted => ({ id: "s", title: "", artist: "", album: "", duration: 200, file: "", folder: "", ...o });
-const all: Offered[] = [
+const all = new Themes([
   { id: "mine/a", rank: 0, song: song({ title: "Harbour", artist: "Nora Vale" }) },
   { id: "github:o/r/h", rank: 1, song: song({ title: "Harbour", artist: "Nora Vale", duration: 231, isrc: ["GBAAA2000001"], recordings: [{ name: "Live", duration: 231, audio: ["flac-md5:" + "a".repeat(32)] }] }) },
   { id: "examples/m", rank: 2, song: song({ title: "港", artist: "みなと写真館", also: { titles: ["Minato"], artists: ["Minato Photo Studio"] } }) },
-];
+]);
 test("a theme by the sound, by ISRC, by name", () => {
   const m = (o: Partial<Wanted>, x = {}) => { const r = match(want(o), all, { ...MATCHING, ...x }); return [r.theme, r.why]; };
   assert.deepEqual(m({ title: "Harbour", artist: "Nora Vale" }), ["mine/a", "name"]);
@@ -61,7 +61,7 @@ test("a theme by the sound, by ISRC, by name", () => {
   assert.deepEqual([m({ title: "Harbour", duration: 202 }), m({ title: "Harbour", duration: 300 })], [["mine/a", "name"], [null, null]]);
   assert.deepEqual(m({ title: "Harbour", artist: "Nora Vale" }, { automatic: "same" }), [null, null]);
   assert.deepEqual(m({ title: "track", audio: "flac-md5:" + "a".repeat(32) }, { automatic: "off" }), [null, null]);
-  assert.deepEqual(candidates(want({ title: "Harbour", artist: "Nora Vale", duration: 231 }), all).map((c) => c.id), ["mine/a", "github:o/r/h"]);
+  assert.deepEqual(all.candidates(want({ title: "Harbour", artist: "Nora Vale", duration: 231 })).map((c) => c.id), ["mine/a", "github:o/r/h"]);
   assert.equal(match(want({ prints: { "examples/m": 1.5 } }), all, MATCHING).offset, 1.5);
 });
 test("what the listener says comes first: the one song, then the rules from the top", () => {

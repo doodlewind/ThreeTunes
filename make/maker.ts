@@ -41,7 +41,7 @@ export function dossier(f: Facts): string {
   const rows = [
     `Title: ${song.title}`, `Artist: ${song.artist || "unknown"}`, song.album && `Album: ${song.album}`,
     `Length: ${stamp(song.duration)} (${song.duration.toFixed(1)} s)`, f.bpm ? `Tempo: ${f.bpm.toFixed(1)} BPM` : "",
-    f.hasSound ? "The recording is on this computer: m carries its real beats, spectrum and loudness." : "The recording plays in a streaming app: m only moves gently, and the sections below are guessed from the lyrics.",
+    f.hasSound ? "m carries its real beats, spectrum and loudness." : "The recording could not be listened to beforehand: the sections below are guessed from the lyrics.",
     f.colors?.length ? `Colours of the cover (a hint, not an order): ${f.colors.join(" ")}` : "",
   ].filter(Boolean);
   const parts = f.sections.map((s) => `${s.start.toFixed(1)}–${s.end.toFixed(1)} ${s.kind} (energy ${s.energy.toFixed(2)})`).join("\n");

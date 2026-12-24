@@ -47,8 +47,7 @@ function bend(song: Song, clock: Warp, duration: number) {
   return { song: { ...song, duration, lines }, clock };
 }
 
-/** Whether two titles name one song: "Lemon" and "Lemon (Live)" do, for people who look for it. */
-export function sameTitle(a: string, b: string): boolean {
-  const cut = (s: string) => key(s.replace(/[(（\[【].*?[)）\]】]/g, " ").replace(/\s[-–—~～].*$/, "").replace(/\bfeat\.?.*$/i, "")) || key(s);
-  return cut(a) === cut(b);
-}
+/** What is left of a title without versions and guests: "Lemon (Live)" and "lemon - Remastered 2019" are "lemon". */
+export const titleKey = (s: string): string => key(s.replace(/[(（\[【].*?[)）\]】]/g, " ").replace(/\s[-–—~～].*$/, "").replace(/\bfeat\.?.*$/i, "")) || key(s);
+/** Whether two titles name one song, for people who look for it. */
+export const sameTitle = (a: string, b: string): boolean => titleKey(a) === titleKey(b);

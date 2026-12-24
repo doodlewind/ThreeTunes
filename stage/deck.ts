@@ -20,8 +20,6 @@ export class Deck {
   at = -1;
   /** the first row the list shows, in rows, not always whole: it glides */
   scroll = 0;
-  /** where the sound is: here, or in an app that is only followed (its list and equaliser are not ours) */
-  source: "here" | "Spotify" | "Music" = "here";
   shuffle = false; repeat: Repeat = "all";
   volume = 0.9; muted = false;
   /** -1..1 for each of HERTZ (12 dB); `eqOn`: whether it is in the way of the sound */

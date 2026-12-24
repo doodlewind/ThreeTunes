@@ -13,8 +13,8 @@ import { Deck, type Area, type Button, type Rows, type Slider } from "./deck.ts"
 
 export const W = 960, H = 540;
 
-export type Layer = THREE.Scene & { camera: THREE.Camera; flat: boolean };
-export interface LayerOptions { fov?: number; at?: [number, number, number]; look?: [number, number, number]; near?: number; far?: number }
+export type Layer = THREE.Scene & { camera: THREE.Camera; flat: boolean; /** the eye getting used to the dark (post's exposure) changes nothing here */ steady: boolean };
+export interface LayerOptions { fov?: number; at?: [number, number, number]; look?: [number, number, number]; near?: number; far?: number; steady?: boolean }
 export type Uniform = number | number[] | string | THREE.Color;
 export interface ShadeOptions {
   uniforms?: Record<string, Uniform>; textures?: Record<string, THREE.Texture>;
@@ -28,7 +28,7 @@ export interface Particle {
 }
 export interface LyricState { i: number; n: number; enter: number; sung: number; leave: number; age: number; seed: number; line: Line; m: Moment; text: Text }
 export interface LyricOptions extends TextOptions { lead?: number; tail?: number; hold?: number; place?: (text: Text, line: Line, m: Moment) => void }
-export interface Post { bloom?: number | [strength: number, radius?: number, threshold?: number]; grain?: number; shadow?: number }
+export interface Post { bloom?: number | [strength: number, radius?: number, threshold?: number]; grain?: number; shadow?: number; /** how far the eye is open: light in the layers with a lens, times this */ exposure?: number; /** 0: what is brighter than white is cut off; up to 1: it is bent into the room below (film.ts) */ film?: number }
 export interface Controls {
   play?: Area;
   seek?: Seek;
@@ -83,7 +83,7 @@ export class Kit {
   /** @internal */ readonly lights: Light[] = [];
   /** @internal */ readonly layers: Layer[] = [];
   /** @internal */ readonly texts = new Set<Text>();
-  /** @internal */ post_: Required<Post> & { bloom: [number, number, number] } = { bloom: [0, 0.4, 0.75], grain: 0, shadow: 0.4 };
+  /** @internal */ post_: Required<Post> & { bloom: [number, number, number] } = { bloom: [0, 0.4, 0.75], grain: 0, shadow: 0.4, exposure: 1, film: 0 };
   /** @internal */ controls_: Controls = {};
   private readonly tick: ((m: Moment) => void)[] = [];
   private readonly trash = new Set<{ dispose(): void }>();
@@ -110,7 +110,7 @@ export class Kit {
   /** A layer. Flat (stage pixels, middle origin, y up) unless it gets a lens: `{ fov: 40, at: [0, 0, 900] }`. */
   layer(o: LayerOptions = {}): Layer {
     const scene = new THREE.Scene() as Layer;
-    scene.flat = !o.fov;
+    scene.flat = !o.fov; scene.steady = o.steady ?? scene.flat;
     if (o.fov) {
       const c = new THREE.PerspectiveCamera(o.fov, W / H, o.near ?? 0.1, o.far ?? 5000);
       c.position.set(...(o.at ?? [0, 0, H / 2 / Math.tan((o.fov * Math.PI) / 360)])); c.lookAt(...(o.look ?? [0, 0, 0]));
@@ -288,8 +288,9 @@ export class Kit {
     return { mesh, list };
   }
 
-  /** Over the whole picture. Each value 0..1. */
+  /** Over the whole picture. Each value 0..1, but exposure, which is 1 when nothing is changed. */
   post(o: Post) {
+    for (const k of ["exposure", "film"] as const) if (o[k] !== undefined && !Number.isFinite(o[k])) throw new Error(`kit.post: ${k} is ${o[k]}`);
     const b = o.bloom;
     this.post_ = { ...this.post_, ...o, bloom: b === undefined ? this.post_.bloom : typeof b === "number" ? [b, 0.4, 0.75] : [b[0], b[1] ?? 0.4, b[2] ?? 0.75] };
   }

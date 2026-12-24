@@ -2,7 +2,9 @@
 import * as THREE from "three/webgpu";
 import { Stage } from "../stage/stage.ts";
 import { Light, type LightOptions } from "../stage/light.ts";
+import { FILM } from "../stage/film.ts";
 import { loadTheme } from "../stage/load.ts";
+import type { Post } from "../stage/kit.ts";
 import { onDesk } from "../stage/desk.ts";
 import { DEMO } from "../stage/demo.ts";
 
@@ -20,7 +22,7 @@ const begun = (async () => {
 const queue = () => (renderer.backend as any).device.queue as GPUQueue, rest = (ms: number) => new Promise((f) => setTimeout(f, ms));
 
 /** A theme as it would run, about 60 frames a second; pictures at these seconds after it was opened. Then other settings of its lamps. */
-G.film = async (source: string, times: number[], looks: { look: Record<string, number>; at: number; eye?: unknown }[], options: object, w: number, h: number) => {
+G.film = async (source: string, times: number[], looks: { look: Record<string, number>; at: number; eye?: unknown; post?: Post }[], options: object, w: number, h: number) => {
   await begun; errors.length = 0;
   const shots: string[] = [], log: string[] = [], memo: any = { look: looks[0].look, at: looks[0].at, light: options }, wait: number[] = [], busy: number[] = [];
   const shoot = async () => { shots.push(onDesk(await stage.shot(w, h), w, h, true).toDataURL("image/jpeg", 0.93)); };
@@ -44,9 +46,8 @@ G.film = async (source: string, times: number[], looks: { look: Record<string, n
     log.push(`usable after ${usable.toFixed(2)} s, clean after ${clean.toFixed(1)} s; a frame while baking ${mid(wait).toFixed(1)} ms (95 %: ${high(wait).toFixed(1)}), JavaScript for the light ${mid(busy).toFixed(2)} ms (95 %: ${high(busy).toFixed(2)}); ${(light.stats.peak / 1e6).toFixed(0)} MB while baking, ${(light.stats.after / 1e6).toFixed(0)} afterwards`);
     const cost = async (change: boolean) => { await queue().onSubmittedWorkDone(); const a = performance.now(); for (let i = 0; i < 60; i++) { if (change) { memo.at = (i / 60) * 7; memo.look = { ...looks[0].look, dusk: 0.3 + i / 200 }; } stage.frame(5, 1 / 60, true); } await queue().onSubmittedWorkDone(); return (performance.now() - a) / 60; };
     log.push(`afterwards a frame takes ${(await cost(false)).toFixed(2)} ms, ${(await cost(true)).toFixed(2)} ms while lamps change; again ${(await cost(false)).toFixed(2)}, ${(await cost(true)).toFixed(2)}`);
-    for (const l of looks) { memo.look = l.look; memo.at = l.at; memo.eye = l.eye; stage.frame(5, 1 / 60, true); stage.frame(5, 1 / 60, true); await shoot(); }
+    for (const l of looks) { memo.look = l.look; memo.at = l.at; memo.eye = l.eye; if (l.post) play.kit.post(l.post); stage.frame(5, 1 / 60, true); stage.frame(5, 1 / 60, true); await shoot(); }
     { const P = await light.picture(); let bad = 0, none = 0, most = 0; for (let i = 0; i < P.length; i += 4) { if (!(Number.isFinite(P[i]) && Number.isFinite(P[i + 1]) && Number.isFinite(P[i + 2]))) bad++; else most = Math.max(most, P[i], P[i + 1], P[i + 2]); if (P[i + 3] === 0) none++; } log.push(`the sheet: ${bad} texels are not numbers, ${none} empty, the brightest ${most.toFixed(1)}`); }
-    void play;
   } catch (e) { errors.push(String((e as Error).stack ?? e).slice(0, 2000)); }
   return { shots, log, errors: [...new Set(errors)] };
 };
@@ -89,6 +90,35 @@ G.speed = async (source: string, options: object) => {
   return { shots: [], log, errors };
 };
 /** Known answers. Each check says what it found; a line with ✗ is a failure. */
+/** stage/film.ts by itself: `[r, g, b, peak]` in, colours out. */
+const filmed = async (list: number[][], amount: number) => {
+  const d: GPUDevice = (renderer.backend as any).device, U = GPUBufferUsage, size = list.length * 16, src = d.createBuffer({ size, usage: U.STORAGE | U.COPY_DST }), dst = d.createBuffer({ size, usage: U.STORAGE | U.COPY_SRC }), back = d.createBuffer({ size, usage: U.MAP_READ | U.COPY_DST });
+  d.queue.writeBuffer(src, 0, new Float32Array(list.flat()));
+  const pipe = d.createComputePipeline({ layout: "auto", compute: { module: d.createShaderModule({ code: `@group(0) @binding(0) var<storage, read> a: array<vec4f>; @group(0) @binding(1) var<storage, read_write> b: array<vec4f>;\n${FILM}\n@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) i: vec3u) { if (i.x < arrayLength(&a)) { b[i.x] = vec4f(film(a[i.x].rgb, ${amount.toFixed(3)}, a[i.x].w), 1.0); } }` }) } });
+  const e = d.createCommandEncoder(), c = e.beginComputePass(); c.setPipeline(pipe); c.setBindGroup(0, d.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [src, dst].map((buffer, binding) => ({ binding, resource: { buffer } })) })); c.dispatchWorkgroups(Math.ceil(list.length / 64)); c.end();
+  e.copyBufferToBuffer(dst, 0, back, 0, size); d.queue.submit([e.finish()]); await back.mapAsync(GPUMapMode.READ);
+  const f = new Float32Array(back.getMappedRange().slice(0)); for (const b of [src, dst, back]) b.destroy(); return list.map((_, i) => [f[i * 4], f[i * 4 + 1], f[i * 4 + 2]]);
+};
+/** Lightness, how colourful, hue in degrees (Oklab). */
+const seen = (c: number[]) => { const [l, m, s] = [[0.4122214708, 0.5363325363, 0.0514459929], [0.2119034982, 0.6806995451, 0.1073969566], [0.0883024619, 0.2817188376, 0.6299787005]].map((r) => Math.cbrt(r[0] * c[0] + r[1] * c[1] + r[2] * c[2])), a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, b = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s; return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, Math.hypot(a, b), (Math.atan2(b, a) * 180) / Math.PI]; };
+G.curve = async () => {
+  await begun; errors.length = 0; const log: string[] = [], say = (ok: boolean, what: string) => log.push(`${ok ? "✓" : "✗"} ${what}`);
+  try {
+    const hues: Record<string, number[]> = { white: [1, 1, 1], flame: [1, 0.45, 0.13], "candlelit plaster": [0.79, 0.2, 0.025], turquoise: [0.03, 0.745, 0.63], blue: [0.051, 0.117, 1], red: [1, 0.014, 0.005], pink: [1, 0.045, 0.162], green: [0.05, 1, 0.1] }, light = Array.from({ length: 160 }, (_, i) => 0.02 * 1.06 ** i);
+    for (const amount of [1, 0.5]) for (const peak of [1, 4]) {
+      const start = 1 - 0.5 * amount; let moved = 0, over = 0, back = 0, rows: string[] = [];
+      for (const [name, c] of Object.entries(hues)) {
+        const top = Math.max(...c), list = light.map((x) => [...c.map((v) => (v / top) * x), peak]), got = await filmed(list, amount); let last = -1;
+        got.forEach((g, i) => { if (light[i] <= start) moved = Math.max(moved, ...g.map((v, a) => Math.abs(v - list[i][a]))); over = Math.max(over, ...g); const L = seen(g)[0]; if (!(L >= last - 1e-4)) back++; last = L; });
+        const at = (x: number) => { const i = light.findIndex((v) => v >= x), a = seen(list[i]), b = seen(got[i]); return a[1] < 0.02 ? "–" : `${((((b[2] - a[2] + 540) % 360) - 180)).toFixed(0)}° ${((b[1] / b[0] / (a[1] / a[0])) * 100).toFixed(0)} %`; };
+        rows.push(`    ${name}: ${[1, 2, 5, 20].map((x) => `${x}× ${at(x)}`).join(", ")}`);
+      }
+      say(moved < 1e-6 && over <= peak + 1e-5 && back === 0, `film ${amount}, peak ${peak}: below ${start} changed by ${moved.toExponential(1)}, brightest ${over.toFixed(3)}, ${back} steps where more light looks darker`);
+      if (amount === 1) log.push("    turned by, and how colourful it still is, when the strongest primary is so many times white", ...rows);
+    }
+  } catch (e) { errors.push(String((e as Error).stack ?? e).slice(0, 2000)); }
+  return { log, errors: [...new Set(errors)] };
+};
 G.checks = async () => {
   await begun; errors.length = 0; Light.keep = true; const log: string[] = [];
   const room = (fill: (put: (g: THREE.BufferGeometry, m: object, x?: number, y?: number, z?: number, ry?: number) => THREE.Mesh) => LightOptions["lamps"], o: Partial<LightOptions> = {}) => {

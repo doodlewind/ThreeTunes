@@ -13,7 +13,7 @@ mkdirSync(out, { recursive: true });
 const examples = JSON.parse(readFileSync(join(root, "assets/themes/index.json"), "utf8")).length as number;
 const songs = music(join(out, "music"), root), rest = (ms: number) => new Promise((f) => setTimeout(f, ms));
 const idle = () => +execFileSync("ioreg", ["-c", "IOHIDSystem"], { encoding: "utf8" }).match(/"HIDIdleTime" = (\d+)/)![1] / 1e9;
-/** Behind the lock screen WebKit draws nothing, and the app's forms are WebKit's. */
+/** Behind the lock screen WebKit draws nothing and, after some seconds, passes on no clicks: the forms and the progress line are dead there. */
 const locked = () => /"CGSSessionScreenIsLocked"=Yes/.test(execFileSync("ioreg", ["-n", "Root", "-d1"], { encoding: "utf8" }));
 
 class Gone extends Error {}

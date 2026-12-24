@@ -161,7 +161,7 @@ kit.shade(layer, `
 
 ## kit.canvas(w, h, (g, w, h) => {…}) → texture
 
-Draw once with a normal 2D canvas context (y down from the top left, in px); `texture.redraw()` draws again: for a new line of words or a new label, never as an animation; in the app one redraw can take 20–70 ms. What moves is drawn once in all its phases, as an atlas, and the shader picks one, or it moves through uniforms. No `g.filter`. For pictograms, labels, printed matter, textures for 3D things. `kit.picture(layer, texture, { w, h, x, y, z, alpha, color, blend })` shows a texture as a plane.
+Draw once with a normal 2D canvas context (y down from the top left, in px); `texture.redraw()` draws again: for a new line of words or a new label, never every frame; one redraw takes 1–10 ms of the 8 ms a frame has at 120 Hz. What moves is drawn once in all its phases, as an atlas, and the shader picks one, or it moves through uniforms. No `g.filter`. For pictograms, labels, printed matter, textures for 3D things. `kit.picture(layer, texture, { w, h, x, y, z, alpha, color, blend })` shows a texture as a plane.
 
 ## kit.text(layer, string, options) → text
 

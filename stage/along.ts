@@ -21,8 +21,10 @@ export function along(s: Seek | undefined, x: number, y: number, loose = false):
   const path = "path" in s ? s.path : [s.from, s.to] as [number, number, number?][], part = (i: number) => path[i][2] ?? i / Math.max(1, path.length - 1);
   let best = Infinity, at = 0;
   for (let i = 0; i + 1 < path.length; i++) {
-    const [ax, ay] = path[i], [bx, by] = path[i + 1], dx = bx - ax, dy = by - ay;
-    const c = Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1))), d = Math.hypot(x - ax - dx * c, y - ay - dy * c);
+    // the app asks this of 5000 places, eight times a second: no destructuring, and nothing for the parts that are far away
+    const a = path[i], b = path[i + 1], ax = a[0], ay = a[1], bx = b[0], by = b[1];
+    if (!loose && ((x < ax - reach && x < bx - reach) || (x > ax + reach && x > bx + reach) || (y < ay - reach && y < by - reach) || (y > ay + reach && y > by + reach))) continue;
+    const dx = bx - ax, dy = by - ay, c = Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1))), d = Math.hypot(x - ax - dx * c, y - ay - dy * c);
     if (d < best) { best = d; at = part(i) + (part(i + 1) - part(i)) * c; }
   }
   return best < Infinity && (loose || best <= reach) ? at : null;

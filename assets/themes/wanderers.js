@@ -474,49 +474,58 @@ export default function ({ THREE, kit }) {
   // ---- the words: two strips that lie on the near side of the road, one for the line now, one for the line before
   const STRIP = { half: 56 * DEG, r0: 0.392, r1: 0.496, w: 1200, h: 136 }, LATIN = lines.filter((l) => /[A-Za-z]/.test(l.text)).length * 2 > lines.length;
   const face = (px) => `${LATIN ? "italic 600" : "600"} ${px}px Baskerville, "Hoefler Text", "Hiragino Mincho ProN", "Songti SC", "Orgel Mincho", "Noto Serif CJK JP", serif`;
+  // A line is set once, and written a few characters a frame while the other strip shows the line before it.
+  const wides = new Map(), scratch = { g: null }, wideOf = (c) => { let v = wides.get(c); if (v === undefined) { scratch.g.font = face(100); wides.set(c, v = scratch.g.measureText(c).width / 100); } return v; };
+  const set = (l) => {
+    const wide = (cs, px) => cs.reduce((a, c) => a + (wideOf(c.c) + 0.015) * px, 0), span = Math.max(0.05, l.end - l.start), one = wide(l.chars, 58);
+    let rows = [l.chars], px = 58;
+    if (one > 800) { // in two: at the comma, or at the space, nearest to the middle
+      let best = -1, cost = 1e9, x = 0;
+      l.chars.forEach((c, i) => { x += wideOf(c.c) * 58; const n = l.chars[i + 1]; if (!n || i > l.chars.length - 3) return; const comma = /[,、。;:?!…]/.test(c.c), gap = /\s/.test(n.c) || /\s/.test(c.c) || comma || !LATIN; if (!gap) return; const e = Math.abs(x / one - 0.5) * (comma ? 0.35 : 1) + (LATIN || comma || /\s/.test(c.c) ? 0 : 0.2); if (e < cost) { cost = e; best = i; } });
+      if (best > 0) rows = [l.chars.slice(0, best + 1), l.chars.slice(best + 1)].map((r) => { while (r.length && /\s/.test(r[0].c)) r = r.slice(1); return r; });
+    }
+    if (rows.length > 1) px = 46;
+    px = Math.min(px, px * 830 / Math.max(...rows.map((r) => wide(r, px))));
+    return rows.flatMap((row, k) => {
+      let x = (STRIP.w - wide(row, px)) / 2;
+      const y = rows.length > 1 ? (k ? 119 : 54) : 90;
+      return row.map((c) => { const w = wideOf(c.c) * px, a = (c.start - l.start) / span, q = { c: c.c, x, y, w, px, a, b: Math.max(a + 0.002, (c.end - l.start) / span) }; x += w + px * 0.015; return q; }).filter((q) => q.c.trim());
+    });
+  };
+  const code = (v) => `rgb(255,${Math.round(10 + 240 * clamp(v))},0)`, SHARP = 2, TALLER = 1.42;
   const strip = () => {
-    const s = { i: -1, tex: null };
-    s.tex = kit.canvas(STRIP.w, STRIP.h, (g, w, h) => {
-      g.fillStyle = "#000"; g.fillRect(0, 0, w, h);
-      const l = lines[s.i];
-      if (!l) return;
-      const wide = (cs, px) => { g.font = face(px); return cs.reduce((a, c) => a + g.measureText(c.c).width + px * 0.015, 0); }, span = Math.max(0.05, l.end - l.start);
-      let rows = [l.chars], px = 58;
-      const one = wide(l.chars, px);
-      if (one > 800) { // in two: at the comma, or at the space, nearest to the middle
-        let best = -1, cost = 1e9, x = 0;
-        l.chars.forEach((c, i) => { x += g.measureText(c.c).width; const n = l.chars[i + 1]; if (!n || i > l.chars.length - 3) return; const comma = /[,、。;:?!…]/.test(c.c), gap = /\s/.test(n.c) || /\s/.test(c.c) || comma || !LATIN; if (!gap) return; const e = Math.abs(x / one - 0.5) * (comma ? 0.35 : 1) + (LATIN || comma || /\s/.test(c.c) ? 0 : 0.2); if (e < cost) { cost = e; best = i; } });
-        if (best > 0) rows = [l.chars.slice(0, best + 1), l.chars.slice(best + 1)].map((r) => { while (r.length && /\s/.test(r[0].c)) r = r.slice(1); return r; });
+    const s = { i: -1, todo: null, tex: null, g: null };
+    s.tex = kit.canvas(STRIP.w, STRIP.h, (g, w, h) => { g.fillStyle = "#000"; g.fillRect(0, 0, w, h); }, SHARP);
+    s.g = scratch.g = s.tex.image.getContext("2d");
+    /** The strip is to hold line i; `now`: all of it at once (somebody jumped to it) */
+    s.want = (i, now) => {
+      const g = s.g;
+      if (i !== s.i) { s.i = i; s.todo = set(lines[i]); g.setTransform(SHARP, 0, 0, SHARP, 0, 0); g.fillStyle = "#000"; g.fillRect(0, 0, STRIP.w, STRIP.h); if (!now) return; }
+      if (!s.todo) return;
+      g.textBaseline = "alphabetic"; g.textAlign = "left"; g.font = face(s.todo[0]?.px ?? 40);
+      for (const q of s.todo.splice(0, now ? 999 : 3)) { // green: when it is sung
+        const f = g.createLinearGradient(0, 0, q.w, 0);
+        f.addColorStop(0, code(q.a)); f.addColorStop(1, code(q.b));
+        g.setTransform(SHARP, 0, 0, SHARP * TALLER, q.x * SHARP, q.y * SHARP); g.fillStyle = f; g.fillText(q.c, 0, 0);
       }
-      if (rows.length > 1) px = 46;
-      px = Math.min(px, px * 830 / Math.max(...rows.map((r) => wide(r, px))));
-      const tall = 1.42;
-      g.textBaseline = "alphabetic"; g.textAlign = "left"; g.font = face(px);
-      rows.forEach((row, k) => {
-        let x = (w - wide(row, px)) / 2;
-        const y = rows.length > 1 ? (k ? 119 : 54) : 90;
-        for (const c of row) {
-          const cw = g.measureText(c.c).width, a = (c.start - l.start) / span, b = Math.max(a + 0.002, (c.end - l.start) / span), f = g.createLinearGradient(0, 0, cw, 0), code = (v) => `rgb(255,${Math.round(10 + 240 * clamp(v))},0)`;
-          f.addColorStop(0, code(a)); f.addColorStop(1, code(b));
-          g.save(); g.translate(x, y); g.scale(1, tall); g.fillStyle = f; g.fillText(c.c, 0, 0); g.restore();
-          x += cw + px * 0.015;
-        }
-      });
-    }, 2);
+      if (!s.todo.length) { s.todo = null; s.tex.needsUpdate = true; }
+    };
     return s;
   };
   const strips = [strip(), strip()];
+  for (const l of lines) for (const c of l.chars) wideOf(c.c); // (so that the face is there before the first word)
 
   // ---- title and artist, scratched into the frozen earth of the front edge
   const EDGE = { half: 0.5, w: 720, h: 40 };
-  let note = "";
+  const serif = 'Baskerville, "Hiragino Mincho ProN", "Songti SC", "Orgel Mincho", serif', split = { x: 0, k: 1, note: "" }, CLOCK = 150;
+  const carve = (g, s, x, px, st) => { g.font = `${st} ${px}px ${serif}`; for (const c of s) { g.fillText(c, x, 27); x += g.measureText(c).width + px * 0.05; } return x; };
   const sign = kit.canvas(EDGE.w, EDGE.h, (g, w, h) => {
     g.fillStyle = "#000"; g.fillRect(0, 0, w, h); g.fillStyle = "#fff"; g.textBaseline = "alphabetic"; g.textAlign = "left";
-    const serif = 'Baskerville, "Hiragino Mincho ProN", "Songti SC", "Orgel Mincho", serif', put = (s, x, px, st) => { g.font = `${st} ${px}px ${serif}`; for (const c of s) { g.fillText(c, x, 27); x += g.measureText(c).width + px * 0.05; } return x; };
     const long = (s, px, st) => { g.font = `${st} ${px}px ${serif}`; return [...s].reduce((a, c) => a + g.measureText(c).width + px * 0.05, 0); };
-    const title = song.title || " ", k = Math.min(1, 520 / (long(title, 21, "600") + 16 + long(note, 15, "italic 600"))), x = (w - (long(title, 21 * k, "600") + 16 + long(note, 15 * k, "italic 600"))) / 2;
-    put(note, put(title, x, 21 * k, "600") + 14, 15 * k, "italic 600");
+    const title = song.title || " ", artist = song.artist || "", k = Math.min(1, 520 / (long(title, 21, "600") + 16 + Math.max(90, long(artist, 15, "italic 600")))), x = (w - (long(title, 21 * k, "600") + 16 + long(artist, 15 * k, "italic 600"))) / 2;
+    split.k = k; split.x = carve(g, title, x, 21 * k, "600") + 14; carve(g, artist, split.x, 15 * k, "italic 600");
   }, 2.5);
+  const clock = kit.canvas(CLOCK, EDGE.h, (g, w, h) => { g.fillStyle = "#000"; g.fillRect(0, 0, w, h); g.fillStyle = "#fff"; g.textBaseline = "alphabetic"; g.textAlign = "left"; carve(g, split.note, 0.5, 15 * split.k, "italic 600"); }, 2);
 
   const flat = kit.layer();
   const v2 = (list) => `array<vec2f, ${list.length}>(${list.map((q) => `vec2f(${q[0].toFixed(4)}, ${q[1].toFixed(4)})`).join(", ")})`;
@@ -670,13 +679,16 @@ export default function ({ THREE, kit }) {
       cw = mix(cw, mix(u.paper, u.ink, cut(abs(fract(ci) - 0.60) - 0.03, 0.06) * 0.9), frozen * (1.0 - snowy) );
       // what is scratched into it
       let suv2 = vec2f(0.5 - (atan2(-sin(ao), -cos(ao))) / ${(2 * EDGE.half).toFixed(3)}, 1.0 - (deepo - 0.0085) / 0.0265);
-      let cutIn = tex.sign(suv2).r * near * step(0.0, suv2.x) * step(suv2.x, 1.0) * step(0.0, suv2.y) * step(suv2.y, 1.0);
-      cw = mix(cw, u.ink, near * smoothstep(0.02, 0.3, tex.sign(suv2 + vec2f(0.002, 0.03)).r + tex.sign(suv2 - vec2f(0.002, 0.03)).r) * (1.0 - snowy) * step(0.0, suv2.y) * step(suv2.y, 1.0));
+      let e2 = vec2f(0.002, 0.03); let k2_ = vec2f(${(EDGE.w / CLOCK).toFixed(4)}, 1.0); let x2 = vec2f(${(split.x / EDGE.w).toFixed(5)}, 0.0); let timed = u.timed * step(x2.x - 0.006, suv2.x);
+      let s0_ = mix(tex.sign(suv2).r, tex.clock(clamp((suv2 - x2) * k2_, vec2f(0.0), vec2f(1.0))).r, timed);
+      let s1_ = mix(tex.sign(suv2 + e2).r + tex.sign(suv2 - e2).r, tex.clock(clamp((suv2 + e2 - x2) * k2_, vec2f(0.0), vec2f(1.0))).r + tex.clock(clamp((suv2 - e2 - x2) * k2_, vec2f(0.0), vec2f(1.0))).r, timed);
+      let cutIn = s0_ * near * step(0.0, suv2.x) * step(suv2.x, 1.0) * step(0.0, suv2.y) * step(suv2.y, 1.0);
+      cw = mix(cw, u.ink, near * smoothstep(0.02, 0.3, s1_) * (1.0 - snowy) * step(0.0, suv2.y) * step(suv2.y, 1.0));
       cw = mix(cw, u.paper, smoothstep(0.35, 0.65, cutIn + 0.25 * (grain - 0.5)) * near);
 
       var o = vec4f(mix(cw, c, top), max(top, wallA));
       return o;
-    }`, { uniforms: { ...pigments, eye: [0, 0], lit0: [1, 1, 1, 1], lit1: [1, 1, 1, 1], lit2: [1, 1, 1, 1], door: 0, window: 1, other: 0, night: 0, blow: 0, gust: 0, steps: [0, 0], left: 0, filled: 0, foot: [0, 1], here: 0, a: [0, 0, 1], b: [0, 0, 1] }, textures: { one: sheetA.texture, two: sheetB.texture, wordsA: strips[0].tex, wordsB: strips[1].tex, sign } });
+    }`, { uniforms: { ...pigments, eye: [0, 0], lit0: [1, 1, 1, 1], lit1: [1, 1, 1, 1], lit2: [1, 1, 1, 1], door: 0, window: 1, other: 0, night: 0, timed: 0, blow: 0, gust: 0, steps: [0, 0], left: 0, filled: 0, foot: [0, 1], here: 0, a: [0, 0, 1], b: [0, 0, 1] }, textures: { one: sheetA.texture, two: sheetB.texture, wordsA: strips[0].tex, wordsB: strips[1].tex, sign, clock } });
 
   // ---- the lamps on their posts
   const posts = LAMPS.map(([a, r], i) => {
@@ -875,6 +887,7 @@ export default function ({ THREE, kit }) {
 
   kit.post({ shadow: 0.45 });
   const route = Array.from({ length: 90 }, (_, i) => { const p = i / 89, [n, m] = steps(p * end), w = where(n, m), q = seen(w.X, 0, w.Z), late = ease(m / 3); return [q[0], q[1] + mix(-5, 7, late), p]; });
+  const way = route.filter((_, i) => i % 3 === 0 || i === 89);
 
   const look = [0, 0], fall = [0, 0], state = { at: 0, air: 0, idle: 1, frame: -1, drawn: "", swing: 0, blow: 0, gust: 0, hover: 0 };
   const put = (mesh, X, Z, w, h, x, y, k) => { const q = seen(X, 0, Z), s = q[2] * k; mesh.scale.setScalar(s); mesh.position.set(q[0] + (w / 2 - x) * s, q[1] + (h / 2 - y) * s, 0); return q; };
@@ -893,7 +906,7 @@ export default function ({ THREE, kit }) {
       state.hover = kit.follow(state.hover, m.hover === "play" ? 1 : 0, 0.08, dt);
       const big = posts[BIG].m; big.set({ hover: state.hover });
       const bs = big.scale.x, bq = onRing(...LAMPS[BIG]);
-      kit.controls({ play: { x: bq[0] - 29.5 * bs, y: bq[1] + 120 * bs, r: 24 }, seek: { path: route, reach: 26 } });
+      kit.controls({ play: { x: bq[0] - 29.5 * bs, y: bq[1] + 120 * bs, r: 24 }, seek: { path: way, reach: 20 } });
 
       // the house: who is still there, the curtain, the door, and how much of it there still is
       const gone = leaving.reduce((a, s) => a + ease((t - s) / 1.4), 0), open = ease((t - T0 + 1.3) / 0.8) * (1 - ease((t - T0 - 4.4) / 1.6));
@@ -932,18 +945,16 @@ export default function ({ THREE, kit }) {
       air.set({ t: state.air, gale, tear: 0.62 * ease(lost * 6) * (1 - ease((lost - 0.9) * 10)) * (1 - state.idle), fire: Math.max(gusts(first, 1), last === first ? 0 : gusts(last, 1)), fall });
 
       // the words
+      let at = -1; for (const l of lines) { if (l.start - 0.4 > t) break; at = l.i; }
       const words = strips.map((s, side) => {
-        let l = null;
-        for (const x of lines) { if (x.start - 0.4 > t) break; if (x.i % 2 === side) l = x; }
-        if (!l) return [0, 0, 1];
-        if (l.i !== s.i) { s.i = l.i; s.tex.redraw(); }
-        const next = lines[l.i + 1], close = next && next.start - l.end < 2.6, off = close ? next.start - 0.4 : l.end + 1.6;
-        return [(t - l.start) / Math.max(0.05, l.end - l.start), clamp((t - l.start + 0.4) / 0.5), clamp((t - off) / (close ? 0.5 : 1.1))];
+        const i = ((at % 2) + 2) % 2 === side ? at : at - 1, l = lines[i], next = lines[i + 1], close = next && l && next.start - l.end < 2.6, off = !l ? 0 : close ? next.start - 0.4 : l.end + 1.6, gone = l ? clamp((t - off) / (close ? 0.5 : 1.1)) : 1;
+        if (gone >= 1) { if (lines[i + 2]) s.want(i + 2, false); return [0, 0, 1]; } // it is free for the line after the next
+        s.want(i, true);
+        return [(t - l.start) / Math.max(0.05, l.end - l.start), clamp((t - l.start + 0.4) / 0.5), gone];
       });
-      const says = m.pointer.inside ? `${kit.time(t)} / ${kit.time(m.duration)}` : song.artist || " ";
-      if (says !== note) { note = says; sign.redraw(); }
+      if (m.pointer.inside) { const says = `${kit.time(t)} / ${kit.time(m.duration)}`; if (says !== split.note) { split.note = says; clock.redraw(); } }
 
-      ground.set({ eye, lit0: lit.slice(0, 4), lit1: lit.slice(4, 8), lit2: [lit[8], lit[9], lit[10], 0], door: open, window: glow * (1 - 0.8 * inside.drawn), other, night: 1 - lit.reduce((a, b) => a + b, 0) / lit.length, blow: state.blow, gust: state.gust, steps: [n, k], left: gone, filled: smooth((t - first[1]) / (last[0] - first[1])), foot: [w.X, w.Z], here: man.visible ? 1 - fades : 0, a: words[0], b: words[1] });
+      ground.set({ eye, timed: m.pointer.inside ? 1 : 0, lit0: lit.slice(0, 4), lit1: lit.slice(4, 8), lit2: [lit[8], lit[9], lit[10], 0], door: open, window: glow * (1 - 0.8 * inside.drawn), other, night: 1 - lit.reduce((a, b) => a + b, 0) / lit.length, blow: state.blow, gust: state.gust, steps: [n, k], left: gone, filled: smooth((t - first[1]) / (last[0] - first[1])), foot: [w.X, w.Z], here: man.visible ? 1 - fades : 0, a: words[0], b: words[1] });
     },
   };
 }

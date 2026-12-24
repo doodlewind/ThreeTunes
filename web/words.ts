@@ -12,7 +12,7 @@ export const T = {
   h2: "Making one", steps: [
     ["Play a song", "An MP3, M4A, FLAC or WAV, something you bought in the Music app, or what Spotify is playing now."],
     ["Say what you would like to see", "Or say nothing. What you write comes first: a platform in the snow, and the train arrives in the chorus."],
-    ["The agent reads up on it, then writes", "It looks on the web for what the song was made for and what its makers said. Then it writes the player, looks at pictures of it and finds fault. It takes 3 to 15 minutes, and the music goes on meanwhile."],
+    ["The agent reads up on it, then writes", "It looks on the web for what the song was made for and what its makers said. Then it writes the player, looks at pictures of it and finds fault. It takes 10 to 25 minutes, and the music goes on meanwhile."],
     ["It is there from now on", "Whenever this song plays, its theme comes with it. One line changes it later: a brighter chorus, larger words, snow in place of rain."],
   ] as [string, string][],
   h3: "What you need", needs: [

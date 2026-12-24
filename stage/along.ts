@@ -27,3 +27,11 @@ export function along(s: Seek | undefined, x: number, y: number, loose = false):
   }
   return best < Infinity && (loose || best <= reach) ? at : null;
 }
+
+/** Where on the stage a part of the song (0..1) lies. */
+export function pointAt(s: Seek, p: number): [number, number] {
+  if ("r" in s) { const a = (s.start ?? Math.PI / 2) + (s.turn ?? -Math.PI * 2) * p; return [s.x + s.r * Math.cos(a), s.y + s.r * Math.sin(a)]; }
+  const path = "path" in s ? s.path : [s.from, s.to] as [number, number, number?][], part = (i: number) => path[i][2] ?? i / Math.max(1, path.length - 1);
+  for (let i = 0; i + 1 < path.length; i++) if (p <= part(i + 1) || i + 2 === path.length) { const k = (p - part(i)) / (part(i + 1) - part(i) || 1), [ax, ay] = path[i], [bx, by] = path[i + 1]; return [ax + (bx - ax) * k, ay + (by - ay) * k]; }
+  return [path[0][0], path[0][1]];
+}

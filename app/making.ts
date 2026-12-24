@@ -27,7 +27,7 @@ export class Making {
   progress: Progress | null = null; error = ""; limits: Limits | null = null; box: Box | null = null;
   /** its newest picture (JPEG, base64); the cover until there is one */
   shot = "";
-  private stopped = false; private most = 0;
+  private stopped = false; private most = 0; private stepSince = Date.now();
   private talk: { close(): void } | null = null; private trial: StageBench | null = null;
   private readonly changed: () => void; private readonly mac: Mac; private readonly renderer: THREE.WebGPURenderer;
   constructor(mac: Mac, renderer: THREE.WebGPURenderer, order: Order, changed: () => void) { this.mac = mac; this.renderer = renderer; this.order = order; this.changed = changed; }
@@ -37,7 +37,8 @@ export class Making {
   /** How far it is, 0..1. A guess that never goes back. */
   get share(): number {
     const p = this.progress, soft = (x: number) => 1 - Math.exp(-x);
-    const v = this.box ? 1 : !p || p.step === "researching" ? 0.18 * soft(this.seconds / 70) : p.step === "thinking" ? 0.2 + 0.04 * soft((this.seconds - 60) / 60) : p.step === "writing" ? 0.24 + 0.36 * soft(this.lines / 260) : p.step === "trying" || p.step === "fixing" ? 0.62 : p.step === "looking" ? 0.66 + (0.28 * Math.max(0, p.round - 1)) / Math.max(1, p.rounds) + 0.1 * soft(this.lines / 200) : 0.97;
+    const here = (Date.now() - this.stepSince) / 1000;
+    const v = this.box ? 1 : !p || p.step === "researching" ? 0.12 * soft(here / 45) : p.step === "thinking" ? 0.12 + 0.36 * soft(here / 200) : p.step === "writing" ? 0.48 + 0.2 * soft(this.lines / 300) : p.step === "trying" || p.step === "fixing" ? 0.7 : p.step === "looking" ? 0.72 + (0.24 * Math.max(0, p.round - 1)) / Math.max(1, p.rounds) + 0.1 * soft(this.lines / 200) : 0.97;
     return (this.most = Math.max(this.most, v));
   }
   stop() { this.stopped = true; this.talk?.close(); this.trial?.dispose(); }
@@ -59,7 +60,7 @@ export class Making {
       const session = { say: async (parts: any, onText: any, onLook: any) => { const r = await talk.say(parts, onText, onLook); this.limits = r.limits ?? this.limits; return r.text; } };
       const maker = new Maker(session, trial, facts, {
         looks: o.changing ? undefined : o.fine ? 4 : 2,
-        onProgress: (p) => { this.progress = p; this.changed(); },
+        onProgress: (p) => { if (p.step !== this.progress?.step) this.stepSince = Date.now(); this.progress = p; this.changed(); },
         onTheme: (_, tried) => { this.shot = tried.shots[Math.floor(tried.shots.length * 0.7)]?.data ?? this.shot; this.changed(); },
       });
       const source = await (o.changing ? maker.change(o.changing.theme.source, o.wish, o.changing.findings) : maker.make());

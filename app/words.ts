@@ -17,7 +17,7 @@ export const T = {
   // making
   makeFor: (t: string) => `A theme for “${t}”`, titleLabel: "Title", artistLabel: "Artist", wish: "What should it look like?", wishHint: "You can leave this empty. What you write comes first, e.g. a platform in the snow; the train arrives in the chorus",
   madeBy: "Made by", notHere: "not on this Mac", notSigned: "not signed in",
-  quick: "Quicker", quickNote: "3–5 minutes", fine: "Finer", fineNote: "8–15 minutes, twice the quota",
+  quick: "Quicker", quickNote: "About 10 minutes", fine: "Finer", fineNote: "15–25 minutes, twice the quota",
   start: "Make it", quota: (n: string) => `It looks the song up on the web, on your own ${n} plan. The music goes on meanwhile.`, quotaUsed: (p: number, d: string) => `${p}% of this week's is used${d ? `, resets ${d}` : ""}.`,
   wordsTimed: (n: number) => `${n} lines of lyrics, timed`, wordsPlain: (n: number) => `${n} lines of lyrics, times estimated`, wordsNone: "No lyrics found; an .lrc beside the song would help", wordsLooking: "Looking for lyrics and cover…",
   needAgent: "A coding agent makes the themes", needNote: `${NAME} has no model of its own. It asks the one you already use, on your own plan. Install one of these and sign in, then look again.`, ready: "Ready", signInWith: (c: string) => `Sign in: type ${c} in Terminal`, lookAgain: "Look again",

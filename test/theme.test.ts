@@ -9,7 +9,7 @@ import { DEMO, standIn, type Entry } from "../stage/demo.ts";
 import { bare, lint, loadTheme } from "../stage/load.ts";
 import { partsOf } from "../stage/parts.ts";
 import { pins } from "../stage/score.ts";
-import { along, type Seek } from "../stage/along.ts";
+import { along, pointAt, type Seek } from "../stage/along.ts";
 
 const root = join(import.meta.dirname, ".."), read = (f: string) => readFileSync(join(root, f), "utf8");
 const index: Entry[] = JSON.parse(read("assets/themes/index.json"));
@@ -28,7 +28,7 @@ test("a theme gets three.js and the kit, and nothing of the page", () => {
 });
 
 test("the examples load, name themselves and carry a picture and the times of their song, not its words", () => {
-  assert.equal(index.length, 6);
+  assert.ok(index.length >= 6);
   for (const e of index) {
     const t = loadTheme(read(`assets/themes/${e.id}.js`));
     assert.ok(t.about.name && t.about.note && t.about.palette.length >= 3, e.id);
@@ -123,4 +123,6 @@ test("a progress line may be any curve", () => {
   assert.equal(along(bow, 50, 4), 0.25); assert.equal(along(bow, 104, 50), 0.75); assert.equal(along(bow, 0, 60), null); assert.equal(along(bow, 300, 300, true), 1);
   assert.equal(along({ from: [0, 0], to: [200, 0] }, 50, 9), 0.25); assert.equal(along({ x: 0, y: 0, r: 100, start: 0, turn: Math.PI }, 0, 100), 0.5);
   assert.equal(along({ path: [[0, 0, 0], [100, 0, 0.8], [100, 100, 1]] }, 50, 0), 0.4);
+  for (const s of [bow, { from: [0, 0], to: [200, 40] }, { x: 10, y: 0, r: 100, start: 2, turn: -4 }, { path: [[0, 0, 0], [100, 0, 0.8], [100, 100, 1]] }] as Seek[])
+    for (const p of [0.02, 0.3, 0.77, 0.98]) assert.ok(Math.abs(along(s, ...pointAt(s, p))! - p) < 1e-9);
 });

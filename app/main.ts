@@ -8,6 +8,7 @@ import { analyse, unpack, type Analysis } from "../stage/analysis.ts";
 import { DEMO } from "../stage/demo.ts";
 import { sleeve } from "../stage/sleeve.ts";
 import { sameTitle } from "../stage/warp.ts";
+import { pointAt } from "../stage/along.ts";
 import { loadTheme, type Loaded } from "../stage/load.ts";
 import { key, type Song } from "../stage/song.ts";
 import { assets, boxFor, examples, shelf, skins as installed, wear, type Box, type Skin } from "./boxes.ts";
@@ -650,7 +651,7 @@ const report = () => ({
   up: view === "room" && previewing, making: making ? { step: stepOf(making), error: making.error, looked: making.progress?.looked.map((l) => l.what) ?? [], findings: making.progress?.findings ?? null } : null, notice: notice?.text ?? null, volume: deck.volume, eq: deck.eqOn, broken: [...broken.values(), ...badSkins],
   where: spots((stage.play?.kit.controls_.buttons ?? []).map((b) => [b.name ?? String(b.do), b.x + 480, 270 - b.y])),
   /** sliders and the progress line, from their beginning to their end */
-  lines: Object.fromEntries([...(stage.play?.kit.controls_.sliders ?? []).map((s) => [s.value, s] as const), ["seek", stage.play?.kit.controls_.seek] as const].flatMap(([n, s]) => (s && "from" in s ? [[n, [s.from[0] + 480, 270 - s.from[1], s.to[0] + 480, 270 - s.to[1]]]] : []))),
+  lines: Object.fromEntries([...(stage.play?.kit.controls_.sliders ?? []).map((s) => [s.value, s] as const), ["seek", stage.play?.kit.controls_.seek] as const].flatMap(([n, s]) => (s ? [[n, Array.from({ length: 21 }, (_, i) => { const [x, y] = pointAt(s, i / 20); return [x + 480, 270 - y]; })]] : []))),
 });
 if (!widget) Object.assign(globalThis, { devPress: (o: Order) => host.order(o), devState: report });
 else if (app?.tell) setInterval(() => {

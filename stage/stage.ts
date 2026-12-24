@@ -32,6 +32,7 @@ export class Play {
     m.hover = this.hit(m.pointer.x, m.pointer.y, m.pointer.inside);
     m.press = this.held?.name ?? null; m.row = m.hover === "rows" ? this.rowAt(m.pointer.y) : -1;
     this.kit.before(m);
+    this.played += dt;
     this.theme?.frame?.(m);
     this.kit.after(m);
     return m;
@@ -82,9 +83,12 @@ export class Play {
     if (b) { if (typeof b.do === "function") b.do(); else host.order(b.do); } else if (h.name === "play") host.order("play");
   }
   private along(x: number, y: number, loose = false) { return along(this.kit.controls_.seek, x, y, loose); }
+  private played = 0; private drawn = 0;
   /** What is plainly wrong with the picture of this moment, in words for the theme's author. */
   notes(): string[] {
-    const out: string[] = [], a = new THREE.Vector3();
+    const out: string[] = [], a = new THREE.Vector3(), often = (this.kit.redraws - this.drawn) / Math.max(1, this.played);
+    this.played = 0; this.drawn = this.kit.redraws;
+    if (often > 5) out.push(`canvases are redrawn ${Math.round(often)} times a second; in the app each redraw can take 20 to 70 ms, so the picture stutters: draw the phases once into an atlas and let the shader pick, or move it with uniforms`);
     const { play, seek, buttons } = this.kit.controls_;
     if (!play && !buttons?.some((b) => b.do === "play")) out.push("no play button is registered with kit.controls");
     if (!seek) out.push("no progress line is registered with kit.controls");

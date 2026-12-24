@@ -148,12 +148,14 @@ export class Kit {
     return mesh;
   }
 
+  /** how often canvases were drawn, for Play.notes() */
+  redraws = 0;
   /** A drawing: `draw(ctx, w, h)` with a 2D canvas context, y down from the top left, in px. */
   canvas(w: number, h: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void, density = this.density): THREE.CanvasTexture & { redraw(): void } {
     const k = Math.min(density, 4096 / Math.max(w, h)), c = canvasOf(w * k, h * k), g = c.getContext("2d")!;
     const t = this.keep(new THREE.CanvasTexture(c)) as THREE.CanvasTexture & { redraw(): void };
     t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4;
-    t.redraw = () => { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height); g.setTransform(k, 0, 0, k, 0, 0); g.save(); draw(g, w, h); g.restore(); t.needsUpdate = true; };
+    t.redraw = () => { this.redraws++; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height); g.setTransform(k, 0, 0, k, 0, 0); g.save(); draw(g, w, h); g.restore(); t.needsUpdate = true; };
     t.redraw();
     return t;
   }

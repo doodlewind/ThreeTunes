@@ -22,7 +22,7 @@ It is an app for Macs with Apple silicon and macOS 14 or newer. There is no rele
 
 **Let the song choose.** Six example themes are included. When one of their songs comes on, Orgel puts its theme on by itself, fitted to your recording. At the next song without a theme, your player is back.
 
-**Have one made.** Press “Make one” under a song that has no theme. Say what it should look like, or leave that empty. The agent first reads up on the song on the web: what it was written for, what its makers said, what the words mean. It writes the code, Orgel runs it, the agent looks at pictures of it and improves it. That takes 3 to 15 minutes, and the music goes on meanwhile. A finished theme is a few plain files that you can open, change or delete (File → Show My Themes in the Finder).
+**Have one made.** Press “Make one” under a song that has no theme. Say what it should look like, or leave that empty. The agent first reads up on the song on the web: what it was written for, what its makers said, what the words mean. It writes the code, Orgel runs it, the agent looks at pictures of it and improves it. That takes 10 to 25 minutes, and the music goes on meanwhile. A finished theme is a few plain files that you can open, change or delete (File → Show My Themes in the Finder).
 
 Making themes needs one of these, installed and signed in on this Mac. Orgel works with these three and no others:
 

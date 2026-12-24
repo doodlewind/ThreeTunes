@@ -50,8 +50,9 @@ class Run {
   }
   /** A slider or the progress line pressed at `p`, 0..1, and moved to `to`. */
   async slide(what: string, p: number, to = p) {
-    const s = await this.until(`a line "${what}"`, (s) => s.page?.lines?.[what]), [a, b, c, d] = s.page.lines[what], dx = (c - a) * (to - p), dy = (d - b) * (to - p);
-    this.do({ type: "click", x: a + (c - a) * p, y: b + (d - b) * p, ...(to !== p ? { drag: [dx, dy] } : {}) });
+    const s = await this.until(`a line "${what}"`, (s) => s.page?.lines?.[what]), line = s.page.lines[what] as [number, number][];
+    const at = (q: number) => { const i = Math.min(line.length - 2, Math.floor(q * (line.length - 1))), k = q * (line.length - 1) - i; return line[i].map((v, j) => v + (line[i + 1][j] - v) * k); }, [x, y] = at(p), [tx, ty] = at(to);
+    this.do({ type: "click", x, y, ...(to !== p ? { drag: [tx - x, ty - y] } : {}) });
     await this.wait(400);
   }
   give(...names: string[]) { this.do({ type: "give", files: names.map((n) => join(songs, n)) }); }

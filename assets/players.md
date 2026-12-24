@@ -18,7 +18,6 @@ export const about = { player: true, name: "…", note: "…", palette: ["#…",
 | `deck.at` | the row that plays, or -1 |
 | `deck.scroll` | the first row to draw, in rows, not always whole: it glides. The app moves it with the wheel and keeps the playing row in view |
 | `deck.version` | grows when anything printed changed (list, names, offer): redraw the canvases that print them only then |
-| `deck.source` | "here", or "Spotify" / "Music" when the sound is in that app and is only followed: the list has the one song, and the equaliser does nothing (draw it at rest) |
 | `deck.volume` `deck.muted` | 0…1 |
 | `deck.shuffle` `deck.repeat` | boolean; "off", "all", "one" |
 | `deck.eq` `deck.eqOn` | ten values −1…1 for 31, 62, 125, 250, 500, 1k, 2k, 4k, 8k, 16k Hz; they really change the sound |

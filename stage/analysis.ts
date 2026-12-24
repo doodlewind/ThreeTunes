@@ -203,9 +203,11 @@ function split(mags: Float32Array, energy: Uint8Array, n: number, beats: number[
   return out;
 }
 
+/** (plain ASCII; the app's worker has no TextDecoder) */
+const text = (b: Uint8Array) => { let s = ""; for (let i = 0; i < b.length; i += 4096) s += String.fromCharCode(...b.subarray(i, i + 4096)); return s; };
 /** The table as one block of bytes, to keep beside the song. */
 export function pack(a: Analysis): Uint8Array {
-  const head = new TextEncoder().encode(JSON.stringify({ version: a.version, n: a.n, bpm: a.bpm, phase: a.phase, beats: [...a.beats].map((b) => Math.round(b * 1000) / 1000), sections: a.sections }));
+  const head = Uint8Array.from(JSON.stringify({ version: a.version, n: a.n, bpm: a.bpm, phase: a.phase, beats: [...a.beats].map((b) => Math.round(b * 1000) / 1000), sections: a.sections }), (c) => c.charCodeAt(0));
   const parts = [a.spectrum, a.bass, a.mid, a.high, a.level, a.energy, a.hit];
   const out = new Uint8Array(4 + head.length + parts.reduce((s, p) => s + p.length, 0));
   new DataView(out.buffer).setUint32(0, head.length, true);
@@ -217,7 +219,7 @@ export function pack(a: Analysis): Uint8Array {
 export function unpack(data: Uint8Array): Analysis | null {
   try {
     const len = new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(0, true);
-    const h = JSON.parse(new TextDecoder().decode(data.subarray(4, 4 + len)));
+    const h = JSON.parse(text(data.subarray(4, 4 + len)));
     if (h.version !== 1) return null;
     let at = 4 + len;
     const take = (n: number) => { const v = data.slice(at, at + n); at += n; if (v.length !== n) throw new Error("short"); return v; };

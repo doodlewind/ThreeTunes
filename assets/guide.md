@@ -76,7 +76,7 @@ The stage is 960 Ã— 540 stage pixels, 16:9, **origin in the middle, y up**: x âˆ
 
 Time is the song's time. People seek: whatever you show must be right for `m.t` even if the last frame was elsewhere. Derive states from `m.t`, `m.section` and hashes wherever you can; if you keep state, let it recover within a second or two. Use `kit.rand()`/`kit.hash()`, not `Math.random()`.
 
-Some listeners play the song from a streaming app; then there is no sound to analyse (`kit.song.hasSound` is false): the values of `m` still move gently and the sections are guessed from the lyrics. The section table you are given may be guessed like that too; when the lyrics tell you better where the chorus is, write your own small table of times into the module and use it with `m.t`. A song may have no lyrics (`kit.song.lines` empty).
+The first time a recording plays it has not been listened to yet, for a few seconds (`kit.song.hasSound` is false): the values of `m` still move gently and the sections are guessed from the lyrics. The section table you are given may be guessed like that too; when the lyrics tell you better where the chorus is, write your own small table of times into the module and use it with `m.t`. A song may have no lyrics (`kit.song.lines` empty).
 
 # m: the music now
 

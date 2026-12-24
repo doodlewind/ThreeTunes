@@ -8,12 +8,12 @@ import { portrait, type Portrait } from "../stage/portrait.ts";
 import { loadTheme } from "../stage/load.ts";
 import type { Analysis } from "../stage/analysis.ts";
 import type { Song } from "../stage/song.ts";
-import type { Bench, Tried } from "../make/maker.ts";
+import type { Tried } from "../make/maker.ts";
 
 const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 
-export class StageBench implements Bench {
-  private stage: Stage | null = null;
+export class Trial {
+  private stage: Stage | null = null; private picture: Portrait | null = null;
   private readonly complaints: string[] = [];
   private readonly renderer: THREE.WebGPURenderer; private readonly song: Song; private readonly table: Analysis | null; private readonly cover: ImageBitmap | null;
   stopped = false;
@@ -26,7 +26,6 @@ export class StageBench implements Bench {
     console.warn = (...a) => { if (/WGSL|shader|pipeline|THREE\.(TSL|Node|WebGPU)/i.test(String(a[0]))) hear(a); warn.apply(console, a); };
     const device = (this.renderer.backend as any).device, lost = (e: any) => hear([e.error?.message ?? "GPU error"]);
     device?.addEventListener?.("uncapturederror", lost);
-
     try { return await work(); } finally { console.error = was; console.warn = warn; device?.removeEventListener?.("uncapturederror", lost); }
   }
 
@@ -55,14 +54,12 @@ export class StageBench implements Bench {
       return out;
     });
   }
-  /** A picture for the shelf, at `t`. */
-  async portrait(source: string, t: number): Promise<Portrait | null> {
+  /** A picture for the shelf, at `t`, and what the theme says about itself. */
+  async portrait(source: string, t: number) {
     this.picture = null;
-    const r = await this.try(source, around(t, this.song.duration), true);
-    return r.errors.length ? null : this.picture;
+    const r = await this.try(source, around(t, this.song.duration), true), p = this.picture as Portrait | null, { name, note, palette } = loadTheme(source).about;
+    return r.errors.length || !p ? null : { data: base64(p.url), box: p.box, name, note, palette };
   }
-  private picture: Portrait | null = null;
   dispose() { this.stopped = true; this.stage?.dispose(); this.stage = null; }
 }
-
 const base64 = (url: string) => url.slice(url.indexOf(",") + 1);

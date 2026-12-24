@@ -21,7 +21,7 @@ import { stepOf, T, whyOf } from "./words.ts";
 type Item = { kind: "song"; song: Song } | { kind: "tune" } | { kind: "try"; theme: Theme };
 export interface Work { id: string; text: string; done: number; of: number; error?: string }
 const NEXT = { off: "all", all: "one", one: "off" } as const;
-const TUNE = "app:tune.m4a", TABLE = "app:tune.table";
+const TUNE = "app:assets/tune.m4a", TABLE = "app:assets/tune.table";
 const ready = (a: Agent) => a.installed && a.signedIn;
 const later = <T,>() => { let done!: (v: T) => void; const p = new Promise<T>((r) => (done = r)); return { p, done }; };
 

@@ -25,7 +25,7 @@ const tidy = (h: Fake) => h.disk.set("settings.json", JSON.stringify({ library: 
 test("an empty app plays its own tune in the classic player and asks for songs", async () => {
   const { h, act } = await start();
   assert.equal(h.told.now.kind, "tune"); assert.equal(h.shown.player, true); assert.match(h.shown.piece, /quiet/);
-  assert.equal(h.player.path, "app:tune.m4a"); assert.equal(h.player.playing, false);
+  assert.equal(h.player.path, "app:assets/tune.m4a"); assert.equal(h.player.playing, false);
   assert.equal(h.told.now.offer.action, "Add songs");
   await act("offer"); assert.equal(h.windows.at(-1)!.name, "songs");
   await act("toggle"); assert.equal(h.told.now.playing, true);
@@ -142,7 +142,7 @@ test("a theme for a song that is not here is shown with the app's own tune, and 
   const { h, act } = await start((h) => { songs(h); tidy(h); });
   await act("play", { songs: [h.told.songs[0].id] });
   await act("try", { theme: "examples/gunjou" });
-  assert.equal(h.told.now.kind, "try"); assert.equal(h.player.path, "app:tune.m4a"); assert.ok(h.shown.song.lines.length); assert.equal(h.told.queue.at, -1);
+  assert.equal(h.told.now.kind, "try"); assert.equal(h.player.path, "app:assets/tune.m4a"); assert.ok(h.shown.song.lines.length); assert.equal(h.told.queue.at, -1);
   await act("next"); assert.equal(h.told.now.title, "Harbour"); assert.equal(h.told.queue.at, 0);
 });
 

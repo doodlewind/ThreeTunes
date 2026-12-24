@@ -175,7 +175,7 @@ export class Shelf {
 
   /** Brings a repository here, or its new version in place of the old one. */
   async install(r: GitHub, progress: (done: number, of: number) => void = () => {}): Promise<void> {
-    const f = this.host.files, final = `Collections/${slug(r)}`, at = `Collections/.new-${slug(r)}`, commits = new Map<string, Promise<string>>();
+    const f = this.host.files, final = `Collections/${slug(r)}`, at = `Collections/new ${slug(r)}`, commits = new Map<string, Promise<string>>();
     const commit = (x: GitHub) => { const k = `${x.owner}/${x.repo}@${x.at ?? ""}`.toLowerCase(); if (!commits.has(k)) commits.set(k, this.commit(x)); return commits.get(k)!; };
     const text = async (x: GitHub, sha: string, file: string, most: number) => { const a = await this.host.web.text(this.raw(x, sha, file)); if (a.status === 404) throw new Error(`${file} is missing`); if (a.status !== 200) throw new Error(`${file}: GitHub answered ${a.status}`); if (a.text.length > most) throw new Error(`${file} is too large`); return a.text; };
     const parse = (s: string) => { try { return JSON.parse(s); } catch (e) { throw new Error(`threert.json is not valid JSON: ${errorOf(e)}`); } };

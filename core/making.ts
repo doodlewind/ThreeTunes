@@ -45,7 +45,7 @@ export class Making {
       const cover = k.cover ? await this.host.music.picture(k.cover, 640).catch(() => null) : null;
       if (cover) { this.shot = cover; this.changed(); }
       if (this.stopped) return null;
-      const trial = (this.trial = this.bench(song, k)), guide = (await this.host.files.read("app:guide.md"))!;
+      const trial = (this.trial = this.bench(song, k)), guide = (await this.host.files.read("app:assets/guide.md"))!;
       const talk = await this.host.agents.open({ with: o.agent.id, system: guide, model: o.agent.id === "claude" ? "opus" : undefined, effort: o.careful ? "high" : "medium" });
       this.talk = talk;
       if (this.stopped) { talk.close(); return null; }

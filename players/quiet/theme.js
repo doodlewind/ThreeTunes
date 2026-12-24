@@ -150,7 +150,7 @@ const clockFace = (g, text, x, y, fill) => { // "0415"; from a hundred minutes o
 
   // ---- the keys of each window, px from its top left: { id, do, x, y, w, h, draw(g, state) }; state 0 at rest, 1 under the pointer, 2 pressed
 
-  const on = { get eq() { return deck.eqOn && deck.source === "here"; } };
+  const on = { get eq() { return deck.eqOn; } };
   const round = (id, cx, cy, r, what = id) => ({ id, do: what, x: cx - r, y: cy - r, w: r * 2, h: r * 2, draw(g, s) { key(g, this.x, this.y, this.w, this.h, r, s); keySign(g, id === "mute" ? (deck.muted ? "silent" : "sound") : what, cx, cy, s); } });
   const small = (id, x, name = id) => ({ id, do: id, x, y: 4, w: 17, h: 14, draw(g, s) { key(g, x, 4, 17, 14, 3, s); if (id === "pin" && deck.pinned) slab(g, x + 2 * T, 4 + 2 * T, 17 - 4 * T, 14 - 4 * T, 2, "rgba(255,176,40,0.6)"); keySign(g, name, x + 8.5, 11, s); } });
   const toggle = (id, x, y, w, text, lit, act) => ({ id, do: act, x, y, w, h: 17, draw(g, s) { key(g, x, y, w, 17, 4, s); lamp(g, x + 6, y + 5.5 + (s === 2 ? T : 0), lit()); type(g, 10, 700); etch(g, text, x + 16, y + 12.5 + (s === 2 ? T : 0), "left", INKS[s]); } });
@@ -551,7 +551,7 @@ const clockFace = (g, text, x, y, fill) => { // "0415"; from a hundred minutes o
   const top = (win) => WIN[win].y + (win === "list" ? WIN.list.h - high : 0);
   const area = (win, k, y = 0) => ({ x: WIN[win].x + k.x + k.w / 2 - 480, y: 270 - top(win) - y - k.y - k.h / 2, w: k.w, h: k.h, do: k.do, name: k.id });
   function place() {
-    const at = (win, x, y) => [WIN[win].x + x - 480, 270 - top(win) - y], p = KEYS.main.find((k) => k.id === "play"), here = deck.source === "here", c = area("main", p);
+    const at = (win, x, y) => [WIN[win].x + x - 480, 270 - top(win) - y], p = KEYS.main.find((k) => k.id === "play"), c = area("main", p);
     kit.controls({
       play: { x: c.x, y: c.y, r: 18 },
       seek: { from: at("main", SEEK.x0, SEEK.y), to: at("main", SEEK.x1, SEEK.y), reach: 8 },
@@ -559,7 +559,7 @@ const clockFace = (g, text, x, y, fill) => { // "0415"; from a hundred minutes o
         ...KEYS.main.filter((k) => k !== p).map((k) => area("main", k)), ...(memo.eq ? KEYS.eq.map((k) => area("eq", k)) : []), ...(memo.list ? KEYS.list.map((k) => area("list", k)) : []),
         ...KEYS.foot.filter((k) => k.w).map((k) => area("words", k, FOOT)),
       ],
-      sliders: [{ value: "volume", from: at("main", VOL.x0, VOL.y), to: at("main", VOL.x1, VOL.y), reach: 10 }, ...(memo.eq && here ? HZ.map((_, i) => ({ value: "eq" + i, from: at("eq", FADER.x + i * FADER.step, FADER.down), to: at("eq", FADER.x + i * FADER.step, FADER.up), reach: 12 })) : [])],
+      sliders: [{ value: "volume", from: at("main", VOL.x0, VOL.y), to: at("main", VOL.x1, VOL.y), reach: 10 }, ...(memo.eq ? HZ.map((_, i) => ({ value: "eq" + i, from: at("eq", FADER.x + i * FADER.step, FADER.down), to: at("eq", FADER.x + i * FADER.step, FADER.up), reach: 12 })) : [])],
       rows: memo.list ? { x: L.x, y: L.y - (L.h - shows * ROW) / 2, w: L.w, h: shows * ROW, row: ROW } : undefined,
     });
   }
@@ -577,7 +577,7 @@ const clockFace = (g, text, x, y, fill) => { // "0415"; from a hundred minutes o
 
   // ---- every frame
 
-  const standing = () => [playing, deck.shuffle, deck.repeat, deck.muted, deck.pinned, memo.eq, memo.list].join(), tuning = () => [deck.eqOn, deck.source].join();
+  const standing = () => [playing, deck.shuffle, deck.repeat, deck.muted, deck.pinned, memo.eq, memo.list].join(), tuning = () => String(deck.eqOn);
   const lines = sheet.slice(HEAD).map((it, i, all) => { // when the page turns to each line, and how fast
     const l = it.line, before = i ? all[i - 1].line.end : 0, rest = l.start - before, go = !i ? l.start - Math.min(3.4, l.start * 0.5) : rest > 3 ? before + 1 : l.start - 0.3;
     return { ...it, go, rest, dur: Math.min(0.5, Math.max(0.2, (all[i + 1]?.line.start ?? 1e9) - l.start)) };
@@ -598,11 +598,11 @@ const clockFace = (g, text, x, y, fill) => { // "0415"; from a hundred minutes o
       play: playing ? "Pause" : "Play", prev: "Previous song", next: "Next song", stop: "Stop", songs: "Add songs", add: "Add songs", mute: deck.muted ? "Sound on" : "Mute", volume: `Volume ${Math.round(deck.volume * 100)}%`,
       shuffle: `Shuffle: ${deck.shuffle ? "on" : "off"}`, repeat: `Repeat: ${deck.repeat}`, themes: "Themes and players", pin: deck.pinned ? "On top of other windows" : "Keep on top", size: "Another size", close: "Close",
       time: memo.left ? "Show the time played" : "Show the time left", "panel eq": memo.eq ? "Shut the equaliser" : "Open the equaliser", "panel list": memo.list ? "Shut the playlist" : "Open the playlist", "shut eq": "Shut the equaliser", "shut list": "Shut the playlist",
-      eq: deck.source === "here" ? `Equaliser ${deck.eqOn ? "on" : "off"}` : `The sound is in ${deck.source}`, offer: deck.offer?.action, seek: `Go to ${kit.time(hand(m) * song.duration)}`,
+      eq: `Equaliser ${deck.eqOn ? "on" : "off"}`, offer: deck.offer?.action, seek: `Go to ${kit.time(hand(m) * song.duration)}`,
     };
     if (h && says[h] && !(none && h === "seek")) return says[h];
     if (none) return "Ready";
-    return (deck.source !== "here" ? `${playing ? "Playing" : "Paused"} in ${deck.source}` : `${playing ? "Playing" : "Paused"}  ${deck.at + 1} of ${deck.list.length}`) + (deck.muted ? "  ·  muted" : "");
+    return `${playing ? "Playing" : "Paused"}  ${deck.at + 1} of ${deck.list.length}` + (deck.muted ? "  ·  muted" : "");
   };
   const hand = (m) => kit.clamp((m.pointer.x + 480 - WIN.main.x - SEEK.x0) / (SEEK.x1 - SEEK.x0));
 
@@ -623,7 +623,7 @@ const clockFace = (g, text, x, y, fill) => { // "0415"; from a hundred minutes o
         const v = m.spectrum[i];
         if (v >= peak[i]) { peak[i] = v; fall[i] = -0.25; } else { fall[i] += m.dt * 1.6; peak[i] = Math.max(v, peak[i] - Math.max(0, fall[i]) * m.dt); }
         d[i * 4] = v * 255; d[i * 4 + 1] = peak[i] * 255;
-        if (i < 10) { knobs[i] = kit.follow(knobs[i], deck.source === "here" ? (deck.eq[i] + 1) / 2 : 0.5, m.press ? 0.02 : 0.08, m.dt); d[i * 4 + 2] = Math.round(knobs[i] * 255); }
+        if (i < 10) { knobs[i] = kit.follow(knobs[i], (deck.eq[i] + 1) / 2, m.press ? 0.02 : 0.08, m.dt); d[i * 4 + 2] = Math.round(knobs[i] * 255); }
       }
       feed.needsUpdate = true;
 

@@ -807,7 +807,7 @@ export default function ({ THREE, kit }) {
 
   return {
     frame(m) {
-      const ease = (v, to, s) => kit.follow(v, to, s, m.dt), here = deck.source === "here", swing = m.pointer.inside ? 1 : 0;
+      const ease = (v, to, s) => kit.follow(v, to, s, m.dt), swing = m.pointer.inside ? 1 : 0;
       look[0] = ease(look[0], swing * m.pointer.x * 0.00016, 0.3); look[1] = ease(look[1], swing * m.pointer.y * 0.00022, 0.3);
       for (const s of [machine, lens, sliders, glass, drops, jelly, pill]) s.set({ look });
 
@@ -838,8 +838,7 @@ export default function ({ THREE, kit }) {
         say.redraw(); place();
       }
       const next = deck.list[deck.at + 1] ?? (deck.repeat === "all" && deck.at >= 0 ? deck.list[0] : null);
-      const app = deck.source === "Music" ? "the Music app" : deck.source;
-      const idle = !here ? `Following ${app}` : deck.repeat === "one" && deck.at >= 0 ? "This song again and again" : deck.shuffle ? `Any of ${deck.list.length} songs next` : next ? `Next: ${next.title} · ${next.artist}` : deck.list.length ? "The last song of the list" : "";
+      const idle = deck.repeat === "one" && deck.at >= 0 ? "This song again and again" : deck.shuffle ? `Any of ${deck.list.length} songs next` : next ? `Next: ${next.title} · ${next.artist}` : deck.list.length ? "The last song of the list" : "";
       if (idle !== rest) { rest = idle; if (!offer) say.redraw(); }
       const making = offer && offer.progress !== null;
       soft.making = ease(soft.making, making ? 1 : 0, 0.2); if (making) soft.part = ease(soft.part, offer.progress, 0.3);
@@ -853,20 +852,20 @@ export default function ({ THREE, kit }) {
       if (Math.floor(deck.scroll) < base || Math.ceil(deck.scroll) + LIST.rows > base + SPAN) { base = first; names.redraw(); }
       list.set({ scroll: deck.scroll, at: deck.at, row: m.row, count: deck.list.length, base, held: m.press === "rows" ? 1 : 0 });
       playing = m.playing;
-      const tip = hint(m.press ?? m.hover, under * m.duration), line = tip ?? (!deck.list.length ? "The list is empty" : here ? `${deck.list.length} song${deck.list.length === 1 ? "" : "s"}\t${long_(total)}` : `Playing in ${app}`);
+      const tip = hint(m.press ?? m.hover, under * m.duration), line = tip ?? (!deck.list.length ? "The list is empty" : `${deck.list.length} song${deck.list.length === 1 ? "" : "s"}\t${long_(total)}`);
       if (line !== saying) { saying = line; status.redraw(); }
       const aside = tip && !kit.memo.tray ? tip.replace("\t", " ") : "";
       if (aside !== hinted) { hinted = aside; say.redraw(); }
 
       // the knobs
-      for (let i = 0; i < 10; i++) { eqNow[i] = ease(eqNow[i], here ? deck.eq[i] : 0, 0.05); values.put(i, 0, eqNow[i], m.press === "eq" + i || m.hover === "eq" + i ? 1 : 0, m.spectrum[i * 3] ?? 0); }
+      for (let i = 0; i < 10; i++) { eqNow[i] = ease(eqNow[i], deck.eq[i], 0.05); values.put(i, 0, eqNow[i], m.press === "eq" + i || m.hover === "eq" + i ? 1 : 0, m.spectrum[i * 3] ?? 0); }
       values.needsUpdate = true;
-      sliders.set({ on: here && deck.eqOn ? 1 : 0.0 });
+      sliders.set({ on: deck.eqOn ? 1 : 0.0 });
       soft.vol = ease(soft.vol, deck.volume, 0.06); soft.mute = ease(soft.mute, deck.muted ? 1 : 0, 0.1);
       machine.set({ dye: soft.vol * (1 - soft.mute) - soft.mute });
       glass.set({ value: soft.vol, jump: 1.6 * m.bass * m.play * (1 - soft.mute), mute: soft.mute });
       const pic = { play: m.playing ? "pause" : "play", repeat: deck.repeat === "one" ? "one" : "repeat", tray: kit.memo.tray ? "up" : "down", mute: deck.muted ? "mute" : "sound" };
-      const shine = { play: 1, shuffle: deck.shuffle, repeat: deck.repeat !== "off", eq: here && deck.eqOn, mute: !deck.muted, pin: deck.pinned };
+      const shine = { play: 1, shuffle: deck.shuffle, repeat: deck.repeat !== "off", eq: deck.eqOn, mute: !deck.muted, pin: deck.pinned };
       DROPS.forEach((d, i) => {
         const n = d.name ?? d.do, t = touch[i];
         t[0] = ease(t[0], m.hover === n || m.press === n ? 1 : 0, 0.06); t[1] = ease(t[1], m.press === n ? 1 : 0, 0.03); t[2] = ease(t[2], shine[n] ? 1 : 0, 0.08);

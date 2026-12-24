@@ -79,7 +79,7 @@ export class Meter {
       for (let b = 0; b < BANDS; b++) m.spectrum[b] = ease(m.spectrum[b], (a.spectrum[f * BANDS + b] / 255) * k, 0.01, 0.12, D);
       this.pulse(heard, a.beats, a.phase);
     } else {
-      // No recording to listen to (Spotify): something alive that follows the singing.
+      // Not listened to yet: something alive that follows the singing.
       const sung = m.line && t < m.line.end + 0.3 ? 1 : 0.35, w = (f: number, o: number) => 0.5 + 0.5 * Math.sin(t * f + o);
       const k = playing ? 0.55 + 0.6 * m.section.energy : 0;
       m.bass = ease(m.bass, k * (0.25 + 0.35 * w(3.1, 0) * w(0.7, 2)) * (0.6 + 0.4 * sung), 0.05, 0.2, D);

@@ -342,7 +342,7 @@ export default function ({ THREE, kit }) {
     let y = 15 + two.length * 18;
     print(g, song.artist, 0, y, { px: 12, color: "#a9d0ec", max: 158 });
     if (song.album && two.length < 2) print(g, song.album, 0, (y += 17), { px: 12, color: "#7da5c4", max: 158 });
-    print(g, deck.source !== "here" ? `from ${deck.source}` : `${deck.at + 1} of ${deck.list.length}`, 0, 80, { px: 11, color: "#7da5c4" });
+    print(g, `${deck.at + 1} of ${deck.list.length}`, 0, 80, { px: 11, color: "#7da5c4" });
   });
   const flatText = (map, w, h, x, y, parent) => kit.shade(parent, `fn paint(p: vec2f, uv: vec2f) -> vec4f { return tex.map(uv); }`, { w, h, x, y, textures: { map } });
   flatText(name, 162, 84, 323, 136, page.list);
@@ -391,8 +391,7 @@ export default function ({ THREE, kit }) {
   const marks = kit.canvas(254, 16, (g) => HZ.forEach((s, i) => print(g, s, EQ.x - 146 + i * EQ.step, 12, { px: 10, color: "#9cc3e0", align: "center" })));
   flatText(marks, 254, 16, 273, -84, page.eq);
   const state = kit.canvas(220, 22, (g) => {
-    print(g, deck.source !== "here" ? "At rest" : deck.eqOn ? "On" : "Off", 0, 16, { px: 13, bold: true, color: deck.eqOn && deck.source === "here" ? "#ffffff" : "#9cc3e0" });
-    if (deck.source !== "here") print(g, `the sound is in ${deck.source}`, 58, 16, { px: 11, color: "#7da5c4", max: 150 });
+    print(g, deck.eqOn ? "On" : "Off", 0, 16, { px: 13, bold: true, color: deck.eqOn ? "#ffffff" : "#9cc3e0" });
   });
   flatText(state, 220, 22, 288, 166, page.eq);
   const EQH = EQ.high - EQ.low;
@@ -515,7 +514,7 @@ export default function ({ THREE, kit }) {
     const o = deck.offer;
     if (!o) { // at rest it says what goes on
       const w = print(g, !song.title ? "Ready" : memo.playing ? "Playing" : "Paused", 0, 18, { px: 12.5, color: "#a9d0ec" });
-      if (song.title) print(g, deck.source !== "here" ? `in ${deck.source}` : `${deck.list.length} ${deck.list.length === 1 ? "song" : "songs"}, ${span()}`, w + (deck.source !== "here" ? 4 : 10), 18, { px: 12.5, color: "#6b9abd" });
+      if (song.title) print(g, `${deck.list.length} ${deck.list.length === 1 ? "song" : "songs"}, ${span()}`, w + 10, 18, { px: 12.5, color: "#6b9abd" });
       return;
     }
     g.font = face(o.text, 12.5, false);
@@ -674,7 +673,7 @@ export default function ({ THREE, kit }) {
   });
   pill(front, { x: 220, y: -122, w: 96, act: "songs", tone: "blue", label: () => "Add songs" });
   pill(front, { x: 322, y: -122, w: 92, act: "themes", tone: "blue", label: () => "Themes" });
-  const lamp = []; { const k = buttons.length; round(page.eq, { x: 160, y: 166, r: 12, act: "eq", gel: 1, lit: () => deck.eqOn && deck.source === "here", sign: (g) => { g.lineWidth = 2; g.beginPath(); g.arc(0, 1, 5, -0.95, Math.PI + 0.95); g.stroke(); g.fillRect(-1, -7, 2, 7); } }); lamp.push(...buttons.splice(k)); }
+  const lamp = []; { const k = buttons.length; round(page.eq, { x: 160, y: 166, r: 12, act: "eq", gel: 1, lit: () => deck.eqOn, sign: (g) => { g.lineWidth = 2; g.beginPath(); g.arc(0, 1, 5, -0.95, Math.PI + 0.95); g.stroke(); g.fillRect(-1, -7, 2, 7); } }); lamp.push(...buttons.splice(k)); }
 
   // ================================================================ where everything is
   const place = () => {
@@ -702,7 +701,7 @@ export default function ({ THREE, kit }) {
   settle();
   toastAt.renderOrder = 9999;
 
-  let version = deck.version, row = 0, clockRow = 0, was = "", offered = JSON.stringify(deck.offer), flow = song.duration ? 7 : 3, spin = 0, eqLit = deck.eqOn && deck.source === "here" ? 1 : 0;
+  let version = deck.version, row = 0, clockRow = 0, was = "", offered = JSON.stringify(deck.offer), flow = song.duration ? 7 : 3, spin = 0, eqLit = deck.eqOn ? 1 : 0;
   const dim = hasWords ? 1 : 0;
   const cap = new Float32Array(32), fall = new Float32Array(32);
   kit.post({ shadow: 0.5 });
@@ -710,7 +709,7 @@ export default function ({ THREE, kit }) {
   return {
     frame(m) {
       // ---- what is printed, only when it has changed
-      const say = `${deck.at}|${deck.source}|${deck.repeat}|${deck.muted}|${deck.eqOn}|${m.playing}`;
+      const say = `${deck.at}|${deck.repeat}|${deck.muted}|${deck.eqOn}|${m.playing}`;
       if (deck.version !== version || say !== was) {
         version = deck.version; was = say; memo.playing = m.playing;
         name.redraw(); sheet.redraw(); state.redraw(); speaker.redraw(); again.redraw(); notice.redraw();
@@ -726,8 +725,8 @@ export default function ({ THREE, kit }) {
       if (f !== first) { first = f; sheet.redraw(); }
       list.set({ off: (at - f) * LIST.row, at: deck.at - f, over: m.row >= 0 ? m.row - f : -9, held: m.press === "rows" ? 1 : 0, count: deck.list.length - f, thumb: most ? [(LH - 8) * (at + LIST.n / 2) / deck.list.length + 4, ((LH - 8) * LIST.n) / deck.list.length / 2, 0.8] : [0, 0, 0] });
       if (memo.page === "eq") {
-        const here = deck.source === "here", e = deck.eq.map((x) => (here ? x : 0)), h = m.press ?? m.hover;
-        eqLit = kit.follow(eqLit, here && deck.eqOn ? 1 : 0, 0.1, m.dt);
+        const e = deck.eq, h = m.press ?? m.hover;
+        eqLit = kit.follow(eqLit, deck.eqOn ? 1 : 0, 0.1, m.dt);
         faders.set({ a: e.slice(0, 4), b: e.slice(4, 8), c: e.slice(8, 10), on: eqLit, over: h?.startsWith("eq") && h.length === 3 ? +h[2] : -9 });
       }
 

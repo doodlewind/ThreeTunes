@@ -68,7 +68,7 @@ export default function ({ THREE, TSL, kit }) {
 }
 ```
 
-Plain JavaScript (ES2023), one file. No imports, no DOM, no timers, no network, no globals: only `THREE` (three.js r188, `three/webgpu`), `TSL`, `kit`, and `Math`/`Array`/`Map`… It must not throw.
+Plain JavaScript (ES2023), one file of at most 240,000 characters. No imports, no DOM, no timers, no network, no globals: only `THREE` (three.js r188, `three/webgpu`), `TSL`, `kit`, and `Math`/`Array`/`Map`… It must not throw.
 
 **Never write any of the song's lyrics in the module**, not in strings, comments or names. The words come from `kit.song.lines` at run time. (Title and artist too: read them from `kit.song`.) You may paint an image the lyrics describe.
 
@@ -104,7 +104,7 @@ Some listeners play the song from a streaming app; then there is no sound to ana
 
 ## Layers
 
-`kit.layer()` → a flat THREE.Scene in stage pixels. `kit.layer({ fov: 38, at: [0, 0, 900], look: [0, 0, 0] })` → a scene with a perspective camera, `layer.camera`, which you may move every frame. Without `at`, the camera stands where 1 unit = 1 stage px at z = 0. Layers draw in the order you make them, each over the ones before. In a flat layer things draw in the order you add them with the kit (`mesh.renderOrder` to change it); depth is not tested there for kit things. Add any THREE object to a layer: geometries, groups, lights (`MeshStandardMaterial`, `MeshPhysicalMaterial`, `MeshBasicMaterial`, `MeshLambertMaterial`, `MeshToonMaterial`), `InstancedMesh`, `LineSegments`. Lit layers need lights (or `kit.light`, below): there is no environment map, so give a HemisphereLight and one or two directional or spot lights. Shadows: `light.castShadow = true` plus `castShadow`/`receiveShadow` on meshes, one light at most, and set the shadow camera's box.
+`kit.layer()` → a flat THREE.Scene in stage pixels. `kit.layer({ fov: 38, at: [0, 0, 900], look: [0, 0, 0] })` → a scene with a perspective camera, `layer.camera`, which you may move every frame. Without `at`, the camera stands where 1 unit = 1 stage px at z = 0. Layers draw in the order you make them, each over the ones before. In a flat layer things draw in the order you add them with the kit (`mesh.renderOrder` to change it); depth is not tested there for kit things. Add any THREE object to a layer: geometries, groups, lights (`MeshStandardMaterial`, `MeshPhysicalMaterial`, `MeshBasicMaterial`, `MeshLambertMaterial`, `MeshToonMaterial`), `InstancedMesh`, `LineSegments`. Lit layers need lights (or `kit.light`, below): there is no environment map, so give a HemisphereLight and one or two directional or spot lights. Shadows: `light.castShadow = true` plus `castShadow`/`receiveShadow` on meshes, one light at most, and set the shadow camera's box. Transparent materials with `side: THREE.DoubleSide` are drawn in two passes, which spoils the order from far to near among leaves, flowers or paper: set `material.forceSinglePass = true`.
 
 Colours: material colours and textures behave as usual in three.js; there is no tone mapping, so keep lit surfaces below white. Blending is in linear light. For light that adds up use `blend: "add"`: it shines without making the clear desktop solid. `multiply` and `screen` only change what the theme itself has drawn.
 

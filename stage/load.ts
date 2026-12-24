@@ -61,7 +61,7 @@ export function bare(source: string): string {
 export function lint(source: string): string[] {
   const b = bare(source), out: string[] = [];
   const line = (at: number) => b.slice(0, at).split("\n").length;
-  if (source.length > 120_000) out.push("The theme is longer than 120,000 characters");
+  if (source.length > 240_000) out.push("The theme is longer than 240,000 characters");
   for (const m of b.matchAll(/\bimport\b/g)) out.push(`line ${line(m.index)}: import is not available; use THREE, TSL and kit`);
   for (const n of NO) for (const m of b.matchAll(new RegExp(`(?<![.\\w$])${n}\\b(?!\\s*:)`, "g"))) out.push(`line ${line(m.index)}: ${n} is not available to a theme`);
   for (const m of b.matchAll(/\.\s*(constructor|__proto__|prototype)\b/g)) out.push(`line ${line(m.index)}: .${m[1]} is not allowed in a theme`);

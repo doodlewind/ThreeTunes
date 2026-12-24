@@ -131,6 +131,8 @@ export class App {
       theme: w?.theme?.id ?? null, themeName: w?.theme?.name ?? this.classic(m)?.name ?? "", made: w?.theme?.collection === "mine", why: m ? whyOf(m) : "", suited: it.kind === "song" ? this.matchOf(it.song).theme : null,
       offer: d.offer, notice: this.notice?.text ?? null, volume: d.volume, muted: d.muted, shuffle: d.shuffle, repeat: d.repeat, eq: d.eq, eqOn: d.eqOn,
       words: this.known ? (this.known.words.lines.length ? (this.known.words.timed ? T.wordsTimed : T.wordsPlain)(this.known.words.lines.length) : T.wordsNone) : "", cover: this.known?.cover ?? null,
+      /** the solid part of the thing: x0, y0, x1, y1 of 960 × 540 */
+      box: w?.theme?.box ?? this.classic(m)?.box ?? null, classic: !w?.theme,
     };
   }
   private shelfState() {

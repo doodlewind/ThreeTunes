@@ -4,7 +4,25 @@
   "version": "1.0.0",
   "build": 1,
   "entry": "main.ts",
-  "hosts": ["macos-widget"],
-  "viewport": { "fixed": [960, 540] },
-  "requires": ["display.clear", "widget.shape", "frame.demand"]
+  "hosts": [
+    "macos-widget"
+  ],
+  "viewport": {
+    "fixed": [
+      960,
+      540
+    ]
+  },
+  "requires": [
+    "display.clear",
+    "widget.shape",
+    "frame.demand"
+  ],
+  "input": {
+    "keyboard": {
+      "needs": [
+        "input.pointer"
+      ]
+    }
+  }
 }

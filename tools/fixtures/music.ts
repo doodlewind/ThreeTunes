@@ -19,7 +19,8 @@ function wav(seconds: number, bpm: number, seed: number): Buffer {
 const lrc = (s: Song) => s.lines.map((l) => { const m = Math.floor(l.start / 60), x = (l.start - m * 60).toFixed(2).padStart(5, "0"); return `[${String(m).padStart(2, "0")}:${x}]${l.text}`; }).join("\n");
 export function music(folder: string, root: string) {
   mkdirSync(folder, { recursive: true });
-  const lemon = (JSON.parse(readFileSync(join(root, "assets/themes/index.json"), "utf8")) as Entry[]).find((e) => e.id === "lemon")!;
+  const read = (f: string) => JSON.parse(readFileSync(join(root, "themes/lemon", f), "utf8")), { song } = read("threert.json"), times = read("times.json");
+  const lemon = { ...song, id: "lemon", lines: times.lines, parts: times.parts.map((p: any) => [p.kind, p.start, p.end, p.energy]) } as Entry;
   const put = (name: string, seconds: number, bpm: number, words?: Song) => { writeFileSync(join(folder, name + ".wav"), wav(seconds, bpm, name.length)); if (words) writeFileSync(join(folder, name + ".lrc"), lrc(words)); };
   put("Nora Vale - Paper Lighthouse", DEMO.duration, 92, DEMO);
   copyFileSync(join(root, "macos/icon.png"), join(folder, "Nora Vale - Paper Lighthouse.png"));

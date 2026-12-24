@@ -1,86 +1,67 @@
 // Builds the Mac app:
-//   node tools/macos.ts [--run] [--no-core]      prints the .app; --no-core keeps the native library of the last build
+//   node tools/macos.ts [--run] [--quick]        prints the .app; --quick keeps the page and the native library of the last build
 //   SIGN_IDENTITY="Developer ID Application: …" NOTARY_PROFILE=… node tools/macos.ts --release
 //                                                prints a .dmg for other Macs: hardened runtime, notarized, stapled.
 //                                                (the profile is one of `xcrun notarytool store-credentials`; without
 //                                                the two it is signed for this Mac only, to try the hardened runtime)
-// Needs Node 24, Rust (rustup; the engine names its version), Xcode 16 or newer and xcodegen (brew install xcodegen).
+// Needs Node 24, Rust (rustup; the engine names its version) and Xcode 16 or newer.
 //
-//   threert.json ─▶ name, id, version        app/ stage/ assets/ ─▶ threert package ─▶ .build/app
-//   engine/ (ThreeRT, unchanged) ─▶ runtime.js three.js player.js hud.js ─▶ .build/page ◀─ macos/page/host.ts
-//                                 └▶ libthreert_android.a ─▶ .build/lib
-//   macos/App (Swift) + all of it ─▶ xcodegen, xcodebuild ─▶ .build/<name>.app
+//   app.json ─▶ name, id, version
+//   page/ ─▶ threert package ─▶ .build/app       core/{main,worker}.ts ─▶ .build/core
+//   engine/ (ThreeRT, unchanged) ─▶ its four scripts ─▶ .build/page, its native library, its widget kit (Swift)
+//   macos/App (Swift) + all of it + themes/ players/ assets/ ─▶ .build/<name>.app
 import { build } from "esbuild";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 
-const root = join(import.meta.dirname, ".."), engine = join(root, "engine"), out = join(root, ".build"), macos = join(root, "macos"), has = (f: string) => process.argv.includes(f);
-const manifest = JSON.parse(readFileSync(join(root, "threert.json"), "utf8")) as { name: string; id: string; version: string; build: number };
-const env = { ...process.env, PATH: `${homedir()}/.cargo/bin:${process.env.PATH}` };
-/** Quiet unless it fails. */
-function run(what: string, cmd: string, args: string[], o: { cwd?: string; env?: object; only?: RegExp } = {}) {
-  const t = Date.now(), r = spawnSync(cmd, args, { cwd: o.cwd ?? root, env: { ...env, ...o.env }, encoding: "utf8", maxBuffer: 1 << 28 });
-  if (r.status === 0) return void console.log(`${what} · ${((Date.now() - t) / 1000).toFixed(1)} s`);
-  const said = ((r.stdout ?? "") + (r.stderr ?? "") + (r.error ?? "")).split("\n"), told = o.only ? said.filter((l) => o.only!.test(l)) : said;
-  console.error(`${what} failed\n${(told.length ? told : said).slice(-40).join("\n")}`);
-  process.exit(1);
-}
-const fresh = (name: string) => { const d = join(out, name); rmSync(d, { recursive: true, force: true }); mkdirSync(d, { recursive: true }); return d; };
-
-if (!existsSync(join(engine, "cli/threert.ts"))) { console.error("engine/ is empty: git submodule update --init"); process.exit(1); }
-if (!existsSync(join(engine, "node_modules"))) run("the engine's packages", "npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: engine });
+const root = join(import.meta.dirname, ".."), engine = join(root, "engine"), out = join(root, ".build"), has = (f: string) => process.argv.includes(f), at = (...p: string[]) => join(out, ...p);
+const manifest = JSON.parse(readFileSync(join(root, "app.json"), "utf8")) as { name: string; id: string; version: string; build: number };
+if (!existsSync(join(engine, "cli/src/macos.ts"))) { console.error("engine/ is empty: git submodule update --init"); process.exit(1); }
+// (the engine may have moved on since its packages were installed)
+const lock = join(engine, "package-lock.json"), had = join(engine, "node_modules/.for-lock");
+if (!existsSync(had) || readFileSync(had, "utf8") !== readFileSync(lock, "utf8")) { execFileSync("npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: engine, stdio: "inherit" }); copyFileSync(lock, had); }
+process.env.THREERT_MAC_TARGET_DIR ??= at("cargo");
+const { library, macApp, run, scripts } = (await import(join(engine, "cli/src/macos.ts"))) as typeof import("../engine/cli/src/macos.ts");
+const { packageProject } = (await import(join(engine, "cli/src/package.ts"))) as typeof import("../engine/cli/src/package.ts");
+const { loadManifest } = (await import(join(engine, "cli/src/manifest.ts"))) as typeof import("../engine/cli/src/manifest.ts");
 mkdirSync(out, { recursive: true });
 
-// 1. The page, as one script and its files, and the engine's scripts to run it
-run("page", "node", [join(engine, "cli/threert.ts"), "package", "--project", root]);
-const app = fresh("app"), page = fresh("page"), licenses = fresh("licenses"), js = join(out, "js");
-cpSync(join(root, ".threert/package"), app, { recursive: true });
-writeFileSync(join(app, "app.json"), JSON.stringify({ name: manifest.name, id: manifest.id, version: manifest.version, build: manifest.build, input: JSON.parse(readFileSync(join(app, "files.json"), "utf8")).input }));
-run("the engine's scripts", "node", [join(engine, "android/build.ts"), "--js-only", "--release", "--app", app, "--build-dir", js]);
-rmSync(join(app, "app.json"));
-for (const f of ["runtime.js", "three.js", "player.js", "hud.js"]) copyFileSync(join(js, "assets", f), join(page, f));
-await build({ entryPoints: [join(macos, "page/host.ts")], outfile: join(page, "host.js"), bundle: true, minify: true, format: "iife", target: "es2022", logLevel: "error" });
-cpSync(join(js, "assets/licenses"), licenses, { recursive: true });
-copyFileSync(join(engine, "LICENSE"), join(licenses, "ThreeRT.txt"));
+const lib = at("cargo/aarch64-apple-darwin/release/libthreert_android.a"), quick = has("--quick") && existsSync(lib) && existsSync(at("page/player.js"));
+// 1. The stage, and the engine's scripts to run it
+const stage = join(root, "page"), page = await packageProject(stage, loadManifest(stage), { out: at("app") });
+if (!quick || newest(stage, join(root, "stage")) > statSync(at("page/player.js")).mtimeMs) { rmSync(at("licenses"), { recursive: true, force: true }); cpSync(scripts(page.out, at("page"), at("work"), manifest), at("licenses"), { recursive: true }); }
+// 2. The core and its worker
+rmSync(at("core"), { recursive: true, force: true });
+await build({ entryPoints: [join(root, "core/main.ts"), join(root, "core/worker.ts")], outdir: at("core"), bundle: true, format: "iife", target: "safari17", charset: "utf8", logLevel: "error" });
+// 3. The app
+const release = has("--release"), who = process.env.SIGN_IDENTITY ?? "-", profile = process.env.NOTARY_PROFILE;
+if (release && (who === "-" ? profile : !profile)) { console.error("a release needs both SIGN_IDENTITY and NOTARY_PROFILE"); process.exit(1); }
+const done = macApp({
+  out, work: at("work"), name: manifest.name, id: manifest.id, version: manifest.version, build: manifest.build, draft: quick && !has("--release"), library: quick ? lib : library(), icon: join(root, "macos/icon.png"),
+  sources: readdirSync(join(root, "macos/App"), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".swift")).map((f) => join(root, "macos/App", f)),
+  frameworks: ["AVFoundation", "CryptoKit", "MediaPlayer", "SwiftUI"],
+  resources: { app: page.out, page: at("page"), core: at("core"), licenses: at("licenses"), themes: join(root, "themes"), players: join(root, "players"), assets: join(root, "assets"), "widget.host.json": join(engine, "hosts/macos-widget/threert.host.json") },
+  identity: release ? who : undefined, entitlements: release ? join(root, "macos/App.entitlements") : undefined,
+  plist: {
+    LSApplicationCategoryType: "public.app-category.music",
+    NSAppleMusicUsageDescription: "To play songs that lie in the Music app's folder.", NSDesktopFolderUsageDescription: "To play songs you keep there.", NSDocumentsFolderUsageDescription: "To play songs you keep there.", NSDownloadsFolderUsageDescription: "To play songs you keep there.",
+    // Songs opened from the Finder, or dropped on the Dock icon. Never the default for them.
+    CFBundleDocumentTypes: [{ CFBundleTypeName: "Song", CFBundleTypeRole: "Viewer", LSHandlerRank: "Alternate", LSItemContentTypes: ["public.audio", "public.folder"] }],
+  },
+});
 
-// 2. The native library
-const lib = join(out, "lib/libthreert_android.a");
-if (!has("--no-core") || !existsSync(lib)) {
-  mkdirSync(join(out, "lib"), { recursive: true });
-  // (inside the engine, where rustup finds the version it names)
-  run("the native library", "cargo", ["rustc", "--locked", "--release", "--lib", "--crate-type", "staticlib", "--target", "aarch64-apple-darwin", "--manifest-path", "android/native/Cargo.toml"],
-    { cwd: engine, env: { CARGO_TARGET_DIR: join(out, "cargo"), MACOSX_DEPLOYMENT_TARGET: "14.0" } });
-  copyFileSync(join(out, "cargo/aarch64-apple-darwin/release/libthreert_android.a"), lib);
-}
-
-// 3. The icon
-const set = fresh("AppIcon.iconset"), png = join(macos, "icon.png");
-for (const px of [16, 32, 128, 256, 512]) for (const k of [1, 2]) execFileSync("sips", ["-z", `${px * k}`, `${px * k}`, png, "--out", join(set, `icon_${px}x${px}${k > 1 ? "@2x" : ""}.png`)], { stdio: "ignore" });
-execFileSync("iconutil", ["-c", "icns", set, "-o", join(out, "AppIcon.icns")]);
-
-// 4. The app
-const names = { APP_NAME: manifest.name, APP_ID: manifest.id, APP_VERSION: manifest.version, APP_BUILD: String(manifest.build) };
-run("the Xcode project", "xcodegen", ["generate", "--quiet"], { cwd: macos, env: names });
-run("the app", "xcodebuild", ["-project", "App.xcodeproj", "-scheme", "App", "-configuration", "Release", "-derivedDataPath", join(out, "xcode"), "-destination", "platform=macOS,arch=arm64", "build"], { cwd: macos, only: /error:|BUILD FAILED/ });
-const built = join(out, "xcode/Build/Products/Release", `${manifest.name}.app`), done = join(out, `${manifest.name}.app`);
-rmSync(done, { recursive: true, force: true });
-execFileSync("ditto", [built, done]);
-
-// 5. For other Macs
-if (has("--release")) {
-  const who = process.env.SIGN_IDENTITY ?? "-", profile = process.env.NOTARY_PROFILE, dmg = join(out, `${manifest.name}.dmg`);
-  if (who === "-" ? profile : !profile) { console.error("a release needs both SIGN_IDENTITY and NOTARY_PROFILE"); process.exit(1); }
-  run("the signature", "codesign", ["--force", "--options", "runtime", ...(profile ? ["--timestamp"] : []), "--entitlements", join(macos, "App/App.entitlements"), "--sign", who, done]);
+// 4. For other Macs
+if (release) {
+  const dmg = at(`${manifest.name}.dmg`), notarize = (file: string) => run(`notarizing ${file.split("/").pop()}`, "xcrun", ["notarytool", "submit", file, "--keychain-profile", profile!, "--wait", "--timeout", "30m"]);
   run("its check", "codesign", ["--verify", "--deep", "--strict", done]);
-  const notarize = (file: string) => run(`notarizing ${file.split("/").pop()}`, "xcrun", ["notarytool", "submit", file, "--keychain-profile", profile!, "--wait", "--timeout", "30m"]);
   if (profile) {
     // (the app has its own ticket, so that it also opens offline once it left the disk image)
-    const zip = join(out, "app.zip"); execFileSync("ditto", ["-c", "-k", "--keepParent", done, zip]);
+    const zip = at("app.zip"); execFileSync("ditto", ["-c", "-k", "--keepParent", done, zip]);
     notarize(zip); rmSync(zip); run("the app's ticket", "xcrun", ["stapler", "staple", done]);
   }
-  const disk = fresh("dmg"); execFileSync("ditto", [done, join(disk, `${manifest.name}.app`)]); symlinkSync("/Applications", join(disk, "Applications"));
+  const disk = at("dmg"); rmSync(disk, { recursive: true, force: true }); mkdirSync(disk);
+  execFileSync("ditto", [done, join(disk, `${manifest.name}.app`)]); symlinkSync("/Applications", join(disk, "Applications"));
   run("the disk image", "hdiutil", ["create", "-volname", manifest.name, "-srcfolder", disk, "-format", "ULFO", "-ov", dmg]);
   rmSync(disk, { recursive: true });
   if (profile) {
@@ -89,4 +70,6 @@ if (has("--release")) {
   } else console.log("signed for this Mac only: do not hand it out");
   console.log(dmg);
 } else console.log(done);
-if (has("--run")) execFileSync("open", [done]);
+if (has("--run")) spawnSync("open", [done]);
+
+function newest(...dirs: string[]): number { return Math.max(...dirs.flatMap((d) => readdirSync(d, { recursive: true, encoding: "utf8" }).map((f) => statSync(join(d, f)).mtimeMs))); }

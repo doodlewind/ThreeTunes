@@ -186,7 +186,7 @@ return { frame(m) {
 - Materials keep `color`, `map`, vertex colours, `emissive`, `colorNode`, `opacityNode`, `maskNode`; set them before the call. Gloss and normal maps are lost: this light is for plaster, stone, wood, paper, cloth. A cut through solid things: a `maskNode`, and `material.userData.section = "#c8a080"` for the colour of the cut.
 - Leaves, bars, roof tiles, many small things: `mesh.userData.light = "coarse"` keeps light only at their corners, which is far cheaper. `mesh.userData.texels = 2` (or 0.5) before the call for finer (coarser) shadows on one mesh; `size: 2048` in the options (1024) for a large scene.
 - Walls need a thickness (a box, not a plane), or `side: THREE.DoubleSide`; the insides of solids are never lit. A lamp must not stand inside of its own glass: leave the glass out with `userData.moves = true`. Set `near` of the camera as large as you can, or thin things flicker through each other.
-- Up to 60,000 triangles and 64 lamps and stations; each station counts, but as a quarter. Changing the lamps' places or the meshes afterwards does nothing; `light.ready` 0…1 says how far it is.
+- Up to 60,000 triangles and 64 lamps and stations; each station counts, but as a quarter: its shadows are kept at half the fineness. For a candle seen from near, `fine: true` beside its `way` keeps them whole. Changing the lamps' places or the meshes afterwards does nothing; `light.ready` 0…1 says how far it is.
 
 ## kit.canvas(w, h, (g, w, h) => {…}) → texture
 

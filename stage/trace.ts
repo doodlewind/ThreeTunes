@@ -40,6 +40,10 @@ fn normalOf(u: u32) -> vec3f {
   return normalize(v);
 }
 const NONE: u32 = 0xffffffffu;
+// Of each texel (seen): looks that count (8 bits), looks from inside of something solid (8), where the texel lies that it
+// borrows its light from (7 + 7), and whether it is wholly shut in.
+const INNER: u32 = 0x40000000u;
+fn dead(at: u32) -> bool { let s = seen[at]; let no = (s >> 8u) & 255u; return no >= 3u && (s & 255u) * 16u < no; }
 `;
 
 export function tracer(o: Plan): string {
@@ -183,8 +187,6 @@ fn direct(l: u32, p: vec3f, n: vec3f, g: vec3f, seed: vec2u) -> f32 {
 }
 
 fn corner(u: u32) -> vec2f { return vec2f(f32(u & 0xffffu), f32(u >> 16u)) / 16.0; }
-/// Two counts per texel: looks that count, and looks from inside of something solid.
-fn dead(at: u32) -> bool { let s = seen[at]; let no = (s >> 12u) & 4095u; return no >= 3u && (s & 4095u) * 16u < no; }
 
 @compute @workgroup_size(64)
 fn gather(@builtin(global_invocation_id) id: vec3u) {
@@ -199,7 +201,7 @@ fn gather(@builtin(global_invocation_id) id: vec3u) {
   if ((leaf & 0x20000000u) == 0u) { let c = cross(geo[tri + 1u].xyz, geo[tri + 2u].xyz); let l = length(c); if (l > 0.0) { g = c / l; if (leaf >= LEAF) { g = -g; } } }
   let fr = FRAMES + idx[rec + 3u] * 2u; let du = geo[fr]; let dv = geo[fr + 1u].xyz;
   var o = bitcast<vec3f>(s.xyz) + g * (du.w * 0.01 + 0.0005);
-  let was = seen[at]; let yes = was & 4095u; let no = (was >> 12u) & 4095u;
+  let was = seen[at]; let yes = was & 255u; let no = (was >> 8u) & 255u;
   let near = select(du.w, du.w * 0.05, loose);
   if (F.sure == 0u && !loose) {
     // from anywhere on the texel; but if something stands in between, what is behind it is another place. (Where the
@@ -266,7 +268,10 @@ fn gather(@builtin(global_invocation_id) id: vec3u) {
   // more backs of things than anything else: this look came from inside of a wall. Nothing but what lies directly on
   // it: it is covered. Neither is ever seen, and must not darken what is seen beside it.
   let blind = dark * 2u > F.rays || shut * 10u > F.rays * 9u;
-  if (F.coarse == 0u) { seen[at] = (was & 0xff000000u) | min(yes + select(1u, 0u, blind), 4095u) | (min(no + select(0u, 1u, blind), 4095u) << 12u); }
+  if (F.coarse == 0u) {
+    let inner = dark * 5u >= F.rays * 3u && ((was & INNER) != 0u || yes + no == 0u);
+    seen[at] = (was & 0x3fff0000u) | min(yes + select(1u, 0u, blind), 255u) | (min(no + select(0u, 1u, blind), 255u) << 8u) | select(0u, INNER, inner);
+  }
   if (blind && !guess) { return; }
   let share = 1.0 / f32(F.rays);
   // every look counts the same; what the coarse rounds found counts as half a one
@@ -308,29 +313,44 @@ export function mixer(o: Plan): string {
 @group(0) @binding(9) var result: texture_storage_2d<rgba16float, write>;
 const W: u32 = ${o.w}u; const H: u32 = ${o.h}u; const FULL: u32 = ${o.full}u; const LOW: u32 = ${o.low}u;
 ${PACKED}
-/// Two counts per texel: looks that count, and looks from inside of something solid.
-fn dead(at: u32) -> bool { let s = seen[at]; let no = (s >> 12u) & 4095u; return no >= 3u && (s & 4095u) * 16u < no; }
 fn loose(v: vec2u) -> vec4f { return vec4f(unpack2x16float(v.x), unpack2x16float(v.y)); }
 fn tight(v: vec4f) -> vec2u { let c = min(v, vec4f(60000.0)); return vec2u(pack2x16float(c.xy), pack2x16float(c.zw)); }
 
-/// A texel inside of something solid sees nothing: it borrows from the nearest one that does.
+fn poor(at: u32) -> bool { let s = seen[at]; return ((s >> 8u) & 255u) * 4u > (s & 255u); }
+/// Whether a live texel lies on the same surface, or nearly; what it borrows from.
+fn alike(b: u32, p: vec3f, n: vec3f, turned: f32, off: f32, far: f32) -> bool {
+  if (kind[b].x == NONE || dead(b) || (idx[(kind[b].x & 0xffffffu) * 6u + 4u] & 0x20000000u) != 0u) { return false; }
+  let v = bitcast<vec3f>(spot[b].xyz) - p;
+  return dot(normalOf(spot[b].w), n) >= turned && abs(dot(v, n)) <= off && dot(v, v) <= far * far;
+}
+/// A texel inside of something solid sees nothing: it borrows from the nearest one that does. The ground under a wall may
+/// have to look further; that is only seen when the wall is cut away.
 @compute @workgroup_size(64)
 fn lend(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= S.count) { return; }
-  let at = idx[S.first + id.x]; let x = i32(at % W); let y = i32(at / W); var best = 99.0; var to = 0x88u;
+  let at = idx[S.first + id.x]; let x = i32(at % W); let y = i32(at / W); var best = 9999.0; var to = 64u | (64u << 7u);
   if (dead(at)) {
-    let n = normalOf(spot[at].w); let p = bitcast<vec3f>(spot[at].xyz); let size = exp2(f32(kind[at].y >> 24u) / 8.0 - 16.0) * 10.0;
+    let n = normalOf(spot[at].w); let p = bitcast<vec3f>(spot[at].xyz); let size = exp2(f32(kind[at].y >> 24u) / 8.0 - 16.0);
     for (var j = -5; j <= 5; j++) { for (var i = -5; i <= 5; i++) {
-      let q = vec2i(x + i, y + j); let r = f32(i * i + j * j);
-      if (q.x < 0 || q.y < 0 || q.x >= i32(W) || q.y >= i32(H) || r >= best) { continue; }
-      let b = u32(q.y) * W + u32(q.x);
-      if (kind[b].x == NONE || dead(b) || dot(normalOf(spot[b].w), n) < 0.7 || distance(bitcast<vec3f>(spot[b].xyz), p) > size) { continue; }
-      best = r; to = u32(i + 8) | (u32(j + 8) << 4u);
+      let q = vec2i(x + i, y + j);
+      if (q.x < 0 || q.y < 0 || q.x >= i32(W) || q.y >= i32(H)) { continue; }
+      // (one that sees only now and then sits in a crack itself: the last choice)
+      let b = u32(q.y) * W + u32(q.x); let r = f32(i * i + j * j) + select(0.0, 100.0, poor(b));
+      if (r < best && alike(b, p, n, 0.7, size * 10.0, size * 10.0)) { best = r; to = u32(i + 64) | (u32(j + 64) << 7u); }
     } }
+    if (best > 99.0 && (seen[at] & INNER) != 0u) {
+      best = 9999.0;
+      for (var j = -15; j <= 15; j++) { for (var i = -15; i <= 15; i++) {
+        let q = vec2i(x + i * 4, y + j * 4); let r = f32(i * i + j * j) * 16.0;
+        if (q.x < 0 || q.y < 0 || q.x >= i32(W) || q.y >= i32(H) || r >= best) { continue; }
+        let b = u32(q.y) * W + u32(q.x);
+        if (!poor(b) && alike(b, p, n, 0.98, size, size * 90.0)) { best = r; to = u32(i * 4 + 64) | (u32(j * 4 + 64) << 7u); }
+      } }
+    }
   }
-  seen[at] = (seen[at] & 0xffffffu) | (to << 24u);
+  seen[at] = (seen[at] & 0xc000ffffu) | (to << 16u);
 }
-fn lender(at: u32) -> u32 { let s = seen[at] >> 24u; if (s == 0u) { return at; } return u32(i32(at) + i32(s & 15u) - 8 + (i32(s >> 4u) - 8) * i32(W)); }
+fn lender(at: u32) -> u32 { let s = (seen[at] >> 16u) & 0x3fffu; if (s == 0u) { return at; } return u32(i32(at) + i32(s & 127u) - 64 + (i32(s >> 7u) - 64) * i32(W)); }
 
 /// A place in the air that is inside of something: nothing is known about it.
 fn lost(at: u32) -> bool { return dead(at) && (idx[(kind[at].x & 0xffffffu) * 6u + 4u] & 0x20000000u) != 0u; }

@@ -50,6 +50,22 @@ G.film = async (source: string, times: number[], looks: { look: Record<string, n
   } catch (e) { errors.push(String((e as Error).stack ?? e).slice(0, 2000)); }
   return { shots, log, errors: [...new Set(errors)] };
 };
+/** How bright each lamp makes the place at full strength, and where the most: to choose powers by. */
+G.lamps = async (source: string, options: object) => {
+  await begun; errors.length = 0; Light.keep = true; const log: string[] = [];
+  try {
+    const memo: any = { light: options }, play = stage.open(loadTheme(source).fn, DEMO, null, { memo }); await stage.bake(play);
+    for (const light of play.kit.lights) for (const g of light.lamps) for (let k = 0; k < g.n; k++) {
+      const s = await light.sheet(g.low, g.first + k), T = light.tables, { w, h } = light.plan, seen: [number, number][] = [], side = g.low ? 2 : 1;
+      for (let y = 0; y < h; y += side) for (let x = 0; x < w; x += side) { const o = y * w + x, i = ((y / side) * (w / side) + x / side) * 3; if (T.kind[o * 2] === 0xffffffff || T.idx[(T.kind[o * 2] & 0xffffff) * 6 + 4] & 0x20000000) continue; seen.push([Math.max(s[i], s[i + 1], s[i + 2]), o]); }
+      seen.sort((a, b) => a[0] - b[0]);
+      const at = (f: number) => seen[Math.floor((seen.length - 1) * f)], top = at(1)[1], many = (v: number) => (100 * (1 - seen.findIndex((q) => q[0] > v) / seen.length) * (at(1)[0] > v ? 1 : 0)).toFixed(1);
+      log.push(`${g.name}${g.n > 1 ? " " + k : ""}: half of the surface below ${at(0.5)[0].toFixed(4)}, a tenth above ${at(0.9)[0].toFixed(3)}, ${many(1)} % brighter than white; the most ${at(1)[0].toFixed(1)} at ${[0, 1, 2].map((a) => T.spot[top * 4 + a].toFixed(0)).join(" ")}`);
+    }
+    G.last = play.kit.lights[0];
+  } catch (e) { errors.push(String((e as Error).stack ?? e)); }
+  return { shots: [], log, errors };
+};
 /** How fast rays are: pieces of growing size of a round of each kind, by the clock on the wall. */
 G.speed = async (source: string, options: object) => {
   await begun; errors.length = 0; Light.keep = true; const log: string[] = [];

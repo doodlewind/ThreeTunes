@@ -1,0 +1,24 @@
+{
+  "name": "Ring of Snow",
+  "description": "Somebody leaves a lit window behind so that it may stay lit, and walks once round a road of snow, until he is back where it stood.",
+  "license": "MIT",
+  "entry": "theme.js",
+  "poster": "poster.png",
+  "hosts": ["song-player"],
+  "requires": ["song.clock"],
+  "enhances": ["song.words", "song.sound"],
+  "song": {
+    "format": 1,
+    "title": "Wanderers",
+    "artist": "ルシュカ",
+    "also": {
+      "titles": ["Wanderers (feat. ルシュカ)"],
+      "artists": ["やまだ豊", "Yutaka Yamada", "Luschka", "Rushuka"]
+    },
+    "duration": 226,
+    "times": "times.json",
+    "best": 95.5,
+    "box": [55, 17, 910, 532],
+    "colors": ["#1d1916", "#f4eee0", "#e8a23c", "#8d867a"]
+  }
+}

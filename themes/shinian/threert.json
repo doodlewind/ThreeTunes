@@ -1,0 +1,25 @@
+{
+  "name": "The Same Door",
+  "description": "Two people pass through one slow revolving door of ribbed glass, before and after; only once, for a single turn, do they stand in the same part of it.",
+  "license": "MIT",
+  "entry": "theme.js",
+  "poster": "poster.png",
+  "hosts": ["song-player"],
+  "requires": ["song.clock"],
+  "enhances": ["song.words", "song.sound"],
+  "song": {
+    "format": 1,
+    "title": "十年",
+    "artist": "陳奕迅",
+    "also": {
+      "titles": ["Ten Years", "Shi Nian"],
+      "artists": ["陈奕迅", "Eason Chan"]
+    },
+    "duration": 205,
+    "bpm": 124.1,
+    "times": "times.json",
+    "best": 104.5,
+    "box": [42, 24, 937, 521],
+    "colors": ["#0d0f0f", "#5d6462", "#c9cfca", "#e2b368"]
+  }
+}

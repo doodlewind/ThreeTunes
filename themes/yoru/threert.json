@@ -1,0 +1,24 @@
+{
+  "name": "City After Rain",
+  "description": "A slab of wet road mirrors a whole city at night and runs towards you on the beat, until the first gold of the morning lies on it from end to end.",
+  "license": "MIT",
+  "entry": "theme.js",
+  "poster": "poster.png",
+  "hosts": ["song-player"],
+  "requires": ["song.clock"],
+  "enhances": ["song.words", "song.sound"],
+  "song": {
+    "format": 1,
+    "title": "夜に駆ける",
+    "artist": "YOASOBI",
+    "also": {
+      "titles": ["Racing Into The Night", "Into The Night", "Yoru ni Kakeru"]
+    },
+    "duration": 259,
+    "bpm": 130,
+    "times": "times.json",
+    "best": 84.6,
+    "box": [52, 26, 891, 523],
+    "colors": ["#0a2338", "#ffd89a", "#7fe6de", "#ff7a93"]
+  }
+}

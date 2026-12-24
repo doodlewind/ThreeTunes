@@ -1,0 +1,25 @@
+{
+  "name": "The Long Green Train",
+  "description": "A green night train swings through the loess hills; the light of its windows runs along the bank and becomes the words, and the last red lamp leaves us behind.",
+  "license": "MIT",
+  "entry": "theme.js",
+  "poster": "poster.png",
+  "hosts": ["song-player"],
+  "requires": ["song.clock"],
+  "enhances": ["song.words", "song.sound"],
+  "song": {
+    "format": 1,
+    "title": "执着",
+    "artist": "许巍",
+    "also": {
+      "titles": ["執著", "执著", "執着", "Zhi Zhuo"],
+      "artists": ["許巍", "Xu Wei"]
+    },
+    "duration": 278,
+    "bpm": 104.5,
+    "times": "times.json",
+    "best": 114.6,
+    "box": [41, 21, 899, 492],
+    "colors": ["#143a2c", "#c4935a", "#ffd27a", "#0d2427"]
+  }
+}

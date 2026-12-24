@@ -1,0 +1,40 @@
+{
+  "lines": [
+    [20.93, 25.61],
+    [27.68, 32.43],
+    [34.41, 42.09],
+    [50.24, 56.22],
+    [63.92, 72.82],
+    [77.31, 83.63],
+    [86.06, 91.63],
+    [113.66, 122.22],
+    [127.15, 134.55],
+    [142.51, 148.49],
+    [156.78, 165.68],
+    [169.62, 175.94],
+    [178.09, 183.39],
+    [203.13, 209.11],
+    [228.12, 237.02],
+    [241.07, 247.39],
+    [249.69, 255.26]
+  ],
+  "parts": [
+    {"kind": "intro", "start": 0, "end": 20.53, "energy": 0.35},
+    {"kind": "verse", "start": 20.53, "end": 43.09, "energy": 0.5},
+    {"kind": "break", "start": 43.09, "end": 49.84, "energy": 0.6},
+    {"kind": "verse", "start": 49.84, "end": 57.22, "energy": 0.5},
+    {"kind": "break", "start": 57.22, "end": 63.52, "energy": 0.6},
+    {"kind": "chorus", "start": 63.52, "end": 92.63, "energy": 0.88},
+    {"kind": "break", "start": 92.63, "end": 113.26, "energy": 0.6},
+    {"kind": "verse", "start": 113.26, "end": 135.55, "energy": 0.5},
+    {"kind": "break", "start": 135.55, "end": 142.11, "energy": 0.6},
+    {"kind": "verse", "start": 142.11, "end": 149.49, "energy": 0.5},
+    {"kind": "break", "start": 149.49, "end": 156.38, "energy": 0.6},
+    {"kind": "verse", "start": 156.38, "end": 184.39, "energy": 0.5},
+    {"kind": "break", "start": 184.39, "end": 202.73, "energy": 0.6},
+    {"kind": "verse", "start": 202.73, "end": 210.11, "energy": 0.5},
+    {"kind": "break", "start": 210.11, "end": 227.72, "energy": 0.6},
+    {"kind": "chorus", "start": 227.72, "end": 256.76, "energy": 0.88},
+    {"kind": "outro", "start": 256.76, "end": 303, "energy": 0.3}
+  ]
+}

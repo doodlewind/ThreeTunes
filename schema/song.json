@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "The song a theme is made for (docs/SONGS.md)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "title",
+    "artist",
+    "duration",
+    "times"
+  ],
+  "properties": {
+    "format": {
+      "const": 1
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "artist": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "album": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "also": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "titles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "maxItems": 40,
+          "uniqueItems": true
+        },
+        "artists": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "maxItems": 40,
+          "uniqueItems": true
+        }
+      },
+      "description": "other spellings"
+    },
+    "isrc": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Z]{2}[A-Z0-9]{3}[0-9]{7}$",
+        "description": "an ISRC without hyphens"
+      },
+      "maxItems": 40,
+      "uniqueItems": true
+    },
+    "duration": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 36000
+    },
+    "bpm": {
+      "type": "number",
+      "minimum": 20,
+      "maximum": 400
+    },
+    "recordings": {
+      "type": "array",
+      "maxItems": 40,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "duration"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "duration": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 36000
+          },
+          "audio": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(flac-md5:[0-9a-f]{32}|sha256:[0-9a-f]{64})$",
+              "description": "flac-md5:… or sha256:… of the sound without its tags"
+            },
+            "maxItems": 40,
+            "uniqueItems": true
+          },
+          "print": {
+            "type": "string",
+            "pattern": "^(?![./])(?!.*(\\.\\.|//|\\\\|:)).{1,200}\\.print$",
+            "description": "the path of a .print file in this folder"
+          }
+        }
+      }
+    },
+    "times": {
+      "type": "string",
+      "pattern": "^(?![./])(?!.*(\\.\\.|//|\\\\|:)).{1,200}\\.json$",
+      "description": "the path of a .json file in this folder"
+    },
+    "best": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 36000,
+      "description": "seconds"
+    },
+    "box": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 960
+      },
+      "minItems": 4,
+      "maxItems": 4,
+      "description": "left, top, right, bottom in px of the 960 x 540 stage"
+    },
+    "colors": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^#[0-9a-f]{6}$",
+        "description": "a colour such as #0a2338"
+      },
+      "maxItems": 6
+    }
+  }
+}

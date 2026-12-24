@@ -1,0 +1,6 @@
+{
+  "name": "Players",
+  "description": "Players for every song that has no theme of its own.",
+  "license": "MIT",
+  "contents": ["quiet", "lagoon", "mercury"]
+}

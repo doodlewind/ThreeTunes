@@ -1,0 +1,25 @@
+{
+  "name": "Where Two Lights Meet",
+  "description": "On the stone floor of a small ballroom a rose and a green spotlight look for each other; two shadows dance in them, and where they meet the floor turns white.",
+  "license": "MIT",
+  "entry": "theme.js",
+  "poster": "poster.png",
+  "hosts": ["song-player"],
+  "requires": ["song.clock"],
+  "enhances": ["song.words", "song.sound"],
+  "song": {
+    "format": 1,
+    "title": "阿珍爱上了阿强",
+    "artist": "五条人",
+    "also": {
+      "titles": ["阿珍愛上了阿強"],
+      "artists": ["五條人", "Wu Tiao Ren", "WuTiaoRen"]
+    },
+    "duration": 409.49,
+    "bpm": 155.8,
+    "times": "times.json",
+    "best": 60,
+    "box": [37, 63, 931, 497],
+    "colors": ["#0f1f1a", "#ff8fa6", "#8ff0c8", "#fff3e0"]
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "name": "Carved in Spruce",
+  "description": "Hills carved from one plank of guitar wood; a walker no longer young crosses them with a guitar case and sits down to play when the sun goes.",
+  "license": "MIT",
+  "entry": "theme.js",
+  "poster": "poster.png",
+  "hosts": ["song-player"],
+  "requires": ["song.clock"],
+  "enhances": ["song.words", "song.sound"],
+  "song": {
+    "format": 1,
+    "title": "山丘",
+    "artist": "李宗盛",
+    "also": {
+      "titles": ["Hill", "Hills", "Shan Qiu"],
+      "artists": ["Jonathan Lee"]
+    },
+    "duration": 405.24,
+    "bpm": 91.4,
+    "times": "times.json",
+    "best": 258,
+    "box": [58, 20, 864, 519],
+    "colors": ["#e2ab62", "#4a2418", "#4fa79c", "#f4ead6"]
+  }
+}

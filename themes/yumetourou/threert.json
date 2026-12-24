@@ -1,0 +1,24 @@
+{
+  "name": "A Piece of Sky",
+  "description": "A slab broken out of the sky holds one whole day: a comet lights the words, the sky splits in two, and the last note closes it.",
+  "license": "MIT",
+  "entry": "theme.js",
+  "poster": "poster.png",
+  "hosts": ["song-player"],
+  "requires": ["song.clock"],
+  "enhances": ["song.words", "song.sound"],
+  "song": {
+    "format": 1,
+    "title": "夢灯籠",
+    "artist": "RADWIMPS",
+    "also": {
+      "titles": ["夢灯籠 (Original Version)", "梦灯笼", "Dream Lantern", "Yumetourou"]
+    },
+    "duration": 132,
+    "bpm": 109.6,
+    "times": "times.json",
+    "best": 104,
+    "box": [31, 37, 930, 515],
+    "colors": ["#0552ae", "#62caf0", "#ffc76e", "#ff7a52"]
+  }
+}

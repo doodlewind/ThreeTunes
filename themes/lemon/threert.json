@@ -1,0 +1,24 @@
+{
+  "name": "A Slice of Light",
+  "description": "A slice of fruit lights up sac by sac as the song is sung, and all of it glows on the last note. The words are woven into a black mourning ribbon.",
+  "license": "MIT",
+  "entry": "theme.js",
+  "poster": "poster.png",
+  "hosts": ["song-player"],
+  "requires": ["song.clock"],
+  "enhances": ["song.words", "song.sound"],
+  "song": {
+    "format": 1,
+    "title": "Lemon",
+    "artist": "米津玄師",
+    "also": {
+      "artists": ["米津玄师", "Kenshi Yonezu"]
+    },
+    "duration": 256,
+    "bpm": 86.9,
+    "times": "times.json",
+    "best": 232,
+    "box": [33, 18, 914, 519],
+    "colors": ["#ffe01a", "#fff6b8", "#efe488", "#0c0b08"]
+  }
+}

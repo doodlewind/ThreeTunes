@@ -1,0 +1,25 @@
+{
+  "name": "Rows of a Summer Page",
+  "description": "A pencil writes a summer field on torn paper; its rows are the ruled lines of the page, and the rain that brings the colour runs over the edge.",
+  "license": "MIT",
+  "entry": "theme.js",
+  "poster": "poster.png",
+  "hosts": ["song-player"],
+  "requires": ["song.clock"],
+  "enhances": ["song.words", "song.sound"],
+  "song": {
+    "format": 1,
+    "title": "七里香",
+    "artist": "周杰倫",
+    "also": {
+      "titles": ["Common Jasmin Orange", "Common Jasmine Orange", "Qi Li Xiang"],
+      "artists": ["周杰伦", "Jay Chou"]
+    },
+    "duration": 299,
+    "bpm": 142.2,
+    "times": "times.json",
+    "best": 259.59,
+    "box": [36, 32, 950, 525],
+    "colors": ["#f6f0e2", "#33343a", "#6f9a4a", "#3f8f8a"]
+  }
+}

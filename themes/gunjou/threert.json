@@ -1,0 +1,24 @@
+{
+  "name": "One Tube of Blue",
+  "description": "A canvas on an easel and a single pigment. The picture is painted for as long as the song lasts, and is finished with its last note.",
+  "license": "MIT",
+  "entry": "theme.js",
+  "poster": "poster.png",
+  "hosts": ["song-player"],
+  "requires": ["song.clock"],
+  "enhances": ["song.words", "song.sound"],
+  "song": {
+    "format": 1,
+    "title": "群青",
+    "artist": "YOASOBI",
+    "also": {
+      "titles": ["Ultramarine", "Gunjou", "Gunjo"]
+    },
+    "duration": 248,
+    "bpm": 136,
+    "times": "times.json",
+    "best": 228.5,
+    "box": [103, 12, 911, 524],
+    "colors": ["#191bbe", "#0c0b6b", "#eceff5", "#a9b2f5"]
+  }
+}

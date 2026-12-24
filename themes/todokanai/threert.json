@@ -1,0 +1,25 @@
+{
+  "name": "Frost on the Pane",
+  "description": "Frost ferns grow over a pane of old glass for as long as the song lasts. Each line is written in breath, and dries before anyone can read it.",
+  "license": "MIT",
+  "entry": "theme.js",
+  "poster": "poster.png",
+  "hosts": ["song-player"],
+  "requires": ["song.clock"],
+  "enhances": ["song.words", "song.sound"],
+  "song": {
+    "format": 1,
+    "title": "届かない恋",
+    "artist": "小木曽雪菜",
+    "also": {
+      "titles": ["届かない恋 Valentine Live", "届かない恋 Live at Campus Fes", "届かない恋 -live at campus fes-", "届かない恋 ~Valentine Live~", "Todokanai Koi"],
+      "artists": ["小木曾雪菜", "Setsuna Ogiso", "米澤円", "上原れな", "WHITE ALBUM2"]
+    },
+    "duration": 303,
+    "bpm": 134.9,
+    "times": "times.json",
+    "best": 233.64,
+    "box": [26, 17, 934, 523],
+    "colors": ["#eaf3f5", "#07161b", "#3f7f74", "#9cc3cb"]
+  }
+}

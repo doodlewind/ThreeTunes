@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/meshy-dev/ThreeRT/main/contracts/schema/threert-host-1.json",
+  "format": "threert-host/1",
+  "id": "song-player",
+  "about": "A music player that shows each song in a three.js scene of its own.",
+  "platform": "macos",
+  "form": "embedded",
+  "display": { "logicalViewports": [[960, 540]] },
+  "renderers": ["webgpu"],
+  "capabilities": [
+    "input.pointer",
+    "display.clear",
+    "song.clock",
+    "song.controls",
+    "song.words",
+    "song.sound",
+    "song.cover",
+    "song.light",
+    "song.deck"
+  ],
+  "sections": {
+    "song": { "schema": "schema/song.json" },
+    "player": { "schema": "schema/player.json" },
+    "playlist": { "schema": "schema/playlist.json", "in": "collection" }
+  }
+}

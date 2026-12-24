@@ -1,0 +1,24 @@
+{
+  "name": "The Tide Line",
+  "description": "A whole city of sand stands golden at the edge of the sea; the tide takes it wall by wall, and leaves a clean beach and the morning.",
+  "license": "MIT",
+  "entry": "theme.js",
+  "poster": "poster.png",
+  "hosts": ["song-player"],
+  "requires": ["song.clock"],
+  "enhances": ["song.words", "song.sound"],
+  "song": {
+    "format": 1,
+    "title": "Viva La Vida",
+    "artist": "Coldplay",
+    "also": {
+      "titles": ["Viva La Vida or Death and All His Friends"]
+    },
+    "duration": 242,
+    "bpm": 138.1,
+    "times": "times.json",
+    "best": 179.5,
+    "box": [44, 22, 917, 525],
+    "colors": ["#e2b46c", "#fbf6ea", "#1f9d95", "#b5142c"]
+  }
+}

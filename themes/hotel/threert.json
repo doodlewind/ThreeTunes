@@ -1,0 +1,24 @@
+{
+  "name": "The Road That Comes Round",
+  "description": "An old inn stands on a piece of desert cut out at nightfall; light goes from arch to arch in it, and the road that leaves its gate comes round to the same gate.",
+  "license": "MIT",
+  "entry": "theme.js",
+  "poster": "poster.png",
+  "hosts": ["song-player"],
+  "requires": ["song.clock"],
+  "enhances": ["song.words", "song.sound", "song.light"],
+  "song": {
+    "format": 1,
+    "title": "Hotel California",
+    "artist": "Eagles",
+    "also": {
+      "artists": ["The Eagles"]
+    },
+    "duration": 391,
+    "bpm": 147.2,
+    "times": "times.json",
+    "best": 142,
+    "box": [84, 33, 889, 487],
+    "colors": ["#0f3a44", "#c8683a", "#ffc070", "#35d6c6"]
+  }
+}

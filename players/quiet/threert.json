@@ -1,0 +1,15 @@
+{
+  "name": "Silver Quartet",
+  "description": "Four small silver windows snapped together, and the words turn amber as they are sung.",
+  "license": "MIT",
+  "entry": "theme.js",
+  "poster": "poster.png",
+  "hosts": ["song-player"],
+  "requires": ["song.clock", "song.deck"],
+  "enhances": ["song.words", "song.sound", "song.cover"],
+  "player": {
+    "format": 1,
+    "best": 41,
+    "box": [94, 30, 866, 509]
+  }
+}

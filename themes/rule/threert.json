@@ -1,0 +1,24 @@
+{
+  "name": "Smash the Sign",
+  "description": "A brand-new enamel sign takes a hit on every syllable. By the last note there is hardly any red left.",
+  "license": "MIT",
+  "entry": "theme.js",
+  "poster": "poster.png",
+  "hosts": ["song-player"],
+  "requires": ["song.clock"],
+  "enhances": ["song.words", "song.sound"],
+  "song": {
+    "format": 1,
+    "title": "ルル",
+    "artist": "Ado",
+    "also": {
+      "titles": ["RuLe", "Rule", "RuLe (ルル)"]
+    },
+    "duration": 200,
+    "bpm": 132,
+    "times": "times.json",
+    "best": 98.5,
+    "box": [38, 15, 932, 522],
+    "colors": ["#cc0f16", "#131111", "#f4f1ea", "#7a3c1c"]
+  }
+}

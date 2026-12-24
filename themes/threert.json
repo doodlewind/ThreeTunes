@@ -1,0 +1,10 @@
+{
+  "name": "Examples",
+  "description": "Themes for fifteen songs, made for this player.",
+  "license": "MIT",
+  "contents": ["gunjou", "lemon", "yumetourou", "rule", "todokanai", "yoru", "wanderers", "azhen", "skylight", "qilixiang", "hotel", "shinian", "shanqiu", "viva", "zhizhuo"],
+  "playlist": {
+    "format": 1,
+    "kind": "playlist"
+  }
+}

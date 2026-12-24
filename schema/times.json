@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "When things happen in a song, without its words (docs/SONGS.md)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "lines",
+    "parts"
+  ],
+  "properties": {
+    "lines": {
+      "type": "array",
+      "maxItems": 2000,
+      "items": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 2,
+        "items": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "description": "start and end of each sung line, in seconds"
+    },
+    "parts": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "start",
+          "end",
+          "energy"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "intro",
+              "verse",
+              "chorus",
+              "break",
+              "outro"
+            ]
+          },
+          "start": {
+            "type": "number",
+            "minimum": 0
+          },
+          "end": {
+            "type": "number",
+            "minimum": 0
+          },
+          "energy": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "Up Through the Rooms",
+  "description": "Through a keyhole we follow somebody from room to white paper room, one long afternoon, up to the window in the last roof.",
+  "license": "MIT",
+  "entry": "theme.js",
+  "poster": "poster.png",
+  "hosts": ["song-player"],
+  "requires": ["song.clock"],
+  "enhances": ["song.words", "song.sound"],
+  "song": {
+    "format": 1,
+    "title": "SKYLIGHT",
+    "artist": "Aimer",
+    "duration": 213,
+    "bpm": 136.9,
+    "times": "times.json",
+    "best": 58,
+    "box": [66, 11, 853, 523],
+    "colors": ["#f7f5ee", "#8fb0cc", "#33445f", "#f3cd62"]
+  }
+}

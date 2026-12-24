@@ -104,7 +104,7 @@ const parts: Record<string, () => Promise<Player>> = {
     const worn = (title: string, theme: string | null) => r.until(`${title}: ${theme}`, (s) => s.songs.find((x) => x.title === title)?.theme === theme, 5), rule = (matching: object) => r.act("settings", { matching });
     rule({ automatic: "off", rules: [], songs: {} }); await worn("Lemon", null);
     rule({ automatic: "off", rules: [{ when: { artist: { contains: "ferry" } }, use: "examples/shanqiu" }], songs: {} }); await worn("Window Seat", "examples/shanqiu");
-    rule({ automatic: "any", rules: [{ when: { title: { is: "Lemon" } }, use: "player:ember" }], songs: {} }); await worn("Lemon", null); await worn("Window Seat", null);
+    rule({ automatic: "any", rules: [{ when: { title: { is: "Lemon" } }, use: "player:mercury" }], songs: {} }); await worn("Lemon", null); await worn("Window Seat", null);
     r.act("wear", { song: r.song("Lemon").id, use: "examples/viva" }); await worn("Lemon", "examples/viva");
     await r.open("settings"); r.do({ type: "tab", window: "settings", at: 1 }); await r.picture("settings", "matching");
     r.act("wear", { song: r.song("Lemon").id, use: null }); await worn("Lemon", null);

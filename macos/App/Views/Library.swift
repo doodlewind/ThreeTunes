@@ -220,7 +220,7 @@ extension Model {
     func named(_ use: String?) -> String {
         guard let use else { return "Automatic" }
         if use == "player" { return "Your Player" }
-        if use.hasPrefix("player:") { let id = String(use.dropFirst(7)); return shelf.players.first { $0.id == id }?.name ?? id }
+        if use.hasPrefix("player:") { let id = String(use.dropFirst(7)); return shelf.players.first { $0.id == id }?.name ?? "A player that is gone" }
         return theme(use)?.name ?? "A theme that is gone"
     }
 }

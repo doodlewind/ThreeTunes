@@ -1,6 +1,7 @@
 // Shows one theme at a time on a WebGPU canvas: opens it, gives it the music, draws its layers into one picture in
 // linear light, then adds the bloom, grain and vignette it asked for. The same file runs in ThreeRT and in a browser.
 import { along } from "./along.ts";
+import { FILM } from "./film.ts";
 import * as THREE from "three/webgpu";
 import * as TSL from "three/tsl";
 import { bloom } from "three/addons/tsl/display/BloomNode.js";
@@ -134,6 +135,17 @@ const FINISH = `fn finish(pic: texture_2d<f32>, smp: sampler, bright: texture_2d
   let drop = under * shadow * edge * (1.0 - lit);
   return vec4f(s * lit, lit + drop) * fade;
 }`;
+/** The same for a theme that asks for film: light is bent, not cut off, and may go on above white where the display can. */
+const FILMED = [
+  ["fn finish(", "fn filmed("], ["glowing: f32)", "glowing: f32, amount: f32, peak: f32)"],
+  ["  let p = max(t.rgb + glow.rgb * glowing, vec3f(0.0)) * edge;\n  let a = clamp(t.a, 0.0, 1.0) * edge;\n", "  let a = clamp(t.a, 0.0, 1.0) * edge;\n  let p = film(max(t.rgb + glow.rgb * glowing, vec3f(0.0)), amount, peak) * edge;\n"],
+  // glow lies over the uncovered part of a pixel too: without that the edges of things in strong bloom get a dark line
+  ["clamp(m - a, 0.0, 1.0)", "clamp(max(m - a, min(max(glow.r, max(glow.g, glow.b)) * glowing * edge, m)), 0.0, 1.0)"],
+  ["min(p / max(max(a, m), 0.00001), vec3f(1.0))", "min(p / max(max(a + (1.0 - a) * e, min(m, 1.0)), 0.00001), vec3f(peak))"],
+  ["(1.0 - abs(", "max(0.0, 1.0 - abs("], ["vec3f(0.0), vec3f(1.0));\n  let under", "vec3f(0.0), vec3f(1.055 * pow(peak, 1.0 / 2.4) - 0.055));\n  let under"],
+].reduce((s, [a, b]) => { if (!s.includes(a)) throw new Error(a); return s.replace(a, b); }, FINISH) + "\n" + FILM;
+/** Everything drawn so far, times one number. */
+const TIMES = (T: any, by: any) => { const m = new THREE.NodeMaterial(); m.depthTest = m.depthWrite = false; m.transparent = true; m.blending = THREE.CustomBlending; m.blendEquation = THREE.AddEquation; m.blendSrc = THREE.DstColorFactor; m.blendDst = THREE.ZeroFactor; m.blendSrcAlpha = THREE.ZeroFactor; m.blendDstAlpha = THREE.OneFactor; m.fragmentNode = T.vec4(by, by, by, 1); return new THREE.QuadMesh(m); };
 /** The silhouette, small and soft: 13 taps one way, then the other. */
 const SOFT = `fn soft(pic: texture_2d<f32>, smp: sampler, uv: vec2f, way: vec2f, whole: f32) -> vec4f {
   var s = 0.0; var k = 0.0;
@@ -153,7 +165,9 @@ export class Stage {
   fade = 1;
   private rt!: THREE.RenderTarget;
   private soft!: [THREE.RenderTarget, THREE.RenderTarget];
-  private quad!: THREE.QuadMesh; private softs!: THREE.QuadMesh[]; private cover!: THREE.QuadMesh;
+  /** how many times brighter than white the display may go; only themes with film use it */
+  peak = 1;
+  private quad!: THREE.QuadMesh; private filmed!: THREE.QuadMesh; private times!: THREE.QuadMesh; private softs!: THREE.QuadMesh[]; private cover!: THREE.QuadMesh;
   private glow: any;
   private u: Record<string, any> = {};
   private w = 0; private h = 0;
@@ -172,7 +186,7 @@ export class Stage {
     const T = TSL as any, target = (w: number, h: number, o: object) => { const t = new THREE.RenderTarget(w, h, o); t.texture.colorSpace = THREE.NoColorSpace; t.texture.generateMipmaps = false; return t; };
     this.rt = target(W, H, { type: THREE.HalfFloatType, samples: 4, depthBuffer: true });
     this.soft = [target(192, 108, { type: THREE.UnsignedByteType, depthBuffer: false }), target(192, 108, { type: THREE.UnsignedByteType, depthBuffer: false })];
-    for (const n of ["grain", "shadow", "fade", "seed", "glow"]) this.u[n] = T.uniform(0);
+    for (const n of ["grain", "shadow", "fade", "seed", "glow", "film", "peak", "times"]) this.u[n] = T.uniform(0);
     this.u.view = T.uniform(new THREE.Vector4(0, 0, 1, 1));
     const pic = T.texture(this.rt.texture);
     this.glow = (bloom as any)(pic, 1, 0.4, 0.75);
@@ -190,8 +204,14 @@ export class Stage {
       quad(soft({ pic: first, smp: T.sampler(first), uv: T.uv(), way: T.vec2(0, 1 / 84), whole: T.float(0) })),
     ];
     this.cover = quad(T.wgslFn(COVER)({ pic, smp: T.sampler(pic), uv: T.uv() }));
-    this.quad = quad(T.wgslFn(FINISH)({ pic, smp: T.sampler(pic), bright: this.glow.getTextureNode(), shade, at: T.uv(), view: this.u.view, grain: this.u.grain, shadow: this.u.shadow, fade: this.u.fade, seed: this.u.seed, glowing: this.u.glow }), true);
+    const last = { pic, smp: T.sampler(pic), bright: this.glow.getTextureNode(), shade, at: T.uv(), view: this.u.view, grain: this.u.grain, shadow: this.u.shadow, fade: this.u.fade, seed: this.u.seed, glowing: this.u.glow };
+    this.quad = quad(T.wgslFn(FINISH)(last), true);
+    this.filmed = quad(T.wgslFn(FILMED)({ ...last, amount: this.u.film, peak: this.u.peak }), true);
+    this.times = TIMES(T, this.u.times);
   }
+
+  /** The last step, as the theme wants it. */
+  private get last(): THREE.QuadMesh { return (this.play?.kit.post_.film ?? 0) > 0 ? this.filmed : this.quad; }
 
   get density() { return Math.max(1, this.h / H); }
 
@@ -215,7 +235,10 @@ export class Stage {
     const r = this.renderer, off: { o: THREE.Object3D; visible: boolean; culled: boolean }[] = [], was = r.getRenderTarget();
     for (const l of play.kit.layers) l.traverse((o) => { if (o !== l && (!o.visible || o.frustumCulled)) { off.push({ o, visible: o.visible, culled: o.frustumCulled }); o.visible = true; o.frustumCulled = false; } });
     let jobs: Promise<unknown>[] = [];
-    try { r.setRenderTarget(this.rt); jobs = play.kit.layers.map((l) => r.compileAsync(l, l.camera)); }
+    try {
+      r.setRenderTarget(this.rt); jobs = play.kit.layers.map((l) => r.compileAsync(l, l.camera));
+      if (play.kit.post_.film > 0) { r.setRenderTarget(null); jobs.push(r.compileAsync(this.filmed as any, (this.filmed as any).camera)); }
+    }
     finally { r.setRenderTarget(was); for (const x of off) { x.o.visible = x.visible; x.o.frustumCulled = x.culled; } }
     await Promise.race([Promise.all(jobs), new Promise((f) => setTimeout(f, 9000))]);
     // its light as far as one can look at it
@@ -232,7 +255,7 @@ export class Stage {
     }
   }
   close() { this.play?.dispose(); this.play = null; }
-  dispose() { this.close(); for (const t of [this.rt, ...this.soft]) t.dispose(); this.glow?.dispose?.(); for (const q of [this.quad, this.cover, ...this.softs]) (q.material as THREE.Material).dispose(); }
+  dispose() { this.close(); for (const t of [this.rt, ...this.soft]) t.dispose(); this.glow?.dispose?.(); for (const q of [this.quad, this.filmed, this.times, this.cover, ...this.softs]) (q.material as THREE.Material).dispose(); }
 
   private picture(kit: Kit) {
     const r = this.renderer;
@@ -241,9 +264,17 @@ export class Stage {
     r.setRenderTarget(this.rt);
     r.setClearColor(0x000000, 0);
     r.clear(true, true, true);
-    kit.layers.forEach((l, i) => { if (i) r.clear(false, true, false); r.render(l, l.camera); });
-    const p = kit.post_;
-    this.u.grain.value = p.grain; this.u.shadow.value = p.shadow; this.u.glow.value = p.bloom[0] > 0 ? 1 : 0;
+    const p = kit.post_, open = Math.min(1000, Math.max(0.001, p.exposure)), times = (x: number) => { this.u.times.value = x; this.times.render(r); };
+    // layers that stay as they are lie among others that the eye sees brighter or darker: what is there is divided
+    // before those, and multiplied again when they are drawn
+    let lit = false;
+    kit.layers.forEach((l, i) => {
+      if (open !== 1 && lit === l.steady) { if (i) times(lit ? open : 1 / open); lit = !lit; }
+      if (i) r.clear(false, true, false);
+      r.render(l, l.camera);
+    });
+    if (lit) times(open);
+    this.u.grain.value = p.grain; this.u.shadow.value = p.shadow; this.u.glow.value = p.bloom[0] > 0 ? 1 : 0; this.u.film.value = Math.min(1, p.film); this.u.peak.value = Math.max(1, this.peak);
     this.glow.strength.value = p.bloom[0]; this.glow.radius.value = p.bloom[1]; this.glow.threshold.value = p.bloom[2];
     this.softs.forEach((q, i) => { r.setRenderTarget(this.soft[i]); q.render(r); });
   }
@@ -268,7 +299,7 @@ export class Stage {
     this.under?.();
     if (m) {
       if (v) this.u.view.value.set(v.x, v.y, v.w, v.h);
-      this.quad.render(r);
+      this.last.render(r);
       this.u.view.value.set(0, 0, 1, 1);
     }
     return m;
@@ -297,7 +328,7 @@ export class Stage {
   async shot(w = W, h = H): Promise<Uint8Array> {
     const fade = this.u.fade.value;
     this.u.fade.value = 1;
-    const px = this.read(this.quad, w, h);
+    const px = this.read(this.last, w, h);
     this.u.fade.value = fade;
     return px;
   }

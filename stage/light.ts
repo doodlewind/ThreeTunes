@@ -16,7 +16,7 @@ export type Lamp = Shine & (
   | { /** zenith, horizon and what is below, or WGSL: `fn sky(d: vec3f) -> vec3f` */ sky: string | string[] }
   | { /** where it stands (a direction) */ sun: V3; /** its radius in radians */ soft?: number }
   | ({ /** one or several balls that burn together */ at: V3 | V3[]; r: number } & Aim)
-  | ({ /** the stations of one ball that moves */ way: V3[]; r: number } & Aim)
+  | ({ /** the stations of one ball that moves */ way: V3[]; r: number; /** its shadows as fine as those of lamps that stand still; four times the room */ fine?: boolean } & Aim)
   | { /** a surface that shines */ mesh: THREE.Mesh });
 export interface LightOptions { lamps: Record<string, Lamp>; /** texels per stage pixel */ texels?: number; /** rays per texel */ paths?: number; /** the sheet's area at most, as the side of a square */ size?: number; /** boxes in which moving things are lit (their lowest and highest corner); else the whole scene is one */ rooms?: [V3, V3][]; /** places in each room where light is kept for them */ probes?: number }
 export type Strength = number | string | [strength: number, color: string];
@@ -50,7 +50,7 @@ export class Light {
     // lamps, those with stations last and at half size
     let full = 0, low = 0;
     for (const [name, lamp] of names) {
-      const n = "way" in lamp ? lamp.way.length : 1, small = n > 1;
+      const n = "way" in lamp ? lamp.way.length : 1, small = n > 1 && !(lamp as { fine?: boolean }).fine;
       this.groups.set(name, { name, lamp, first: small ? low : full, n, low: small, own: new THREE.Color(lamp.color ?? "#ffffff"), color: new THREE.Color(lamp.color ?? "#ffffff"), strength: 1, at: 0, glow: (TSL as any).uniform(new THREE.Color(0)) });
       if (small) low += n; else full += n;
     }
@@ -199,6 +199,7 @@ export class Light {
   async sheet(low: boolean, layer: number): Promise<Float32Array> { return this.gpu!.sheet(low, layer); }
   /** @internal The mixed sheet as the materials see it: four numbers per texel. */
   async picture(): Promise<Float32Array> { return this.gpu!.picture(); }
+  /** @internal */ get lamps() { return [...this.groups.values()]; }
   /** @internal */ get tables(): Tables { return this.tables_!; }
   /** @internal Until everything sent so far is drawn. */
   async settled() { await this.gpu?.settled(); }

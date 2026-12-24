@@ -41,7 +41,7 @@ const ready = (async () => {
         if (f % 12 === 0) await new Promise((r) => setTimeout(r, 0));
       }
       const px = await stage.shot(w, h);
-      if (bare) cut = await portrait(stage);
+      if (bare) cut = await portrait(stage, cut?.box);
       const big = scale === 1 ? px : await stage.shot(w * scale, h * scale);
       shots.push(onDesk(big, w * scale, h * scale, k % 2 === 1).toDataURL("image/jpeg", 0.9));
       for (const n of [...play.notes(), ...outline(px, w, h)]) notes.add(`at ${t.toFixed(1)} s: ${n}`);

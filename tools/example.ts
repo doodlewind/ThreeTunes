@@ -3,7 +3,7 @@
 // stay out) → <id>.png (the thing alone, with stand-in words and no cover) and index.json.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { standIn, type Entry } from "../stage/demo.ts";
+import { around, standIn, type Entry } from "../stage/demo.ts";
 import { partsOf } from "../stage/parts.ts";
 import { moments } from "../make/maker.ts";
 import type { Song } from "../stage/song.ts";
@@ -27,7 +27,7 @@ for (const a of about) {
     lines: s.lines.map((l) => [r2(l.start), r2(l.end)]), parts: sections.map((p) => [p.kind, r2(p.start), r2(p.end), r2(p.energy)]),
     best: r2(a.best ?? (m.find((x) => x.what === "last chorus") ?? m.find((x) => x.what === "first chorus") ?? m[Math.floor(m.length / 2)]).t), box: [0, 0, 960, 540],
   };
-  const run = await chrome.run(page, source, standIn(e), table, null, [e.best], true);
+  const run = await chrome.run(page, source, standIn(e), table, null, around(e.best, s.duration), true);
   if (run.errors.length) { console.log(`✗ ${a.id}: ${run.errors[0]}`); bad++; continue; }
   writeFileSync(at(a.id + ".png"), bytes(run.cut!.url)); index.push({ ...e, box: run.cut!.box });
   console.log(`✓ ${a.id}: ${source.split("\n").length} lines, best at ${e.best} s`);

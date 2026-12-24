@@ -35,3 +35,7 @@ export function standIn(e: Pick<Entry, "id" | "title" | "artist" | "duration" | 
   });
   return { id: e.id, title: e.title, artist: e.artist, album: "", duration: e.duration, bpm: e.bpm, lines: timeLines(rows, e.duration), parts: e.parts.map(([kind, start, end, energy], index) => ({ index, kind, start, end, energy })) };
 }
+
+/** The room shows a theme from 3 s before its best moment to 9 s after it, and many a thing moves in that time. Take
+ *  a portrait at each of these moments, the best one last. */
+export const around = (best: number, duration: number) => [best - 3, best + 3, best + 6, best + 9, best].map((t) => Math.max(0, Math.min(duration, t)));

@@ -3,6 +3,7 @@
 import * as THREE from "three/webgpu";
 import { H, outline, Stage, W } from "../stage/stage.ts";
 import { onDesk } from "../stage/desk.ts";
+import { around } from "../stage/demo.ts";
 import { portrait, type Portrait } from "../stage/portrait.ts";
 import { loadTheme } from "../stage/load.ts";
 import type { Analysis } from "../stage/analysis.ts";
@@ -44,7 +45,7 @@ export class StageBench implements Bench {
           const px = await this.stage.shot(W, H);
           out.shots.push({ t, data: base64(onDesk(px, W, H, i % 2 === 1).toDataURL("image/jpeg", 0.86)) });
           for (const n of [...play.notes(), ...outline(px, W, H)]) notes.add(`at ${t.toFixed(1)} s: ${n}`);
-          if (shelf) this.picture = await portrait(this.stage);
+          if (shelf) this.picture = await portrait(this.stage, this.picture?.box);
           if (this.complaints.length) break;
         }
       } catch (e) { out.errors.push(String((e as Error).stack ?? e).slice(0, 1200)); }
@@ -56,7 +57,8 @@ export class StageBench implements Bench {
   }
   /** A picture for the shelf, at `t`. */
   async portrait(source: string, t: number): Promise<Portrait | null> {
-    const r = await this.try(source, [t], true);
+    this.picture = null;
+    const r = await this.try(source, around(t, this.song.duration), true);
     return r.errors.length ? null : this.picture;
   }
   private picture: Portrait | null = null;

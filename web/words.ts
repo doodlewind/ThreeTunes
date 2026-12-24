@@ -15,6 +15,11 @@ export const T = {
     ["The agent reads up on it, then writes", "It looks on the web for what the song was made for and what its makers said. Then it writes the player, looks at pictures of it and finds fault. It takes 10 to 25 minutes, and the music goes on meanwhile."],
     ["It is there from now on", "Whenever this song plays, its theme comes with it. One line changes it later: a brighter chorus, larger words, snow in place of rain."],
   ] as [string, string][],
+  h5: "Passing them on", share: [
+    ["One song, an album, a playlist", "A repository on GitHub holds as many themes as you like, in an order you choose. It can take in themes from somebody else's."],
+    ["Open somebody's", "Give the player the address. The themes come to you, and you bring the songs: files of your own, whatever they are called. The player knows them by their sound."],
+    ["Yours to decide", "Which theme a song gets is up to you: by itself, by rules you write, or chosen for one song."],
+  ] as [string, string][],
   h3: "What you need", needs: [
     ["A Mac", "With Apple silicon and macOS 14 or newer."],
     ["Your songs", "As files. They stay where they are and never leave your Mac."],
@@ -24,7 +29,7 @@ export const T = {
     ["The sound", "Never. Beat and parts are worked out on your Mac."],
     ["Title and artist", "Go to LRCLIB and iTunes, to look for lyrics and the cover."],
     ["Title, lyrics, times, the cover and your line", "Go to the maker of the agent you chose, through your own copy of it, and only when you have a theme made. The agent also searches the web for the song."],
-    ["The finished theme", "Stays with you, as a .js file you can open and read."],
+    ["The finished theme", "Stays with you, as a small folder you can open and read, until you share it."],
   ] as [string, string][],
   own: "Pictures, words and sound on this page are not from the recordings: the pictures are original, the words are stand-ins, and the tune is Orgel's own.",
   foot: "Orgel is a small open-source app made by one person. It has no ties to the artists, their labels, or the makers of the agents and apps it works with.", made: "Made with ThreeRT", source: "Source",

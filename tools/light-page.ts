@@ -1,0 +1,119 @@
+// The page tools/light.ts drives: kit.light looked at, measured and checked.
+import * as THREE from "three/webgpu";
+import { Stage } from "../stage/stage.ts";
+import { Light, type LightOptions } from "../stage/light.ts";
+import { loadTheme } from "../stage/load.ts";
+import { onDesk } from "../stage/desk.ts";
+import { DEMO } from "../stage/demo.ts";
+
+const errors: string[] = [], G = globalThis as any;
+for (const k of ["error", "warn"] as const) { const f = console[k].bind(console); console[k] = (...a: unknown[]) => { if (k === "error" || /WGSL|shader|pipeline|THREE\.(TSL|Node|WebGPU)/i.test(String(a[0]))) errors.push(a.map(String).join(" ").slice(0, 1500)); f(...a); }; }
+const canvas = document.querySelector("canvas")!;
+let stage: Stage, renderer: THREE.WebGPURenderer;
+const begun = (async () => {
+  renderer = new THREE.WebGPURenderer({ canvas, antialias: false, alpha: true });
+  renderer.setPixelRatio(+(new URLSearchParams(location.search).get("dpr") ?? 1.5)); renderer.setSize(960, 540, false);
+  await renderer.init();
+  (renderer.backend as any).device?.addEventListener("uncapturederror", (e: any) => errors.push(String(e.error?.message).slice(0, 1500)));
+  stage = new Stage(renderer);
+})();
+const queue = () => (renderer.backend as any).device.queue as GPUQueue, rest = (ms: number) => new Promise((f) => setTimeout(f, ms));
+
+/** A theme as it would run, about 60 frames a second; pictures at these seconds after it was opened. Then other settings of its lamps. */
+G.film = async (source: string, times: number[], looks: { look: Record<string, number>; at: number; eye?: unknown }[], options: object, w: number, h: number) => {
+  await begun; errors.length = 0;
+  const shots: string[] = [], log: string[] = [], memo: any = { look: looks[0].look, at: looks[0].at, light: options }, wait: number[] = [], busy: number[] = [];
+  const shoot = async () => { shots.push(onDesk(await stage.shot(w, h), w, h, true).toDataURL("image/jpeg", 0.93)); };
+  try {
+    const t0 = performance.now(), play = stage.open(loadTheme(source).fn, DEMO, null, { memo }), built = performance.now() - t0, light = memo.made as Light;
+    log.push(`built in ${built.toFixed(0)} ms (${Object.entries(light.stats.cpu).map(([k, v]) => `${k} ${v}`).join(", ")}): ${light.stats.triangles} triangles, ${light.stats.charts} charts, sheet ${light.stats.w} × ${light.stats.h}, ${light.stats.texels} texels at ${light.density.toFixed(2)} of what was asked, ${light.stats.layers} lamps and stations, ${light.stats.small} small`);
+    let n = 0, frames = 0, clean = 0, usable = 0;
+    const from = performance.now(), last = Math.max(...times);
+    while (n < times.length || (light.baking && performance.now() - from < 60000)) {
+      const a = performance.now(); stage.frame(5, 1 / 60, true); frames++;
+      busy.push(light.stats.busy);
+      await queue().onSubmittedWorkDone();
+      const b = performance.now(); wait.push(b - a);
+      const s = (b - from) / 1000;
+      if (!usable && light.ready >= 0.07) usable = s; if (!clean && light.ready >= 1) clean = s;
+      if (n < times.length && s >= times[n]) { await shoot(); log.push(`${s.toFixed(2)} s: ready ${light.ready.toFixed(3)}, ${(light.stats.rays / 1e6).toFixed(1)} M rays in ${light.stats.gpu.toFixed(0)} ms measured, ${frames} frames`); n++; }
+      else await rest(Math.max(0, 16 - (b - a)));
+      if (light.ready >= 1 && s > last) break;
+    }
+    const mid = (l: number[]) => l.slice().sort((a, b) => a - b)[l.length >> 1] ?? 0, high = (l: number[]) => l.slice().sort((a, b) => a - b)[Math.floor(l.length * 0.95)] ?? 0;
+    log.push(`usable after ${usable.toFixed(2)} s, clean after ${clean.toFixed(1)} s; a frame while baking ${mid(wait).toFixed(1)} ms (95 %: ${high(wait).toFixed(1)}), JavaScript for the light ${mid(busy).toFixed(2)} ms (95 %: ${high(busy).toFixed(2)}); ${(light.stats.bytes / 1e6).toFixed(0)} MB while baking`);
+    const cost = async (change: boolean) => { await queue().onSubmittedWorkDone(); const a = performance.now(); for (let i = 0; i < 60; i++) { if (change) { memo.at = (i / 60) * 7; memo.look = { ...looks[0].look, dusk: 0.3 + i / 200 }; } stage.frame(5, 1 / 60, true); } await queue().onSubmittedWorkDone(); return (performance.now() - a) / 60; };
+    log.push(`afterwards a frame takes ${(await cost(false)).toFixed(2)} ms, ${(await cost(true)).toFixed(2)} ms while lamps change; again ${(await cost(false)).toFixed(2)}, ${(await cost(true)).toFixed(2)}`);
+    for (const l of looks) { memo.look = l.look; memo.at = l.at; memo.eye = l.eye; stage.frame(5, 1 / 60, true); stage.frame(5, 1 / 60, true); await shoot(); }
+    void play;
+  } catch (e) { errors.push(String((e as Error).stack ?? e).slice(0, 2000)); }
+  return { shots, log, errors: [...new Set(errors)] };
+};
+/** How fast rays are: pieces of growing size of a round of each kind, by the clock on the wall. */
+G.speed = async (source: string, options: object) => {
+  await begun; errors.length = 0; const log: string[] = [];
+  try {
+    const memo: any = { light: options }; stage.open(loadTheme(source).fn, DEMO, null, { memo }); const light = memo.made as Light;
+    light.render(renderer); await rest(1500);
+    const g = (light as any).gpu, lists = light.work.lists, T = light.tables, P = light.plan; let bad = 0, small = 0;
+    for (let i = 0; i < lists.n; i++) { const o = T.idx[lists.fine + i]; for (let a = 0; a < 3; a++) if (!Number.isFinite(T.spot[o * 4 + a])) { if (!bad) log.push(`spot ${T.spot.slice(o * 4, o * 4 + 3)} record ${(T.kind[o * 2] & 0xffffff)}`); bad++; break; } const r = (T.kind[o * 2] & 0xffffff) * 6, tri = P.tris + (T.idx[r + 4] & 0x7fffffff) * 3, e = T.geo.subarray(tri * 4 + 4, tri * 4 + 7), f = T.geo.subarray(tri * 4 + 8, tri * 4 + 11), fr = (P.frames + T.idx[r + 3] * 2) * 4; if (Math.hypot(e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]) < 1e-3) small++; for (let a = 0; a < 7; a++) if (!Number.isFinite(T.geo[fr + a])) { if (!bad) log.push(`frame ${T.geo.slice(fr, fr + 8)}`); bad++; break; } }
+    log.push(`bad ${bad}, on tiny triangles ${small}`);
+    for (const step of [g.steps[0], g.steps[9], g.steps[12], g.steps[13], g.steps[20]]) for (const n of [256, 4096, 32768, 131072]) {
+      const m = Math.min(n, step.list === "coarse" ? lists.cells : lists.n);
+      await queue().onSubmittedWorkDone(); const a = performance.now(); g.gather(step, step.list === "coarse" ? lists.coarse : lists.fine, m, undefined, 1); await queue().onSubmittedWorkDone(); const ms = performance.now() - a;
+      log.push(`${step.list} ${step.rays} rays, ${m} texels: ${ms.toFixed(1)} ms, ${((m * step.rays) / ms / 1000).toFixed(1)} M rays/s and ${light.stats.layers} lamps each`);
+    }
+  } catch (e) { errors.push(String((e as Error).stack ?? e)); }
+  return { shots: [], log, errors };
+};
+/** Known answers. Each check says what it found; a line with ✗ is a failure. */
+G.checks = async () => {
+  await begun; errors.length = 0; const log: string[] = [];
+  const room = (fill: (put: (g: THREE.BufferGeometry, m: object, x?: number, y?: number, z?: number, ry?: number) => THREE.Mesh) => LightOptions["lamps"], o: Partial<LightOptions> = {}) => {
+    const layer: any = new THREE.Scene(); layer.camera = new THREE.PerspectiveCamera(40, 16 / 9, 10, 2000); layer.camera.position.set(0, 50, 260); layer.camera.lookAt(0, 50, 0);
+    const lamps = fill((g, m, x = 0, y = 0, z = 0, ry = 0) => { const q = new THREE.Mesh(g, new THREE.MeshStandardMaterial(m as any)); q.position.set(x, y, z); q.rotation.y = ry; layer.add(q); return q; });
+    return new Light(layer, { lamps, size: 512, paths: 800, ...o });
+  };
+  const bake = async (l: Light) => { for (const end = performance.now() + 25000; l.baking && performance.now() < end; ) { l.render(renderer, 40); await l.settled(); await rest(0); } if (l.baking) throw new Error("not ready after 25 s"); };
+  const used = (l: Light) => { const T = l.tables, out: number[] = []; for (let i = 0; i < l.plan.w * l.plan.h; i++) if (T.kind[i * 2] !== 0xffffffff) out.push(i); return out; };
+  const say = (ok: boolean, what: string) => log.push(`${ok ? "✓" : "✗"} ${what}`), wide = (l: number[]) => { const s = l.slice().sort((a, b) => a - b); return `median ${s[s.length >> 1].toFixed(3)}, 1 % ${s[Math.floor(s.length * 0.01)].toFixed(3)}, 99 % ${s[Math.floor(s.length * 0.99)].toFixed(3)}`; };
+  try {
+    // a closed room whose walls shine: e / (1 - ρ) everywhere, by any number of bounces
+    for (const rho of [0.5, 0.8]) {
+      const c = new THREE.Color().setRGB(rho, rho, rho), l = room((put) => ({ walls: { mesh: put(new THREE.BoxGeometry(100, 100, 100), { color: c, side: THREE.BackSide }), power: 1 } }));
+      await bake(l); const s = await l.sheet(false, 0), v = used(l).map((i) => s[i * 3]), want = 1 / (1 - rho), m = v.slice().sort((a, b) => a - b)[v.length >> 1];
+      say(Math.abs(m / want - 1) < 0.02, `a closed room of ${rho * 100} % white that shines by itself: ${wide(v)}; it must be ${want.toFixed(3)}`); l.dispose();
+    }
+    // a ball under a sky that is 1 everywhere
+    { const l = room((put) => { put(new THREE.SphereGeometry(30, 40, 24), { color: "#808080" }, 0, 50); return { sky: { sky: ["#ffffff", "#ffffff", "#ffffff"] } }; }); await bake(l); const s = await l.sheet(false, 0), v = used(l).map((i) => s[i * 3]); say(Math.abs(v.reduce((a, b) => a + b) / v.length - 1) < 0.01, `a ball under a white sky: ${wide(v)}; it must be 1`); l.dispose(); }
+    // a box with a red and a green wall, two blocks, one lamp of each kind, against slow paths one by one
+    const lamps = (put: any): LightOptions["lamps"] => {
+      const white = { color: "#c0b8a8" };
+      put(new THREE.BoxGeometry(100, 4, 100), white, 0, -2); put(new THREE.BoxGeometry(100, 4, 100), white, 0, 102); put(new THREE.BoxGeometry(108, 108, 4), white, 0, 50, -52); put(new THREE.BoxGeometry(4, 108, 100), { color: "#b03020" }, -52, 50); put(new THREE.BoxGeometry(4, 108, 100), { color: "#309040" }, 52, 50);
+      put(new THREE.BoxGeometry(28, 60, 28), white, -18, 30.01, -18, 0.3); put(new THREE.CylinderGeometry(14, 14, 30, 32), white, 20, 15.01, 16);
+      const panel = put(new THREE.PlaneGeometry(26, 26).rotateX(Math.PI / 2), { color: "#202020" }, 0, 99);
+      return { ball: { at: [[24, 70, 0], [-30, 80, 30]], r: 5, power: 60 }, panel: { mesh: panel, power: 8 }, sun: { sun: [0.25, 0.5, 1], soft: 0.05, power: 2 }, sky: { sky: ["#4080ff", "#ffc080"], power: 1 }, walk: { way: [[-30, 20, 30], [30, 60, 30]], r: 4, power: 80 } };
+    };
+    const l = room(lamps); await bake(l);
+    log.push(`the box: ${l.stats.triangles} triangles, ${l.stats.texels} texels, ${l.density.toFixed(2)}`);
+    const names = ["ball", "panel", "sun", "sky", "walk 0", "walk 1"], sheets = [await l.sheet(false, 0), await l.sheet(false, 1), await l.sheet(false, 2), await l.sheet(false, 3), await l.sheet(true, 0), await l.sheet(true, 1)], all = used(l), W = l.plan.w;
+    let nan = 0, black = 0; for (const s of sheets) for (const v of s) if (!Number.isFinite(v)) nan++;
+    for (const i of all) if (!sheets.slice(0, 4).some((s) => s[i * 3])) black++;
+    say(nan === 0, `${nan} values are not numbers`); log.push(`  ${black} of ${all.length} texels are black for every lamp`);
+    const { reference } = await import("./light-reference.ts"), T = l.tables, off: number[][] = names.map(() => []), rows: string[] = [];
+    let seed = 7; const pick = () => { for (;;) { seed = (seed * 16807) % 2147483647; const i = all[seed % all.length], p = [T.spot[i * 4], T.spot[i * 4 + 1], T.spot[i * 4 + 2]]; if (p.every((v, a) => v > [-49, 1, -49][a] && v < [49, 99, 49][a]) || (Math.abs(p[0]) < 49 && p[2] < 40 && Math.abs(p[1]) < 0.01 && Math.abs(p[2]) < 40)) return i; } };
+    for (let k = 0; k < 14; k++) {
+      const i = pick(), r = reference(l, i, 24000), half = ((Math.floor(i / W) >> 1) * (W >> 1)) + ((i % W) >> 1);
+      names.forEach((_, n) => { const s = sheets[n], o = (n < 4 ? i : half) * 3, got = (s[o] + s[o + 1] + s[o + 2]) / 3, want = (r[n][0] + r[n][1] + r[n][2]) / 3; if (want > 0.02) off[n].push(got / want - 1); if (n === 0 || Math.abs(got / want - 1) > 0.08) rows.push(`    ${names[n]} at ${[0, 1, 2].map((a) => T.spot[i * 4 + a].toFixed(0)).join(" ")}: ${got.toFixed(3)}, by paths ${want.toFixed(3)}`); });
+    }
+    names.forEach((n, j) => { const e = off[j], mean = e.reduce((a, b) => a + b, 0) / e.length, most = Math.max(...e.map(Math.abs)); say(Math.abs(mean) < 0.03 && e.filter((x) => Math.abs(x) > 0.05).length <= e.length * 0.25, `${n}: ${e.length} points, on the average ${(mean * 100).toFixed(1)} % off, at most ${(most * 100).toFixed(1)} %`); });
+    log.push(...rows);
+    // each lamp alone gives what it gives among the others
+    { const one = room((put) => { const a = lamps(put) as any; return { ball: a.ball }; }); await bake(one); const s = await one.sheet(false, 0); let a = 0, b = 0; for (const i of used(one)) { a += s[i * 3 + 1]; b += sheets[0][i * 3 + 1]; } say(Math.abs(a / b - 1) < 0.01, `the ball lamp alone gives ${((a / b) * 100).toFixed(2)} % of what it gives among the others`); one.dispose(); }
+    // mixed: the sum of the lamps, each times its strength and colour
+    { l.set({ ball: 0.5, panel: [2, "#ff8040"], sun: 0, sky: 1, walk: 1 }); l.move({ walk: 0.25 }); l.render(renderer); l.render(renderer); await l.settled(); const got = await l.picture(), c = new THREE.Color("#ff8040"); let worst = 0, sum = 0, n = 0; for (const i of all) { const half = ((Math.floor(i / W) >> 1) * (W >> 1)) + ((i % W) >> 1), o = i * 3; [c.r, c.g, c.b].forEach((k, a) => { const w = 0.5 * sheets[0][o + a] + 2 * k * sheets[1][o + a] + sheets[3][o + a] + 0.75 * sheets[4][half * 3 + a] + 0.25 * sheets[5][half * 3 + a]; if (w > 0.05) { const e = Math.abs(got[i * 4 + a] / w - 1); sum += e; n++; if (e > worst) worst = e; } }); } say(sum / n < 0.02, `mixed lamps are the sum of the lamps within ${((sum / n) * 100).toFixed(2)} % on the average (the small ones are read smoothly here, plainly there)`); }
+    l.dispose();
+  } catch (e) { errors.push(String((e as Error).stack ?? e).slice(0, 2000)); }
+  return { log, errors: [...new Set(errors)] };
+};
+G.ready = () => begun;

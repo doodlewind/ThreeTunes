@@ -6,6 +6,7 @@ import * as TSL from "three/tsl";
 import { compile, MUSIC, type Kind } from "./wgsl.ts";
 import { canvasOf, linear, makeText, type Glyph, type Text, type TextOptions } from "./type.ts";
 import { MarkSheet, painter, type Mark, type PainterOptions } from "./marks.ts";
+import { Light, type LightOptions } from "./light.ts";
 import type { Moment } from "./meter.ts";
 import type { Line, Section, Song } from "./song.ts";
 import { Deck, type Area, type Button, type Rows, type Slider } from "./deck.ts";
@@ -79,6 +80,7 @@ export class Kit {
   /** players only: what is written here is still there when the next song opens the player again */
   readonly memo: Record<string, any>;
   /** @internal */ readonly sheets: MarkSheet[] = [];
+  /** @internal */ readonly lights: Light[] = [];
   /** @internal */ readonly layers: Layer[] = [];
   /** @internal */ readonly texts = new Set<Text>();
   /** @internal */ post_: Required<Post> & { bloom: [number, number, number] } = { bloom: [0, 0.4, 0.75], grain: 0, shadow: 0.4 };
@@ -172,6 +174,15 @@ export class Kit {
   }
   /** The strokes that make a picture, for `marks`: the cover, a canvas texture, or a function that draws it in greys. */
   painter = (source: THREE.Texture | ((g: CanvasRenderingContext2D, n: number) => void), o?: PainterOptions) => painter(typeof source === "function" ? source : (source.image as CanvasImageSource), o);
+
+  /** What light does in a layer whose meshes stand still (light.ts). Call it when they are all there. */
+  light(layer: Layer, o: LightOptions): Light {
+    const l = this.keep(new Light(layer, o));
+    this.lights.push(l);
+    return l;
+  }
+  /** Light is still being worked out: a picture of the theme would not show it as it will be. */
+  get baking(): boolean { return this.lights.some((l) => l.baking); }
 
   /** A texture on a rectangle. */
   picture(layer: THREE.Object3D, map: THREE.Texture, o: { w?: number; h?: number; x?: number; y?: number; z?: number; alpha?: number; color?: string; blend?: Blend; depth?: boolean } = {}): THREE.Mesh & { material: THREE.MeshBasicNodeMaterial } {
@@ -313,7 +324,7 @@ export class Kit {
     for (const t of this.texts) t.dispose();
     for (const s of this.layers) s.traverse((o: any) => { if (o.isOrgelText) return; o.geometry?.dispose?.(); for (const m of [o.material].flat()) { if (!m) continue; m.map?.dispose?.(); m.dispose?.(); } });
     for (const x of this.trash) x.dispose();
-    this.texts.clear(); this.trash.clear(); this.layers.length = 0; this.sheets.length = 0; this.tick.length = 0;
+    this.texts.clear(); this.trash.clear(); this.layers.length = 0; this.sheets.length = 0; this.lights.length = 0; this.tick.length = 0;
   }
 }
 

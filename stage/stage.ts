@@ -217,6 +217,18 @@ export class Stage {
     try { r.setRenderTarget(this.rt); jobs = play.kit.layers.map((l) => r.compileAsync(l, l.camera)); }
     finally { r.setRenderTarget(was); for (const x of off) { x.o.visible = x.visible; x.o.frustumCulled = x.culled; } }
     await Promise.race([Promise.all(jobs), new Promise((f) => setTimeout(f, 9000))]);
+    // its light as far as one can look at it
+    await this.bake(play, 3, 0.07, 12);
+  }
+  /** Works on a theme's light until it is ready, or at least `enough` (0…1), for `seconds` at most; `ms`: of the GPU at a time. */
+  async bake(play: Play, seconds = 60, enough = 1, ms = 40) {
+    for (const end = performance.now() + seconds * 1000; performance.now() < end; ) {
+      const left = play.kit.lights.filter((l) => l.baking && l.ready < enough);
+      if (!left.length) return;
+      for (const l of left) { l.render(this.renderer, ms); await l.settled(); }
+      // (the page breathes, and what the GPU's clocks say comes in)
+      await new Promise((f) => setTimeout(f, 0));
+    }
   }
   close() { this.play?.dispose(); this.play = null; }
   dispose() { this.close(); for (const t of [this.rt, ...this.soft]) t.dispose(); this.glow?.dispose?.(); for (const q of [this.quad, this.cover, ...this.softs]) (q.material as THREE.Material).dispose(); }
@@ -224,6 +236,7 @@ export class Stage {
   private picture(kit: Kit) {
     const r = this.renderer;
     for (const s of kit.sheets) s.render(r);
+    for (const l of kit.lights) l.render(r);
     r.setRenderTarget(this.rt);
     r.setClearColor(0x000000, 0);
     r.clear(true, true, true);

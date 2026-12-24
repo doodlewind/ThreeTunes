@@ -6,6 +6,7 @@ import test from "node:test";
 import { isSong, readCollection, readProject, readTimes, type SongFacts } from "../songs/format.ts";
 import { fromName, isrcOf, readFacts, type Source } from "../songs/file.ts";
 import { match, MATCHING, readMatching, Themes, type Wanted } from "../songs/match.ts";
+import { readSettings } from "../core/settings.ts";
 import { compare, packPrint, print, STEP, unpackPrint } from "../songs/print.ts";
 
 const root = join(import.meta.dirname, ".."), json = (p: string) => JSON.parse(readFileSync(join(root, p), "utf8"));
@@ -139,4 +140,11 @@ test("a fingerprint knows a recording in another file, and where it begins", () 
   assert.ok(compare(a, a)!.share === 0 && Math.abs(compare(a, a)!.offset) < STEP);
   assert.deepEqual(unpackPrint(packPrint(a)), a);
   assert.equal(unpackPrint(new Uint8Array(9)), null);
+});
+
+test("what the documents show is what the format takes", () => {
+  const blocks = (f: string) => [...readFileSync(join(root, "docs", f), "utf8").matchAll(/```json\n([\s\S]*?)```/g)].map((m) => JSON.parse(m[1].replace("9c9a…", "9c9a".repeat(8)).replace("d966…", "d966".repeat(16)))), songs = blocks("SONGS.md");
+  assert.equal(songs.length, 3);
+  for (const m of songs) { const r = m.contents ? readCollection(m) : readProject(m); assert.ok(r.ok, "problems" in r ? r.problems.join("; ") : ""); }
+  for (const s of blocks("SETTINGS.md")) { const r = readSettings(JSON.stringify(s)); assert.deepEqual(r.problems, []); assert.deepEqual(r.settings, s); }
 });

@@ -7,12 +7,12 @@
   "scripts": {
     "check": "tsc -p .",
     "test": "node --test test/*.test.ts",
-    "dev": "node tools/dev.ts --open",
     "tune": "node tools/tune.ts",
     "shots": "node tools/shots.ts",
     "web": "node tools/web.ts",
     "app": "node tools/macos.ts --run",
-    "try": "node tools/try.ts"
+    "try": "node tools/try.ts",
+    "theme": "node tools/theme.ts"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

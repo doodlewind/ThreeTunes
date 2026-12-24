@@ -10,14 +10,14 @@ export const T = {
   h0: "The players", p0: "They play every song that has no theme of its own, with a list, lyrics, a ten-band equaliser and a visualiser. Choose the one you like.",
   h1: "No window", p1: "The player stands on the desktop itself, with your wallpaper and your work behind it, and clicks go through where it is empty. When the next song has a theme, the player changes on the spot.", before: "A song without a theme", after: (s: string) => `${s} comes on`,
   h2: "Making one", steps: [
-    ["Play a song", "An MP3, M4A, FLAC or WAV, something you bought in the Music app, or what Spotify is playing now."],
+    ["Play a song", "An MP3, FLAC, M4A or WAV of your own. Name a folder, and new songs in it come by themselves."],
     ["Say what you would like to see", "Or say nothing. What you write comes first: a platform in the snow, and the train arrives in the chorus."],
     ["The agent reads up on it, then writes", "It looks on the web for what the song was made for and what its makers said. Then it writes the player, looks at pictures of it and finds fault. It takes 10 to 25 minutes, and the music goes on meanwhile."],
     ["It is there from now on", "Whenever this song plays, its theme comes with it. One line changes it later: a brighter chorus, larger words, snow in place of rain."],
   ] as [string, string][],
   h3: "What you need", needs: [
     ["A Mac", "With Apple silicon and macOS 14 or newer."],
-    ["A song", "A file will do. Spotify is not needed."],
+    ["Your songs", "As files. They stay where they are and never leave your Mac."],
     ["For new themes: a coding agent", "Claude Code, Codex or Antigravity, installed and signed in. Orgel uses your own plan, with no server of ours in between. The players and the examples work without it."],
   ] as [string, string][],
   h4: "What leaves your computer", leaves: [

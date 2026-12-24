@@ -28,7 +28,7 @@ test("a theme gets three.js and the kit, and nothing of the page", () => {
 });
 
 test("the examples load, name themselves and carry a picture and the times of their song, not its words", () => {
-  assert.ok(index.length >= 6);
+  assert.ok(index.length >= 9);
   for (const e of index) {
     const t = loadTheme(read(`assets/themes/${e.id}.js`));
     assert.ok(t.about.name && t.about.note && t.about.palette.length >= 3, e.id);

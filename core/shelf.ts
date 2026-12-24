@@ -89,9 +89,11 @@ export class Shelf {
   }
   private given(from: string, off: boolean): Promise<Collection> { const r = parseRef(from); return r?.kind === "github" ? this.installed(r, off) : this.folder(from, "folder", from, off); }
 
+  /** What lies in the folder. A Mac gives names back with their accents apart (か and ゛ for が); ids and what is published have them in one. */
+  private async folders() { return (await this.host.files.list(MINE).catch(() => [])).map((e) => ({ ...e, name: e.name.normalize("NFC") })); }
   /** The themes made here. The folder is a collection like any other: it can be published as it is. */
   private async mine(): Promise<Collection> {
-    const c = this.begin("mine", "mine", MINE, MINE), names = (await this.host.files.list(MINE).catch(() => [])).filter((e) => e.folder).sort((a, b) => b.changed - a.changed).map((e) => e.name);
+    const c = this.begin("mine", "mine", MINE, MINE), names = (await this.folders()).filter((e) => e.folder).sort((a, b) => b.changed - a.changed).map((e) => e.name);
     c.name = "Made Here";
     await this.fill(c, names.map((n) => ({ id: `mine/${n}`, at: `${MINE}/${n}`, name: n })));
     this.list(c, undefined, () => undefined);
@@ -111,7 +113,7 @@ export class Shelf {
   /** A folder's name for a song, not taken yet. */
   async free(title: string, artist: string): Promise<string> {
     const base = `${title}${artist ? ` - ${artist}` : ""}`.normalize("NFC").replace(/[\\/@?#:*"<>|\p{Cc}]/gu, " ").replace(/^[.\s]+/, "").replace(/\s+/g, " ").trim().slice(0, 60).trim() || "song";
-    const taken = new Set((await this.host.files.list(MINE).catch(() => [])).map((e) => e.name.toLowerCase()));
+    const taken = new Set((await this.folders()).map((e) => e.name.toLowerCase()));
     for (let i = 1; ; i++) { const n = i === 1 ? base : `${base} ${i}`; if (!taken.has(n.toLowerCase())) return n; }
   }
   async write(folder: string, m: SongManifest, files: { theme: string; times: Times; poster?: string; print?: string }): Promise<Theme> {

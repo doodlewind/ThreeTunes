@@ -54,7 +54,8 @@ export class Fake implements Host {
     copy: async (a, b) => { const t = await this.files.read(a); if (t === null) throw new Error(`${a} is missing`); this.disk.set(b, t); },
     remove: async (p, trash) => { for (const k of [...this.disk.keys()]) if (k === p || k.startsWith(this.under(p))) { this.disk.delete(k); if (trash) this.trash.push(k); } },
     move: async (a, b) => { for (const [k, v] of [...this.disk]) if (k === a || k.startsWith(this.under(a))) { this.disk.delete(k); this.disk.set(b + k.slice(a.length), v); } },
-    list: async (p) => { const out = new Map<string, Entry>(); for (const [k, v] of this.disk) if (k.startsWith(this.under(p))) { const rest = k.slice(this.under(p).length), name = rest.split("/")[0]; out.set(name, { name, folder: rest.includes("/"), bytes: v.length, changed: this.time }); } return [...out.values()]; },
+    // (A Mac gives names with their accents apart, whatever they were written as.)
+    list: async (p) => { const out = new Map<string, Entry>(); for (const [k, v] of this.disk) if (k.startsWith(this.under(p))) { const rest = k.slice(this.under(p).length), name = rest.split("/")[0]; out.set(name, { name: name.normalize("NFD"), folder: rest.includes("/"), bytes: v.length, changed: this.time }); } return [...out.values()]; },
   };
   private song(p: string) { const s = this.songs.get(p); if (!s) throw new Error("no such file"); return s; }
   music: Host["music"] = {

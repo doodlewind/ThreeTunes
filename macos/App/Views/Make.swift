@@ -39,7 +39,7 @@ private struct AskView: View {
                         Picker("Made by", selection: $order.agent) { ForEach(ready) { Text($0.name).tag($0.id) } }
                         Picker("Care", selection: $order.careful) { Text("Quick, looks at it twice").tag(false); Text("Careful, looks at it four times").tag(true) }
                     }
-                } footer: { if !ready.isEmpty { Text("It searches the web for the song's background, writes the theme, and looks at pictures of it. This runs on your own plan and takes ten minutes to half an hour. The words of the song and its cover are shown to the agent.").font(.caption).foregroundStyle(.secondary) } }
+                } footer: { if !ready.isEmpty { Text("It searches the web for the song's background, writes the theme, and looks at pictures of it. This runs on your own plan and takes 10 to 25 minutes. The words of the song and its cover are shown to the agent.").font(.caption).foregroundStyle(.secondary) } }
             }.formStyle(.grouped)
             HStack {
                 if mine != nil { Button("Make a New One Instead") { start(nil) }.disabled(ready.isEmpty) }

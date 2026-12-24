@@ -134,8 +134,9 @@ const known = "sha256:" + createHash("sha256").update(readFileSync(join(r.songs,
   },
   // A theme is made (by a stand-in), worn, changed back, and shared.
   async make() {
-    const r = new Player("make"); await r.up(); await r.give(PAPER);
-    r.act("agents"); r.act("make", { song: r.song("Paper Lighthouse").id, wish: "a music box", agent: "claude" });
+    // (With marks on its letters, which a Mac gives back in other bytes than it was given.)
+    const r = new Player("make"), marks = "Zoé Vale - ガラスの灯台.wav"; cpSync(join(r.songs, PAPER), join(r.songs, marks)); await r.up(); await r.give(marks);
+    r.act("agents"); r.act("make", { song: r.state!.songs[0].id, wish: "a music box", agent: "claude" });
     await r.open("make"); await r.until("it looks things up", (s) => s.making?.looked?.length, 15); await r.picture("make", "researching", 100);
     let last = ""; const steps: string[] = [];
     const s = await r.until("the theme", (s) => { if (s.making && s.making.step !== last) steps.push(last = s.making.step); if (s.making?.error) throw new Error(s.making.error); return s.songs[0].theme; }, 60);

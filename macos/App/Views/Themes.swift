@@ -56,7 +56,7 @@ struct CollectionView: View {
     private var empty: some View {
         ContentUnavailableView {
             Label("A Theme for One Song You Love", systemImage: "hammer")
-        } description: { Text("Claude Code, Codex or Antigravity on this Mac, signed in to your own plan, reads up on the song and builds it. It takes ten minutes to half an hour.") } actions: {
+        } description: { Text("Claude Code, Codex or Antigravity on this Mac, signed in to your own plan, reads up on the song and builds it. It takes 10 to 25 minutes.") } actions: {
             Button("Choose a Song…") { model.page = .songs }
         }
     }

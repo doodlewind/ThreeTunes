@@ -172,6 +172,15 @@ test("a theme is made, kept in a folder of the format, worn, changed, taken back
   await act("remove", { theme: "mine/Harbour - The Quays" }); assert.equal(h.told.songs[0].theme, null); assert.ok(h.trash.length > 3);
 });
 
+test("a song with marks on its letters keeps its theme: a Mac gives back ガ and é in other bytes than it was given", async () => {
+  const { h, act } = await start((h) => { tidy(h); h.songs.set(`${M}/x.mp3`, { title: "ガラスの声", artist: "Édith", duration: 200 }); });
+  const found = `<findings>{"song":"A song","background":"In a harbour","heart":"Glass","sources":[{"title":"x","url":"https://example.com/a"}]}</findings>`, name = "ガラスの声 - Édith".normalize("NFC");
+  h.lines = [found, found, `<concept>{"name":"Night Road","idea":"A road","palette":["#112233"]}</concept>\n<theme>\n${THEME}</theme>`, "<done/>"];
+  await act("make", { song: h.told.songs[0].id, wish: "", agent: "claude" }, 5);
+  assert.equal(h.told.making?.error ?? "", ""); assert.equal(h.told.songs[0].theme, `mine/${name}`);
+  assert.deepEqual(JSON.parse(h.disk.get("My Themes/threert.json")!).contents, [name]);
+});
+
 test("a theme that quotes the lyrics is not shared", () => {
   assert.equal(quoted("const a = 'We were leaving the harbour at dawn'", ["la la", "We were leaving the harbour at dawn"]), "We were leaving the harbour at dawn");
   assert.equal(quoted("const a = '\\u6c88\\u3080\\u3088\\u3046\\u306b\\u6eb6\\u3051'", ["沈むように溶け"]), "沈むように溶け"); assert.equal(quoted("const a = 'dawn'", ["We were leaving the harbour at dawn"]), null);

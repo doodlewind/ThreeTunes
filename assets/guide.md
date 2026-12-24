@@ -104,7 +104,7 @@ Some listeners play the song from a streaming app; then there is no sound to ana
 
 ## Layers
 
-`kit.layer()` → a flat THREE.Scene in stage pixels. `kit.layer({ fov: 38, at: [0, 0, 900], look: [0, 0, 0] })` → a scene with a perspective camera, `layer.camera`, which you may move every frame. Without `at`, the camera stands where 1 unit = 1 stage px at z = 0. Layers draw in the order you make them, each over the ones before. In a flat layer things draw in the order you add them with the kit (`mesh.renderOrder` to change it); depth is not tested there for kit things. Add any THREE object to a layer: geometries, groups, lights (`MeshStandardMaterial`, `MeshPhysicalMaterial`, `MeshBasicMaterial`, `MeshLambertMaterial`, `MeshToonMaterial`), `InstancedMesh`, `LineSegments`. Lit layers need lights: there is no environment map, so give a HemisphereLight and one or two directional or spot lights. Shadows: `light.castShadow = true` plus `castShadow`/`receiveShadow` on meshes, one light at most, and set the shadow camera's box.
+`kit.layer()` → a flat THREE.Scene in stage pixels. `kit.layer({ fov: 38, at: [0, 0, 900], look: [0, 0, 0] })` → a scene with a perspective camera, `layer.camera`, which you may move every frame. Without `at`, the camera stands where 1 unit = 1 stage px at z = 0. Layers draw in the order you make them, each over the ones before. In a flat layer things draw in the order you add them with the kit (`mesh.renderOrder` to change it); depth is not tested there for kit things. Add any THREE object to a layer: geometries, groups, lights (`MeshStandardMaterial`, `MeshPhysicalMaterial`, `MeshBasicMaterial`, `MeshLambertMaterial`, `MeshToonMaterial`), `InstancedMesh`, `LineSegments`. Lit layers need lights (or `kit.light`, below): there is no environment map, so give a HemisphereLight and one or two directional or spot lights. Shadows: `light.castShadow = true` plus `castShadow`/`receiveShadow` on meshes, one light at most, and set the shadow camera's box.
 
 Colours: material colours and textures behave as usual in three.js; there is no tone mapping, so keep lit surfaces below white. Blending is in linear light. For light that adds up use `blend: "add"`: it shines without making the clear desktop solid. `multiply` and `screen` only change what the theme itself has drawn.
 
@@ -158,6 +158,35 @@ kit.shade(layer, `
 ```
 
 `kit.bands`: a texture with how loud each of 32 bands is now, for shades: `tex.bands(vec2f(x, 0.5)).x`, x 0…1 from low to high (pass it in `textures`).
+
+## kit.light(layer, { lamps }) → light
+
+Real light for a piece of world that stands still: rooms, streets, a courtyard, a shelf. Orgel follows the light of every lamp from wall to wall, on the GPU while the theme already runs: soft shadows, dark corners, the red of a floor on a white wall. After a second it can be looked at, after about ten it is clean; from then on it costs next to nothing, and each lamp may be dimmed, coloured and moved with the music. Use it instead of three's lights in that layer, when a place lives by its light: windows at dusk, lanterns, a candle that wanders.
+
+```js
+const world = kit.layer({ fov: 30, at: [330, 430, 800], look: [0, 46, 0], near: 80, far: 3000 });
+// … all meshes that stand still are in the layer now, as closed solids, MeshStandardMaterial or MeshStandardNodeMaterial
+const stations = [-240, -120, 0, 120, 240].map((x) => [x, 60, -140]);
+const light = kit.light(world, { lamps: {
+  dusk: { sky: ["#0f3a44", "#ff9a3c"], power: 1 },                                          // zenith, horizon (and below)
+  moon: { sun: [0.5, 0.8, 0.35], soft: 0.02, color: "#bcd4e0", power: 1 },                  // where it stands, how large
+  lanterns: { at: [[-70, 150, -150], [70, 150, -150]], r: 4, color: "#ffb060", power: 260 }, // balls that burn together
+  candle: { way: stations, r: 2, color: "#ffc070", power: 700 },                            // the stations of ONE ball
+  pool: { mesh: water, color: "#30e0d0", power: 1.6 },                                      // a mesh of the layer that shines
+} });
+light.on(walker); // a mesh or group that moves: lit by the light of the place where it is
+return { frame(m) {
+  light.set({ dusk: 0.4, lanterns: 0.8 + 0.2 * m.beat, pool: [1, "#ff60a0"] }); // strength, or [strength, colour]
+  light.move({ candle: 4 * m.p });                                             // 1.5 is halfway between stations 1 and 2
+} };
+```
+
+- `power`: how many times brighter than white the lamp itself is; for a sun, how bright a white wall gets that faces it. A ball of radius `r` makes a white wall at distance d as bright as `power * r * r / (d * d)`: r 4 and power 260 give 0.42 at 100. There is no tone mapping: keep the sum below 1 where one should see something. Spot lights: `aim: [x, y, z]` (a direction; for a `way` one for each station) and `cone` (half its angle in degrees). A sky may be WGSL too: `fn sky(d: vec3f) -> vec3f`.
+- What moves gets `mesh.userData.moves = true` before the call, or `light.on(thing)` after it. It neither throws a shadow nor blocks a lamp. For better light in a small part of a large scene give boxes: `rooms: [[[x, y, z], [x, y, z]], …]` in the options and `light.on(thing, 0)`.
+- Materials keep `color`, `map`, vertex colours, `emissive`, `colorNode`, `opacityNode`, `maskNode`; set them before the call. Gloss and normal maps are lost: this light is for plaster, stone, wood, paper, cloth. A cut through solid things: a `maskNode`, and `material.userData.section = "#c8a080"` for the colour of the cut.
+- Leaves, bars, roof tiles, many small things: `mesh.userData.light = "coarse"` keeps light only at their corners, which is far cheaper. `mesh.userData.texels = 2` (or 0.5) before the call for finer (coarser) shadows on one mesh; `size: 2048` in the options (1024) for a large scene.
+- Walls need a thickness (a box, not a plane), or `side: THREE.DoubleSide`; the insides of solids are never lit. A lamp must not stand inside of its own glass: leave the glass out with `userData.moves = true`. Set `near` of the camera as large as you can, or thin things flicker through each other.
+- Up to 60,000 triangles and 64 lamps and stations; each station counts, but as a quarter. Changing the lamps' places or the meshes afterwards does nothing; `light.ready` 0…1 says how far it is.
 
 ## kit.canvas(w, h, (g, w, h) => {…}) → texture
 

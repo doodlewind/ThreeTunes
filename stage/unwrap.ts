@@ -103,6 +103,43 @@ function mates(p: Float32Array, nrm: Float32Array, geo: Float32Array, area: Floa
   return mate;
 }
 
+/** For things too fine for a sheet (leaves, bars, tiles): light only at their corners. */
+export interface Knots {
+  /** how many */ n: number; /** corner of a triangle → knot */ of: Uint32Array;
+  /** a triangle each belongs to */ tri: Uint32Array; /** which of its corners */ which: Uint8Array;
+  /** where, a little inside of the triangles around it, and which way it looks */ p: Float32Array; nrm: Float32Array;
+  /** the mean length of an edge */ edge: number;
+}
+/** Corners at the same place that look the same way are one knot; numbered as they come, so neighbours stay together. */
+export function knotsOf(p: Float32Array, nrm: Float32Array): Knots {
+  const m = p.length / 3, of = new Uint32Array(m), tri: number[] = [], which: number[] = [], bits = Math.max(4, Math.ceil(Math.log2(m + 1)) + 1), mask = (1 << bits) - 1, slot = new Int32Array(mask + 1).fill(-1), at = new Float32Array(m * 3), dir = new Float32Array(m * 3), parts = new Uint16Array(m), best = new Float32Array(m);
+  let lo = Infinity, hi = -Infinity, edge = 0;
+  for (let i = 0; i < p.length; i++) { const v = p[i]; if (v < lo) lo = v; if (v > hi) hi = v; }
+  const k = 200000 / Math.max(1e-9, hi - lo), key = new Int32Array(m * 4);
+  for (let v = 0; v < m; v++) {
+    const i = v * 3, t = ((v / 3) | 0) * 9, x = Math.round((p[i] - lo) * k), y = Math.round((p[i + 1] - lo) * k), z = Math.round((p[i + 2] - lo) * k), d = (Math.round(nrm[i] * 24) + 32) | ((Math.round(nrm[i + 1] * 24) + 32) << 8) | ((Math.round(nrm[i + 2] * 24) + 32) << 16);
+    let h = Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791) ^ Math.imul(d, 0x9e3779b1); h = (h ^ (h >>> 15)) & mask;
+    let s = slot[h];
+    while (s >= 0 && !(key[s * 4] === x && key[s * 4 + 1] === y && key[s * 4 + 2] === z && key[s * 4 + 3] === d)) { h = (h + 1) & mask; s = slot[h]; }
+    if (s < 0) { s = slot[h] = tri.length; tri.push((v / 3) | 0); which.push(v % 3); key[s * 4] = x; key[s * 4 + 1] = y; key[s * 4 + 2] = z; key[s * 4 + 3] = d; for (let a = 0; a < 3; a++) dir[s * 3 + a] = nrm[i + a]; }
+    of[v] = s; parts[s]++;
+    // the largest triangle speaks for it, for some have no area at all
+    const ax = p[t + 3] - p[t], ay = p[t + 4] - p[t + 1], az = p[t + 5] - p[t + 2], bx = p[t + 6] - p[t], by = p[t + 7] - p[t + 1], bz = p[t + 8] - p[t + 2], area = Math.hypot(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx);
+    if (area > best[s]) { best[s] = area; tri[s] = (v / 3) | 0; which[s] = v % 3; }
+    // an eighth of the way to the middle of its triangles
+    for (let a = 0; a < 3; a++) at[s * 3 + a] += p[i + a] * 0.875 + ((p[t + a] + p[t + 3 + a] + p[t + 6 + a]) / 3) * 0.125;
+    const w = v % 3 === 2 ? i - 6 : i + 3; edge += Math.hypot(p[w] - p[i], p[w + 1] - p[i + 1], p[w + 2] - p[i + 2]);
+  }
+  const n = tri.length;
+  for (let s = 0; s < n; s++) for (let a = 0; a < 3; a++) at[s * 3 + a] /= parts[s];
+  return { n, of, tri: Uint32Array.from(tri), which: Uint8Array.from(which), p: at.slice(0, n * 3), nrm: dir.slice(0, n * 3), edge: edge / m };
+}
+/** Where the i-th of a row of texels lies in a block `cw` cells wide: 16 to a cell, 4 to a quarter of it. */
+export function placed(i: number, cw: number): [number, number] {
+  const c = i >> 4;
+  return [(c % cw) * CELL + (i & 1) + ((i >> 1) & 2), ((c / cw) | 0) * CELL + ((i >> 1) & 1) + ((i >> 2) & 2)];
+}
+
 const GRID = 192;
 /** Lays the chart on a grid; a triangle that covers what another one covers already is given back. Returns the chart's new end. */
 function apart(p: Float32Array, list: Uint32Array, first: number, end: number, of: Int32Array, ax: number, ay: number, az: number, grid: Int32Array): number {

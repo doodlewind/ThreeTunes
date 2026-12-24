@@ -11,7 +11,11 @@
 import { withHelpers } from "./wgsl.ts";
 
 export const KIND = { sky: 0, sun: 1, round: 2, mesh: 3 } as const;
-/** Where things begin in the two buffers of the scene, and how many lamps there are. */
+/** Where things begin in the two buffers of the scene, and how many lamps there are.
+ *
+ *  A record (six numbers) tells of one side of a triangle, or of a room: where its corners lie on the sheet, its chart,
+ *  the triangle with three flags on top (31: its back, 30: light only at its corners, 29: no triangle, a place in the
+ *  air), and the lamp it belongs to (+ 1), 256 if both sides are seen, then × 512 the record of the other side. */
 export interface Plan { w: number; h: number; full: number; low: number; tris: number; frames: number; lamps: number; records: number; skies: { layer: number; code: string }[] }
 
 const PACKED = `
@@ -188,12 +192,14 @@ fn gather(@builtin(global_invocation_id) id: vec3u) {
   let at = idx[F.first + id.x];
   if (dead(at) && F.turn % 8u != 0u) { return; }
   let s = spot[at]; let rec = RECORDS + (kind[at].x & 0xffffffu) * 6u; let seed = mixed(vec2u(at, 4711u));
-  let n = normalOf(s.w); let tri = TRIS + (idx[rec + 4u] & 0x7fffffffu) * 3u;
-  var g = normalize(cross(geo[tri + 1u].xyz, geo[tri + 2u].xyz)); if (idx[rec + 4u] >= LEAF) { g = -g; }
+  let n = normalOf(s.w); let leaf = idx[rec + 4u]; let tri = TRIS + (leaf & 0x1fffffffu) * 3u; let loose = (leaf & 0x40000000u) != 0u;
+  var g = n;
+  if ((leaf & 0x20000000u) == 0u) { let c = cross(geo[tri + 1u].xyz, geo[tri + 2u].xyz); let l = length(c); if (l > 0.0) { g = c / l; if (leaf >= LEAF) { g = -g; } } }
   let fr = FRAMES + idx[rec + 3u] * 2u; let du = geo[fr]; let dv = geo[fr + 1u].xyz;
   var o = bitcast<vec3f>(s.xyz) + g * (du.w * 0.01 + 0.0005);
   let was = seen[at]; let yes = was & 4095u; let no = (was >> 12u) & 4095u;
-  if (F.sure == 0u) {
+  let near = select(du.w, du.w * 0.05, loose);
+  if (F.sure == 0u && !loose) {
     // from anywhere on the texel; but if something stands in between, what is behind it is another place. (Where the
     // texel's middle itself is hidden, one comes out into the open: that is this place.)
     let j = even(mixed(seed + 5u), F.turn) - 0.5; let axis = cross(du.xyz, dv); var by = du.xyz * j.x + dv * j.y; by -= axis * (dot(by, g) / dot(axis, g));
@@ -220,7 +226,7 @@ fn gather(@builtin(global_invocation_id) id: vec3u) {
       continue;
     }
     var to = RECORDS + bitcast<u32>(geo[TRIS + h.tri * 3u].w) * 6u; let about = idx[to + 5u];
-    if (h.t < du.w) { shut++; }
+    if (h.t < near) { shut++; }
     if (!h.front) { if ((about & 256u) == 0u) { dark++; continue; } to = RECORDS + (about >> 9u) * 6u; }
     if ((about & 255u) != 0u && (lows || (about & 255u) <= FULL)) {
       // the ray ran into a lamp
@@ -228,10 +234,17 @@ fn gather(@builtin(global_invocation_id) id: vec3u) {
       let theirs = h.t * h.t / (abs(dot(normalize(cross(e1, e2)), d)) * geo[LAMPS + l * 2u + 1u].w); let mine = max(dot(n, d), 0.0001) / 3.14159265 * f32(F.rays);
       sum[l] += vec3f(geo[LAMPS + l * 2u].w * mine / (mine + theirs));
     }
-    let q = corner(idx[to]) * (1.0 - h.u - h.v) + corner(idx[to + 1u]) * h.u + corner(idx[to + 2u]) * h.v;
-    // read a little beside it: over many rays the same as reading smoothly
-    let m = mixed(seed + vec2u(F.seq + k, 9u)); let q2 = vec2u(max(q + vec2f(unit(m.x), unit(m.y)) - 0.5, vec2f(0.0)));
-    var t = min(q2.x, W - 1u) + q2.y * W; if (kind[t].x == NONE) { t = u32(q.x) + u32(q.y) * W; }
+    let m = mixed(seed + vec2u(F.seq + k, 9u)); var t = 0u;
+    if ((idx[to + 4u] & 0x40000000u) != 0u) {
+      // one of its corners, the likelier the nearer
+      let one = unit(m.x); var c = idx[to]; if (one < h.u) { c = idx[to + 1u]; } else if (one < h.u + h.v) { c = idx[to + 2u]; }
+      t = (c & 0xffffu) / 16u + (c >> 20u) * W;
+    } else {
+      let q = corner(idx[to]) * (1.0 - h.u - h.v) + corner(idx[to + 1u]) * h.u + corner(idx[to + 2u]) * h.v;
+      // read a little beside it: over many rays the same as reading smoothly
+      let q2 = vec2u(max(q + vec2f(unit(m.x), unit(m.y)) - 0.5, vec2f(0.0)));
+      t = min(q2.x, W - 1u) + q2.y * W; if (kind[t].x == NONE) { t = u32(q.x) + u32(q.y) * W; }
+    }
     if (kind[t].x == NONE) { continue; }
     let own = unpack4x8unorm(kind[t].y).xyz; let back = own * own;
     for (var l = 0u; l < FULL; l++) { let v = full[t * FULL + l]; if (v != 0u) { sum[l] += light9(v) * back; } }
@@ -269,7 +282,7 @@ function rename(code: string, layer: number): string {
 
 export const MOST = 64;
 export function mixer(o: Plan): string {
-  return `struct Show { count: u32, first: u32, full: u32, low: u32, step: i32, noise: f32, layer: u32, more: u32, w: array<vec4f, ${MOST}> }
+  return `struct Show { count: u32, first: u32, full: u32, low: u32, step: i32, noise: f32, layer: u32, behind: u32, w: array<vec4f, ${MOST}> }
 @group(0) @binding(0) var<uniform> S: Show;
 @group(0) @binding(1) var<storage, read> idx: array<u32>;
 @group(0) @binding(2) var<storage, read> spot: array<vec4u>;
@@ -293,18 +306,21 @@ fn lend(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= S.count) { return; }
   let at = idx[S.first + id.x]; let x = i32(at % W); let y = i32(at / W); var best = 99.0; var to = 0x88u;
   if (dead(at)) {
-    let n = normalOf(spot[at].w);
+    let n = normalOf(spot[at].w); let p = bitcast<vec3f>(spot[at].xyz); let size = exp2(f32(kind[at].y >> 24u) / 8.0 - 16.0) * 10.0;
     for (var j = -5; j <= 5; j++) { for (var i = -5; i <= 5; i++) {
       let q = vec2i(x + i, y + j); let r = f32(i * i + j * j);
       if (q.x < 0 || q.y < 0 || q.x >= i32(W) || q.y >= i32(H) || r >= best) { continue; }
       let b = u32(q.y) * W + u32(q.x);
-      if (kind[b].x == NONE || dead(b) || dot(normalOf(spot[b].w), n) < 0.7) { continue; }
+      if (kind[b].x == NONE || dead(b) || dot(normalOf(spot[b].w), n) < 0.7 || distance(bitcast<vec3f>(spot[b].xyz), p) > size) { continue; }
       best = r; to = u32(i + 8) | (u32(j + 8) << 4u);
     } }
   }
   seen[at] = (seen[at] & 0xffffffu) | (to << 24u);
 }
 fn lender(at: u32) -> u32 { let s = seen[at] >> 24u; if (s == 0u) { return at; } return u32(i32(at) + i32(s & 15u) - 8 + (i32(s >> 4u) - 8) * i32(W)); }
+
+/// Nobody to borrow from: nothing is known about this place.
+fn lost(at: u32) -> bool { return dead(at) && lender(at) == at; }
 
 /// Lamps of half size first, mixed on a sheet of half size behind the other.
 @compute @workgroup_size(8, 8)
@@ -313,7 +329,7 @@ fn lows(@builtin(global_invocation_id) id: vec3u) {
   let at = id.y * (W / 2u) + id.x; var c = vec3f(0.0); var live = 0.0;
   for (var k = 0u; k < 4u; k++) { let b = (id.y * 2u + (k >> 1u)) * W + id.x * 2u + (k & 1u); if (kind[b].x != NONE && !dead(b)) { live = 1.0; } }
   if (live > 0.0) { for (var i = S.full; i < S.full + S.low; i++) { c += light9(low[at * LOW + u32(S.w[i].w)]) * S.w[i].rgb; } }
-  now[W * H + at] = tight(vec4f(c, live));
+  now[S.behind + at] = tight(vec4f(c, live));
 }
 fn blend(at0: u32) -> vec3f {
   let at = lender(at0); var c = vec3f(0.0);
@@ -324,7 +340,7 @@ fn blend(at0: u32) -> vec3f {
     let ok = kind[at].x >> 24u; var sum = vec4f(0.0);
     for (var k = 0u; k < 4u; k++) {
       if ((ok & (1u << k)) == 0u) { continue; }
-      let i = k & 1u; let j = k >> 1u; let v = loose(was[W * H + (y0 + j - 1u) * (W / 2u) + x0 + i - 1u]);
+      let i = k & 1u; let j = k >> 1u; let v = loose(was[S.behind + (y0 + j - 1u) * (W / 2u) + x0 + i - 1u]);
       let wx = select(1.0 - weight(x), weight(x), i == 1u); let wy = select(1.0 - weight(y), weight(y), j == 1u);
       sum += vec4f(v.rgb, 1.0) * v.a * wx * wy;
     }
@@ -342,7 +358,7 @@ fn blended(@builtin(global_invocation_id) id: vec3u) {
 @compute @workgroup_size(64)
 fn straight(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= S.count) { return; }
-  let at = idx[S.first + id.x]; textureStore(result, vec2u(at % W, at / W), vec4f(blend(at), 1.0));
+  let at = idx[S.first + id.x]; textureStore(result, vec2u(at % W, at / W), select(vec4f(blend(at), 1.0), vec4f(0.0), lost(at)));
 }
 /// Grain goes, edges stay: a mean over neighbours that lie on the same surface and are about as bright as the grain explains.
 @compute @workgroup_size(64)
@@ -367,7 +383,7 @@ fn clean(@builtin(global_invocation_id) id: vec3u) {
 @compute @workgroup_size(64)
 fn handed(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= S.count) { return; }
-  let at = idx[S.first + id.x]; textureStore(result, vec2u(at % W, at / W), loose(was[at]));
+  let at = idx[S.first + id.x]; textureStore(result, vec2u(at % W, at / W), select(loose(was[at]), vec4f(0.0), lost(at)));
 }
 /// A single lamp, cleaned, back into the sheet.
 @compute @workgroup_size(64)
@@ -377,3 +393,39 @@ fn kept(@builtin(global_invocation_id) id: vec3u) {
 }
 `;
 }
+
+/** The colours of materials that are code, from a picture of them on the sheet (upside down, as pictures are drawn). A
+ *  texel at a rim that the picture just missed takes the mean of its cell, for that is all of one chart. */
+export const tinter = (o: Plan) => `@group(0) @binding(0) var pic: texture_2d<f32>;
+@group(0) @binding(1) var<storage, read_write> kind: array<vec2u>;
+@compute @workgroup_size(8, 8)
+fn tint(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x >= ${o.w}u || id.y >= ${o.h}u) { return; }
+  let at = id.y * ${o.w}u + id.x;
+  if (kind[at].x == 0xffffffffu) { return; }
+  var c = textureLoad(pic, vec2u(id.x, ${o.h - 1}u - id.y), 0);
+  if (c.a < 0.5) {
+    let cell = vec2u(id.x & 0xfffffffcu, id.y & 0xfffffffcu); var sum = vec4f(0.0);
+    for (var k = 0u; k < 16u; k++) { let v = textureLoad(pic, vec2u(cell.x + (k & 3u), ${o.h - 1}u - cell.y - (k >> 2u)), 0); if (v.a > 0.5) { sum += vec4f(v.rgb, 1.0); } }
+    if (sum.a < 0.5) { return; }
+    c = sum / sum.a;
+  }
+  let v = vec3u(round(sqrt(clamp(c.rgb, vec3f(0.0), vec3f(0.95))) * 255.0));
+  kind[at].y = (kind[at].y & 0xff000000u) | v.x | (v.y << 8u) | (v.z << 16u);
+}`;
+
+/** The light at a corner of something that moves: from the eight places around it, of each the three sides it looks to.
+ *  Places inside of walls know nothing, and those behind the surface count for little. */
+export const ARRIVING = `fn arriving(sheet: texture_2d<f32>, smp: sampler, p: vec3f, n: vec3f, low: vec3f, apart: vec3f, count: vec3f, at: vec3f, size: vec2f) -> vec3f {
+  let g = clamp((p - low) / apart, vec3f(0.0), count - 1.001); let i = floor(g); let f = g - i; let nn = n * n;
+  let sides = vec3f(select(0.0, 1.0, n.x < 0.0), select(2.0, 3.0, n.y < 0.0), select(4.0, 5.0, n.z < 0.0));
+  var sum = vec4f(0.0);
+  for (var k = 0u; k < 8u; k++) {
+    let o = vec3f(f32(k & 1u), f32((k >> 1u) & 1u), f32((k >> 2u) & 1u)); let c = i + o; let part = mix(1.0 - f, f, o);
+    let way = low + c * apart - p; let facing = 0.55 + 0.45 * dot(way, n) / max(length(way), 0.0001);
+    let w = (part.x * part.y * part.z + 0.0001) * facing * facing; let first = (c.x + (c.y + c.z * count.y) * count.x) * 6.0;
+    let b = vec3f(first) + sides; let row = floor((b + 0.5) / at.z); let x = at.x + (b - row * at.z) * 2.0 + 1.0; let y = at.y + row * 2.0 + 1.0;
+    sum += w * (nn.x * textureSampleLevel(sheet, smp, vec2f(x.x, y.x) / size, 0.0) + nn.y * textureSampleLevel(sheet, smp, vec2f(x.y, y.y) / size, 0.0) + nn.z * textureSampleLevel(sheet, smp, vec2f(x.z, y.z) / size, 0.0));
+  }
+  return sum.rgb / max(sum.a, 0.0001);
+}`;

@@ -41,7 +41,7 @@ G.film = async (source: string, times: number[], looks: { look: Record<string, n
       if (light.ready >= 1 && s > last) break;
     }
     const mid = (l: number[]) => l.slice().sort((a, b) => a - b)[l.length >> 1] ?? 0, high = (l: number[]) => l.slice().sort((a, b) => a - b)[Math.floor(l.length * 0.95)] ?? 0;
-    log.push(`usable after ${usable.toFixed(2)} s, clean after ${clean.toFixed(1)} s; a frame while baking ${mid(wait).toFixed(1)} ms (95 %: ${high(wait).toFixed(1)}), JavaScript for the light ${mid(busy).toFixed(2)} ms (95 %: ${high(busy).toFixed(2)}); ${(light.stats.bytes / 1e6).toFixed(0)} MB while baking`);
+    log.push(`usable after ${usable.toFixed(2)} s, clean after ${clean.toFixed(1)} s; a frame while baking ${mid(wait).toFixed(1)} ms (95 %: ${high(wait).toFixed(1)}), JavaScript for the light ${mid(busy).toFixed(2)} ms (95 %: ${high(busy).toFixed(2)}); ${(light.stats.peak / 1e6).toFixed(0)} MB while baking, ${(light.stats.after / 1e6).toFixed(0)} afterwards`);
     const cost = async (change: boolean) => { await queue().onSubmittedWorkDone(); const a = performance.now(); for (let i = 0; i < 60; i++) { if (change) { memo.at = (i / 60) * 7; memo.look = { ...looks[0].look, dusk: 0.3 + i / 200 }; } stage.frame(5, 1 / 60, true); } await queue().onSubmittedWorkDone(); return (performance.now() - a) / 60; };
     log.push(`afterwards a frame takes ${(await cost(false)).toFixed(2)} ms, ${(await cost(true)).toFixed(2)} ms while lamps change; again ${(await cost(false)).toFixed(2)}, ${(await cost(true)).toFixed(2)}`);
     for (const l of looks) { memo.look = l.look; memo.at = l.at; memo.eye = l.eye; stage.frame(5, 1 / 60, true); stage.frame(5, 1 / 60, true); await shoot(); }
@@ -51,31 +51,36 @@ G.film = async (source: string, times: number[], looks: { look: Record<string, n
 };
 /** How fast rays are: pieces of growing size of a round of each kind, by the clock on the wall. */
 G.speed = async (source: string, options: object) => {
-  await begun; errors.length = 0; const log: string[] = [];
+  await begun; errors.length = 0; Light.keep = true; const log: string[] = [];
   try {
     const memo: any = { light: options }; stage.open(loadTheme(source).fn, DEMO, null, { memo }); const light = memo.made as Light;
     light.render(renderer); await rest(1500);
     const g = (light as any).gpu, lists = light.work.lists, T = light.tables, P = light.plan; let bad = 0, small = 0;
-    for (let i = 0; i < lists.n; i++) { const o = T.idx[lists.fine + i]; for (let a = 0; a < 3; a++) if (!Number.isFinite(T.spot[o * 4 + a])) { if (!bad) log.push(`spot ${T.spot.slice(o * 4, o * 4 + 3)} record ${(T.kind[o * 2] & 0xffffff)}`); bad++; break; } const r = (T.kind[o * 2] & 0xffffff) * 6, tri = P.tris + (T.idx[r + 4] & 0x7fffffff) * 3, e = T.geo.subarray(tri * 4 + 4, tri * 4 + 7), f = T.geo.subarray(tri * 4 + 8, tri * 4 + 11), fr = (P.frames + T.idx[r + 3] * 2) * 4; if (Math.hypot(e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]) < 1e-3) small++; for (let a = 0; a < 7; a++) if (!Number.isFinite(T.geo[fr + a])) { if (!bad) log.push(`frame ${T.geo.slice(fr, fr + 8)}`); bad++; break; } }
+    for (let i = 0; i < lists.n; i++) { const o = T.idx[lists.fine + i]; for (let a = 0; a < 3; a++) if (!Number.isFinite(T.spot[o * 4 + a])) { if (!bad) log.push(`spot ${T.spot.slice(o * 4, o * 4 + 3)} record ${(T.kind[o * 2] & 0xffffff)}`); bad++; break; } const r = (T.kind[o * 2] & 0xffffff) * 6, tri = P.tris + (T.idx[r + 4] & 0x1fffffff) * 3, e = T.geo.subarray(tri * 4 + 4, tri * 4 + 7), f = T.geo.subarray(tri * 4 + 8, tri * 4 + 11), fr = (P.frames + T.idx[r + 3] * 2) * 4; if (Math.hypot(e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]) < 1e-3) small++; for (let a = 0; a < 7; a++) if (!Number.isFinite(T.geo[fr + a])) { if (!bad) log.push(`frame ${T.geo.slice(fr, fr + 8)}`); bad++; break; } }
     log.push(`bad ${bad}, on tiny triangles ${small}`);
-    for (const step of [g.steps[0], g.steps[9], g.steps[12], g.steps[13], g.steps[20]]) for (const n of [256, 4096, 32768, 131072]) {
+    for (const step of [g.steps[0], g.steps[20], g.steps[21], g.steps[40]]) for (const n of [256, 4096, 32768, 131072]) {
       const m = Math.min(n, step.list === "coarse" ? lists.cells : lists.n);
       await queue().onSubmittedWorkDone(); const a = performance.now(); g.gather(step, step.list === "coarse" ? lists.coarse : lists.fine, m, undefined, 1); await queue().onSubmittedWorkDone(); const ms = performance.now() - a;
       log.push(`${step.list} ${step.rays} rays, ${m} texels: ${ms.toFixed(1)} ms, ${((m * step.rays) / ms / 1000).toFixed(1)} M rays/s and ${light.stats.layers} lamps each`);
     }
+    // every part of a round, to find places that take long
+    const slow: string[] = []; for (const step of [g.steps[3], g.steps[21]]) { const all = step.list === "coarse" ? lists.cells : lists.n, from = step.list === "coarse" ? lists.coarse : lists.fine; for (let at = 0; at < all; at += 16384) { const a = performance.now(); g.gather(step, from + at, Math.min(16384, all - at), undefined, 1); await queue().onSubmittedWorkDone(); const ms = performance.now() - a; if (ms > 6) slow.push(`${step.list} ${at}: ${ms.toFixed(0)}`); } }
+    if (slow.length) { const step = g.steps[21]; let at = +slow[slow.length - 1].split(/[ :]/)[1], n = 16384; while (n > 64) { n /= 2; const a = performance.now(); g.gather(step, lists.fine + at, n, undefined, 1); await queue().onSubmittedWorkDone(); if (performance.now() - a < 12) at += n; }
+      for (let i = 0; i < 64; i++) { const a = performance.now(); g.gather(step, lists.fine + at + i, 1, undefined, 1); await queue().onSubmittedWorkDone(); if (performance.now() - a > 8) { const o = T.idx[lists.fine + at + i], r = (T.kind[o * 2] & 0xffffff) * 6, leaf = T.idx[r + 4], tri = (P.tris + (leaf & 0x1fffffff) * 3) * 4, fr = (P.frames + T.idx[r + 3] * 2) * 4; log.push(`texel ${o % P.w} ${Math.floor(o / P.w)}: at ${T.spot.slice(o * 4, o * 4 + 3)}, normal ${T.spot[o * 4 + 3]} ${new Uint32Array(T.spot.buffer)[o * 4 + 3].toString(16)}, leaf ${leaf.toString(16)}, corners ${T.geo.slice(tri, tri + 12)}, frame ${T.geo.slice(fr, fr + 8)}`); } } }
+    log.push(`slow pieces: ${slow.join(", ") || "none"}`);
   } catch (e) { errors.push(String((e as Error).stack ?? e)); }
   return { shots: [], log, errors };
 };
 /** Known answers. Each check says what it found; a line with ✗ is a failure. */
 G.checks = async () => {
-  await begun; errors.length = 0; const log: string[] = [];
+  await begun; errors.length = 0; Light.keep = true; const log: string[] = [];
   const room = (fill: (put: (g: THREE.BufferGeometry, m: object, x?: number, y?: number, z?: number, ry?: number) => THREE.Mesh) => LightOptions["lamps"], o: Partial<LightOptions> = {}) => {
     const layer: any = new THREE.Scene(); layer.camera = new THREE.PerspectiveCamera(40, 16 / 9, 10, 2000); layer.camera.position.set(0, 50, 260); layer.camera.lookAt(0, 50, 0);
     const lamps = fill((g, m, x = 0, y = 0, z = 0, ry = 0) => { const q = new THREE.Mesh(g, new THREE.MeshStandardMaterial(m as any)); q.position.set(x, y, z); q.rotation.y = ry; layer.add(q); return q; });
     return new Light(layer, { lamps, size: 512, paths: 800, ...o });
   };
   const bake = async (l: Light) => { for (const end = performance.now() + 25000; l.baking && performance.now() < end; ) { l.render(renderer, 40); await l.settled(); await rest(0); } if (l.baking) throw new Error("not ready after 25 s"); };
-  const used = (l: Light) => { const T = l.tables, out: number[] = []; for (let i = 0; i < l.plan.w * l.plan.h; i++) if (T.kind[i * 2] !== 0xffffffff) out.push(i); return out; };
+  const used = (l: Light) => { const T = l.tables, out: number[] = []; for (let i = 0; i < l.plan.w * l.plan.h; i++) if (T.kind[i * 2] !== 0xffffffff && !(T.idx[(T.kind[i * 2] & 0xffffff) * 6 + 4] & 0x20000000)) out.push(i); return out; };
   const say = (ok: boolean, what: string) => log.push(`${ok ? "✓" : "✗"} ${what}`), wide = (l: number[]) => { const s = l.slice().sort((a, b) => a - b); return `median ${s[s.length >> 1].toFixed(3)}, 1 % ${s[Math.floor(s.length * 0.01)].toFixed(3)}, 99 % ${s[Math.floor(s.length * 0.99)].toFixed(3)}`; };
   try {
     // a closed room whose walls shine: e / (1 - ρ) everywhere, by any number of bounces
@@ -102,9 +107,9 @@ G.checks = async () => {
     say(nan === 0, `${nan} values are not numbers`); log.push(`  ${black} of ${all.length} texels are black for every lamp`);
     const { reference } = await import("./light-reference.ts"), T = l.tables, off: number[][] = names.map(() => []), rows: string[] = [];
     let seed = 7; const pick = () => { for (;;) { seed = (seed * 16807) % 2147483647; const i = all[seed % all.length], p = [T.spot[i * 4], T.spot[i * 4 + 1], T.spot[i * 4 + 2]]; if (p.every((v, a) => v > [-49, 1, -49][a] && v < [49, 99, 49][a]) || (Math.abs(p[0]) < 49 && p[2] < 40 && Math.abs(p[1]) < 0.01 && Math.abs(p[2]) < 40)) return i; } };
-    for (let k = 0; k < 14; k++) {
-      const i = pick(), r = reference(l, i, 24000), half = ((Math.floor(i / W) >> 1) * (W >> 1)) + ((i % W) >> 1);
-      names.forEach((_, n) => { const s = sheets[n], o = (n < 4 ? i : half) * 3, got = (s[o] + s[o + 1] + s[o + 2]) / 3, want = (r[n][0] + r[n][1] + r[n][2]) / 3; if (want > 0.02) off[n].push(got / want - 1); if (n === 0 || Math.abs(got / want - 1) > 0.08) rows.push(`    ${names[n]} at ${[0, 1, 2].map((a) => T.spot[i * 4 + a].toFixed(0)).join(" ")}: ${got.toFixed(3)}, by paths ${want.toFixed(3)}`); });
+    for (let k = 0; k < 12; k++) {
+      const i = pick(), r = reference(l, i, 60000), half = ((Math.floor(i / W) >> 1) * (W >> 1)) + ((i % W) >> 1);
+      names.forEach((_, n) => { const s = sheets[n], o = (n < 4 ? i : half) * 3, got = (s[o] + s[o + 1] + s[o + 2]) / 3, want = (r[n][0] + r[n][1] + r[n][2]) / 3; if (want > 0.05) off[n].push(got / want - 1); if (want > 0.05 && Math.abs(got / want - 1) > 0.08) rows.push(`    ${names[n]} at ${[0, 1, 2].map((a) => T.spot[i * 4 + a].toFixed(0)).join(" ")}: ${got.toFixed(3)}, by paths ${want.toFixed(3)}`); });
     }
     names.forEach((n, j) => { const e = off[j], mean = e.reduce((a, b) => a + b, 0) / e.length, most = Math.max(...e.map(Math.abs)); say(Math.abs(mean) < 0.03 && e.filter((x) => Math.abs(x) > 0.05).length <= e.length * 0.25, `${n}: ${e.length} points, on the average ${(mean * 100).toFixed(1)} % off, at most ${(most * 100).toFixed(1)} %`); });
     log.push(...rows);

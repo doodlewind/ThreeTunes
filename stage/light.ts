@@ -5,9 +5,9 @@
 import * as THREE from "three/webgpu";
 import * as TSL from "three/tsl";
 import { treeOf } from "./bvh.ts";
-import { KIND, MOST, mixer, tracer, type Plan } from "./trace.ts";
+import { ARRIVING, KIND, MOST, mixer, tinter, tracer, type Plan } from "./trace.ts";
 import { canvasOf } from "./type.ts";
-import { CELL, chartsOf, maskOf, pack, raster, sized, texels, type Charts, type Piece } from "./unwrap.ts";
+import { CELL, chartsOf, knotsOf, maskOf, pack, placed, raster, sized, texels, type Charts, type Knots, type Piece } from "./unwrap.ts";
 
 type V3 = [number, number, number];
 interface Shine { /** what it looks like; may be changed at any time */ color?: string; /** how many times brighter than white it is itself (a sun: how bright a white wall that faces it gets) */ power?: number }
@@ -18,11 +18,11 @@ export type Lamp = Shine & (
   | ({ /** one or several balls that burn together */ at: V3 | V3[]; r: number } & Aim)
   | ({ /** the stations of one ball that moves */ way: V3[]; r: number } & Aim)
   | { /** a surface that shines */ mesh: THREE.Mesh });
-export interface LightOptions { lamps: Record<string, Lamp>; /** texels per stage pixel */ texels?: number; /** rays per texel */ paths?: number; /** the sheet's area at most, as the side of a square */ size?: number }
+export interface LightOptions { lamps: Record<string, Lamp>; /** texels per stage pixel */ texels?: number; /** rays per texel */ paths?: number; /** the sheet's area at most, as the side of a square */ size?: number; /** boxes in which moving things are lit (their lowest and highest corner); else the whole scene is one */ rooms?: [V3, V3][]; /** places in each room where light is kept for them */ probes?: number }
 export type Strength = number | string | [strength: number, color: string];
 
 interface Group { name: string; lamp: Lamp; first: number; n: number; low: boolean; own: THREE.Color; color: THREE.Color; strength: number; at: number; glow: any }
-const COARSE = { quick: 8, rays: 8, slow: 4, more: 32 }, RAYS = 8;
+const COARSE = { quick: 16, rays: 8, slow: 4, more: 32 }, RAYS = 8;
 /** The GPU's part of a frame while the light is being made. */
 const BUDGET = 6;
 
@@ -30,14 +30,17 @@ export class Light {
   /** 0…1: how far it is; from about 0.05 on the picture can be used */ ready = 0;
   /** how much of what was asked for fits: texels per stage px */ density = 1;
   readonly texture: THREE.StorageTexture;
-  /** @internal */ readonly stats = { triangles: 0, charts: 0, w: 0, h: 0, texels: 0, layers: 0, small: 0, cpu: {} as Record<string, number>, bytes: 0, left: 0, rays: 0, gpu: 0, busy: 0, frames: 0 };
+  /** @internal */ readonly stats = { triangles: 0, charts: 0, w: 0, h: 0, texels: 0, layers: 0, small: 0, cpu: {} as Record<string, number>, bytes: 0, rays: 0, gpu: 0, busy: 0, frames: 0, peak: 0, after: 0 };
   /** @internal */ readonly plan: Plan;
   private readonly groups = new Map<string, Group>();
-  private readonly geo: Float32Array<ArrayBuffer>; private readonly idx: Uint32Array<ArrayBuffer>; private readonly spot: Float32Array<ArrayBuffer>; private readonly kind: Uint32Array<ArrayBuffer>;
+  private tables_: Tables | null;
   private readonly lists: { fine: number; n: number; coarse: number; cells: number };
   private readonly paths: number;
   private gpu: Gpu | null = null; private failed: Error | null = null;
   private stale = true; private gone = false;
+  private readonly rooms: Room[]; private readonly moving = new WeakSet<THREE.Object3D>(); private readonly made: { dispose(): void }[] = [];
+  /** what is drawn once onto the sheet, to learn what colour a material's own code gives */ private readonly tint = new THREE.Scene();
+  /** @internal for checks: what was worked out stays in memory */ static keep = false;
 
   constructor(layer: THREE.Scene & { camera: THREE.Camera; flat: boolean }, o: LightOptions) {
     const clock = (() => { let t = performance.now(); return (name: string) => { const n = performance.now(); this.stats.cpu[name] = +(n - t).toFixed(1); t = n; }; })();
@@ -57,7 +60,8 @@ export class Light {
     const things = collect(layer, [...this.groups.values()]);
     if (!things.length) throw new Error("kit.light: the layer has no still meshes; call it after they are made");
     clock("collect");
-    const surface = unwrap(things, layer, o.texels ?? 1, Math.min(o.size ?? 1024, 2048) ** 2, full, low);
+    this.rooms = rooms(things, o.rooms, Math.min(4000, o.probes ?? 1000));
+    const surface = unwrap(things, layer, o.texels ?? 1, Math.min(o.size ?? 1024, 2048) ** 2, full, low, this.rooms);
     this.density = surface.scale;
     clock("unwrap");
 
@@ -72,24 +76,23 @@ export class Light {
     const lampAt = nodes + solid * 3 + surface.frames.length / 4, items = lampAt + L * 2;
     const place = new Uint32Array(solid); tree.order.forEach((t, i) => (place[t] = i));
     for (const g of this.groups.values()) for (let k = 0; k < g.n; k++) heads.set(head(g, k, items, balls, things, p), ((g.low ? full : 0) + g.first + k) * 8);
-    this.geo = new Float32Array((items + balls.length / 4) * 4);
-    this.geo.set(tree.nodes);
-    const bits = new Uint32Array(this.geo.buffer);
+    const g = new Float32Array((items + balls.length / 4) * 4), bits = new Uint32Array(g.buffer);
+    g.set(tree.nodes);
     for (let i = 0; i < solid; i++) {
-      const s = tree.order[i] * 9, q = (nodes + i * 3) * 4, g = this.geo;
+      const s = tree.order[i] * 9, q = (nodes + i * 3) * 4;
       for (let a = 0; a < 3; a++) { g[q + a] = p[s + a]; g[q + 4 + a] = p[s + 3 + a] - p[s + a]; g[q + 8 + a] = p[s + 6 + a] - p[s + a]; }
       bits[q + 3] = tree.order[i];
     }
-    this.geo.set(surface.frames, (nodes + solid * 3) * 4); this.geo.set(heads, lampAt * 4); this.geo.set(balls, items * 4);
+    g.set(surface.frames, (nodes + solid * 3) * 4); g.set(heads, lampAt * 4); g.set(balls, items * 4);
 
     // records: a triangle's place on the sheet, once more for its back where that is seen
     const fine: number[] = [], coarse: number[] = [];
     listed(surface, fine, coarse);
-    this.idx = new Uint32Array(sheets.length + fine.length + coarse.length);
-    this.idx.set(sheets); for (let r = 0; r < sheets.length; r += 6) this.idx[r + 4] = place[sheets[r + 4] & 0x7fffffff] | (sheets[r + 4] & 0x80000000);
-    this.idx.set(fine, sheets.length); this.idx.set(coarse, sheets.length + fine.length);
+    const idx = new Uint32Array(sheets.length + fine.length + coarse.length);
+    idx.set(sheets); for (let r = 0; r < sheets.length; r += 6) if (!(sheets[r + 4] & FREE)) idx[r + 4] = place[sheets[r + 4] & TRI] | (sheets[r + 4] & ~TRI);
+    idx.set(fine, sheets.length); idx.set(coarse, sheets.length + fine.length);
     this.lists = { fine: sheets.length, n: fine.length, coarse: sheets.length + fine.length, cells: coarse.length };
-    this.spot = surface.spot; this.kind = surface.kind;
+    this.tables_ = { geo: g, idx, spot: surface.spot, kind: surface.kind };
     this.plan = { w: W, h: H, full, low, tris: nodes, frames: nodes + solid * 3, lamps: lampAt, records: 0, skies: [...this.groups.values()].filter((g) => "sky" in g.lamp).map((g) => ({ layer: g.first, code: sky((g.lamp as any).sky) })) };
     clock("tables");
 
@@ -132,22 +135,53 @@ export class Light {
 
   /** The materials of a thing that stands still: its own colour times the light that arrives there. */
   private dress(t: Thing, w: number, h: number) {
-    const T = TSL as any, mesh = t.mesh;
-    mesh.geometry = t.shape!;
+    const T = TSL as any, mesh = t.mesh, size = T.vec2(w, h), at = (name: string) => { const a = T.attribute(name, "vec2"); return t.at.length > 1 ? a.add(T.attribute("lightAt", "vec2")) : a; };
+    this.made.push((mesh.geometry = t.shape!));
     // (centroid: at the rim of a surface the middle of a pixel lies beside it, and on the sheet that is somebody else's)
-    const uv = (name: string) => { let a = T.attribute(name, "vec2"); if (t.at.length > 1) a = a.add(T.attribute("lightAt", "vec2")); return T.varying(a.div(T.vec2(w, h))).setInterpolation(THREE.InterpolationSamplingType.PERSPECTIVE, THREE.InterpolationSamplingMode.CENTROID); };
-    const one = (src: any): THREE.Material => {
-      if (!usable(src)) return src;
-      const m = new THREE.MeshBasicNodeMaterial() as any, back = src.side === THREE.DoubleSide;
-      for (const k of ["name", "side", "transparent", "opacity", "alphaTest", "depthTest", "depthWrite", "visible", "polygonOffset", "polygonOffsetFactor", "polygonOffsetUnits", "alphaToCoverage", "vertexColors", "color", "map", "alphaMap", "emissive", "emissiveIntensity", "emissiveMap", "positionNode", "opacityNode", "alphaTestNode", "emissiveNode"]) if (src[k] !== undefined) m[k] = src[k];
-      m.lights = false;
-      const at = back ? T.select(T.frontFacing, uv("lightUv"), uv("lightBack")) : uv("lightUv"), light = T.texture(this.texture, at).level(0).rgb;
-      m.colorNode = T.vec4(src.colorNode ?? T.materialColor).mul(T.vec4(light, 1));
-      if (t.lamp) m.emissiveNode = t.lamp.glow;
-      return m;
-    };
-    const was = mesh.material;
+    const look = (name: string) => t.knots
+      ? T.varying(T.texture(this.texture, at(name).div(size)).level(0).rgb)
+      : T.texture(this.texture, T.varying(at(name).div(size)).setInterpolation(THREE.InterpolationSamplingType.PERSPECTIVE, THREE.InterpolationSamplingMode.CENTROID)).level(0).rgb;
+    const was = mesh.material as any, own = (Array.isArray(was) ? was : [was]).some((m) => usable(m) && m.colorNode) && !t.knots && !mesh.userData.albedo;
+    const one = (src: any): THREE.Material => (usable(src) ? this.lit(src, src.side === THREE.DoubleSide ? T.select(T.frontFacing, look("lightUv"), look("lightBack")) : look("lightUv"), t.lamp) : src);
     mesh.material = Array.isArray(was) ? was.map(one) : one(was);
+    // a colour that comes from code: the mesh laid out flat on the sheet, each side of it, and its colour drawn there
+    if (own) for (const name of t.both ? ["lightUv", "lightBack"] : ["lightUv"]) {
+      const flat = (src: any): THREE.Material => {
+        const m = new THREE.MeshBasicNodeMaterial() as any; this.made.push(m);
+        for (const k of ["side", "vertexColors", "color", "map", "colorNode", "positionNode"]) if (src?.[k] !== undefined) m[k] = src[k];
+        m.lights = false; m.depthTest = m.depthWrite = false; m.visible = usable(src);
+        const q = at(name).div(size).mul(2).sub(1); m.vertexNode = T.vec4(q, 0.5, 1);
+        return m;
+      };
+      const mats = Array.isArray(was) ? was.map(flat) : flat(was), q = t.at.length > 1 ? new THREE.InstancedMesh(mesh.geometry, mats, t.at.length) : new THREE.Mesh(mesh.geometry, mats), from = mesh as THREE.InstancedMesh;
+      if (t.at.length > 1) { (q as THREE.InstancedMesh).instanceMatrix = from.instanceMatrix; (q as THREE.InstancedMesh).instanceColor = from.instanceColor; }
+      q.matrixAutoUpdate = q.matrixWorldAutoUpdate = false; q.matrixWorld.copy(mesh.matrixWorld); q.frustumCulled = false;
+      this.tint.add(q);
+    }
+  }
+  /** A material like `src` that shows `light` instead of the scene's lights. */
+  private lit(src: any, light: any, lamp: Group | null): THREE.Material {
+    const T = TSL as any, m = new THREE.MeshBasicNodeMaterial() as any; this.made.push(m);
+    for (const k of ["name", "side", "transparent", "opacity", "alphaTest", "depthTest", "depthWrite", "visible", "polygonOffset", "polygonOffsetFactor", "polygonOffsetUnits", "alphaToCoverage", "vertexColors", "color", "map", "alphaMap", "emissive", "emissiveIntensity", "emissiveMap", "positionNode", "opacityNode", "alphaTestNode", "maskNode", "emissiveNode"]) if (src[k] !== undefined) m[k] = src[k];
+    m.lights = false; m.userData = { ...src.userData };
+    m.colorNode = T.vec4(src.colorNode ?? T.materialColor).mul(T.vec4(light, 1));
+    if (lamp) m.emissiveNode = lamp.glow;
+    // cut open: what one sees of the inside is the cut, in one colour
+    if (src.userData.section) {
+      const c = new THREE.Color(src.userData.section); m.side = THREE.DoubleSide;
+      m.colorNode = T.select(T.frontFacing, m.colorNode, T.vec4(c.r, c.g, c.b, 1)); m.emissiveNode = T.select(T.frontFacing, m.emissiveNode ?? T.materialEmissive, T.vec3(0));
+    }
+    return m;
+  }
+  /** Lights something that moves, with all that hangs on it: at each of its corners by the light that is kept for the
+   *  places around it. `room`: which one of the rooms it moves in. */
+  on<O extends THREE.Object3D>(thing: O, room = 0): O {
+    const T = TSL as any, r = this.rooms[room], { w, h } = this.plan;
+    if (!r) throw new Error(`light.on: there is no room ${room}`);
+    const arriving = T.wgslFn(ARRIVING), look = (n: any) => T.varying(arriving({ sheet: T.texture(this.texture), smp: T.sampler(this.texture), p: T.positionWorld, n, low: T.vec3(...r.low), apart: T.vec3(...r.apart), count: T.vec3(...r.count), at: T.vec3(r.x * CELL, r.y * CELL, r.w * 2), size: T.vec2(w, h) }));
+    const done = new Map<any, THREE.Material>(), one = (src: any) => { if (!usable(src)) return src; let m = done.get(src); if (!m) { const n = T.normalWorldGeometry; done.set(src, (m = this.lit(src, src.side === THREE.DoubleSide ? T.select(T.frontFacing, look(n), look(n.negate())) : look(src.side === THREE.BackSide ? n.negate() : n), null))); } return m; };
+    thing.traverse((o: any) => { if (!o.isMesh || o.isOrgelText || this.moving.has(o)) return; this.moving.add(o); o.userData.moves = true; if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals(); o.material = Array.isArray(o.material) ? o.material.map(one) : one(o.material); });
+    return thing;
   }
 
   /** Whether the picture is still changing by itself. */
@@ -157,7 +191,7 @@ export class Light {
   render(r: THREE.WebGPURenderer, budget = BUDGET) {
     if (this.gone) return;
     if (this.failed) { const e = this.failed; this.failed = null; this.gone = true; throw e; }
-    this.gpu ??= new Gpu(this, r, { geo: this.geo, idx: this.idx, spot: this.spot, kind: this.kind }, (e) => (this.failed = e));
+    if (!this.gpu) { this.gpu = new Gpu(this, r, this.tables_!, this.tint, (e) => (this.failed = e)); if (!Light.keep) this.tables_ = null; }
     this.gpu.frame(budget);
   }
   /** @internal */ get work() { return { lists: this.lists, paths: this.paths, weights: (low: boolean) => this.weights(low), stale: () => { const s = this.stale; this.stale = false; return s; } }; }
@@ -165,10 +199,29 @@ export class Light {
   async sheet(low: boolean, layer: number): Promise<Float32Array> { return this.gpu!.sheet(low, layer); }
   /** @internal The mixed sheet as the materials see it: four numbers per texel. */
   async picture(): Promise<Float32Array> { return this.gpu!.picture(); }
-  /** @internal */ get tables() { return { geo: this.geo, idx: this.idx, spot: this.spot, kind: this.kind }; }
+  /** @internal */ get tables(): Tables { return this.tables_!; }
   /** @internal Until everything sent so far is drawn. */
   async settled() { await this.gpu?.settled(); }
-  dispose() { this.gone = true; this.gpu?.dispose(); this.texture.dispose(); }
+  dispose() { this.gone = true; this.gpu?.dispose(); this.texture.dispose(); for (const x of this.made) x.dispose(); }
+}
+interface Tables { geo: Float32Array<ArrayBuffer>; idx: Uint32Array<ArrayBuffer>; spot: Float32Array<ArrayBuffer>; kind: Uint32Array<ArrayBuffer> }
+
+// ---- moving things
+
+/** A grid of places that see the light from six sides each; it lies on the sheet at cell x, y, in rows of w cells. */
+interface Room { low: V3; apart: V3; count: V3; n: number; x: number; y: number; w: number; h: number }
+function rooms(things: Thing[], asked: [V3, V3][] | undefined, most: number): Room[] {
+  if (most < 8) return [];
+  const boxes = asked ?? [(() => { const b = new THREE.Box3(), c = new THREE.Box3(); for (const t of things) { t.shape!.computeBoundingBox(); for (const m of t.at) b.union(c.copy(t.shape!.boundingBox!).applyMatrix4(m)); } return [b.min.toArray(), b.max.toArray()] as [V3, V3]; })()];
+  return boxes.map(([a, b]) => {
+    const low = a.map((v, i) => Math.min(v, b[i])) as V3, long = a.map((v, i) => Math.max(1e-3, Math.abs(b[i] - v))) as V3;
+    if (![...low, ...long].every(Number.isFinite)) throw new Error("kit.light: a room is two corners, [[x, y, z], [x, y, z]]");
+    // as far apart as they must be so that there are not too many
+    let s = Math.cbrt((long[0] * long[1] * long[2]) / most) || 1, count: V3 = [2, 2, 2];
+    for (let i = 0; i < 60; i++, s *= 1.06) { count = long.map((l) => Math.max(2, Math.ceil(l / s) + 1)) as V3; if (count[0] * count[1] * count[2] <= most) break; }
+    const n = count[0] * count[1] * count[2], cells = Math.ceil((n * 6) / 4), w = Math.min(120, Math.ceil(Math.sqrt(cells)));
+    return { low, apart: long.map((l, i) => l / (count[i] - 1)) as V3, count, n, x: 0, y: 0, w, h: Math.ceil(cells / w) };
+  });
 }
 
 // ---- the scene
@@ -179,7 +232,7 @@ interface Thing {
   /** 3 corners each, in its own space, as the picture draws them */ p: Float32Array; nrm: Float32Array;
   /** turned inside out: the picture shows the inside, or a mirror image */ back: boolean; both: boolean; swap: boolean;
   own: (tri: number, b1: number, b2: number, out: Float32Array, k: number) => void;
-  shape: THREE.BufferGeometry | null;
+  shape: THREE.BufferGeometry | null; /** too fine for a sheet: light only at its corners */ fine: boolean; knots: Knots | null;
 }
 const usable = (m: any) => !!m && !m.fragmentNode && m.color?.isColor && !m.isSpriteMaterial && !m.isPointsMaterial && !m.isLineBasicMaterial && !(m.transparent && m.opacity < 1) && m.visible !== false && m.blending === THREE.NormalBlending;
 
@@ -202,7 +255,7 @@ function collect(layer: THREE.Scene, groups: Group[]): Thing[] {
     if (o.isInstancedMesh) for (let i = 0; i < o.count; i++) { const m = new THREE.Matrix4(); o.getMatrixAt(i, m); at.push(m.premultiply(o.matrixWorld)); } else at.push(o.matrixWorld.clone());
     if (!at.length) return;
     const back = main.side === THREE.BackSide;
-    out.push({ mesh: o, lamp, n, base, at, p: P, nrm: N, back, both: main.side === THREE.DoubleSide, swap: at[0].determinant() < 0 !== back, own: colours(o, mats, g), shape: g });
+    out.push({ mesh: o, lamp, n, base, at, p: P, nrm: N, back, both: main.side === THREE.DoubleSide, swap: at[0].determinant() < 0 !== back, own: colours(o, mats, g), shape: g, fine: o.userData.light === "coarse", knots: null });
     base += n * at.length;
   });
   if (base > 200_000) throw new Error(`kit.light: ${base} triangles; about 60,000 are good, 200,000 the most`);
@@ -242,7 +295,9 @@ function colours(mesh: any, mats: any[], g: THREE.BufferGeometry): Thing["own"] 
   return (t, b1, b2, out, k) => {
     const m = mats[Math.min(which[t], mats.length - 1)], map = maps[Math.min(which[t], maps.length - 1)], c = over ?? m?.color, i = t * 3, b0 = 1 - b1 - b2;
     let r = c?.r ?? 0.5, gr = c?.g ?? 0.5, b = c?.b ?? 0.5;
-    if (vc && m?.vertexColors) { r *= vc.getX(i) * b0 + vc.getX(i + 1) * b1 + vc.getX(i + 2) * b2; gr *= vc.getY(i) * b0 + vc.getY(i + 1) * b1 + vc.getY(i + 2) * b2; b *= vc.getZ(i) * b0 + vc.getZ(i + 1) * b1 + vc.getZ(i + 2) * b2; }
+    // colour by code: where that cannot be drawn on the sheet, whatever colours the corners have must do
+    if (m?.colorNode && !over) r = gr = b = vc ? 1 : 0.5;
+    if (vc && (m?.vertexColors || (m?.colorNode && !over))) { r *= vc.getX(i) * b0 + vc.getX(i + 1) * b1 + vc.getX(i + 2) * b2; gr *= vc.getY(i) * b0 + vc.getY(i + 1) * b1 + vc.getY(i + 2) * b2; b *= vc.getZ(i) * b0 + vc.getZ(i + 1) * b1 + vc.getZ(i + 2) * b2; }
     if (map && uv) { const v = map(uv.getX(i) * b0 + uv.getX(i + 1) * b1 + uv.getX(i + 2) * b2, uv.getY(i) * b0 + uv.getY(i + 1) * b1 + uv.getY(i + 2) * b2); r *= v[0]; gr *= v[1]; b *= v[2]; }
     if (mesh.instanceColor) { mesh.getColorAt(k, tint); r *= tint.r; gr *= tint.g; b *= tint.b; }
     out[0] = r; out[1] = gr; out[2] = b;
@@ -264,7 +319,7 @@ function pixels(map: THREE.Texture): ((u: number, v: number) => number[]) | null
 
 interface Surface { w: number; h: number; scale: number; charts: number; /** six numbers each, see trace.ts */ records: Uint32Array; /** 8 per chart */ frames: Float32Array; spot: Float32Array<ArrayBuffer>; kind: Uint32Array<ArrayBuffer>; cell: Int32Array }
 
-function unwrap(things: Thing[], layer: { camera: THREE.Camera; flat: boolean }, asked: number, most: number, full: number, low: number): Surface {
+function unwrap(things: Thing[], layer: { camera: THREE.Camera; flat: boolean }, asked: number, most: number, full: number, low: number, rooms: Room[]): Surface {
   // how many texels a unit deserves where it is: as the camera sees it now, within limits, for it may go nearer later
   const cam = layer.camera as THREE.PerspectiveCamera, eye = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld), box = new THREE.Box3();
   cam.updateMatrixWorld(true); eye.setFromMatrixPosition(cam.matrixWorld);
@@ -274,6 +329,7 @@ function unwrap(things: Thing[], layer: { camera: THREE.Camera; flat: boolean },
     // the back of a leaf or a cloth is a surface too
     if (t.both) for (let i = 0; i < n * 3; i++) { const j = i % 3 ? (i % 3 === 1 ? i + 1 : i - 1) : i; for (let a = 0; a < 3; a++) { p[(n * 3 + i) * 3 + a] = p[j * 3 + a]; nrm[(n * 3 + i) * 3 + a] = -nrm[j * 3 + a]; } }
     for (let i = 0; i < n * 9; i += 9) box.expandByPoint(new THREE.Vector3(p[i], p[i + 1], p[i + 2]));
+    if (t.fine) { t.knots = knotsOf(p, nrm); return { t, p, nrm, charts: NOTHING }; }
     return { t, p, nrm, charts: chartsOf(p, nrm) };
   });
   for (const t of things) for (const m of t.at) box.expandByPoint(new THREE.Vector3().setFromMatrixPosition(m));
@@ -281,6 +337,7 @@ function unwrap(things: Thing[], layer: { camera: THREE.Camera; flat: boolean },
   const near = (x: number, y: number, z: number) => (px ? Math.min(usual * 2, Math.max(usual * 0.5, px / Math.max(1e-6, Math.hypot(x - eye.x, y - eye.y, z - eye.z)))) : 1);
   const dense = made.map(({ t, p, charts: c }) => {
     const d = new Float32Array(c.n), k = asked * (Number(t.mesh.userData.texels) || 1);
+    if (!c.n) return d;
     if (t.at.length > 1) { let s = 0; for (const m of t.at) s += near(m.elements[12], m.elements[13], m.elements[14]); d.fill((s / t.at.length) * k); return d; }
     for (let i = 0; i < c.n; i++) { let x = 0, y = 0, z = 0, j = 0; for (let q = c.start[i]; q < c.start[i + 1]; q++) { const o = c.list[q] * 9; x += p[o] + p[o + 3] + p[o + 6]; y += p[o + 1] + p[o + 4] + p[o + 7]; z += p[o + 2] + p[o + 5] + p[o + 8]; j += 3; } d[i] = near(x / j, y / j, z / j) * k; }
     return d;
@@ -288,21 +345,22 @@ function unwrap(things: Thing[], layer: { camera: THREE.Camera; flat: boolean },
 
   // the largest scale at which everything finds room
   const room = Math.min(most, Math.floor((112 * 1024 * 1024) / 4 / (full + low / 4)));
-  const need = (g: number) => { let s = 0; made.forEach(({ t, charts: c }, i) => { let a = 0; for (let k = 0; k < c.n; k++) { const z = sized(c.size[k * 2], c.size[k * 2 + 1], dense[i][k] * g); a += z.cw * z.ch; } s += a * t.at.length; }); return s * CELL * CELL; };
+  const need = (g: number) => { let s = rooms.reduce((a, r) => a + r.w * r.h, 0); made.forEach(({ t, charts: c }, i) => { let a = t.knots ? Math.ceil(t.knots.n / 16) : 0; for (let k = 0; k < c.n; k++) { const z = sized(c.size[k * 2], c.size[k * 2 + 1], dense[i][k] * g); a += z.cw * z.ch; } s += a * t.at.length; }); return s * CELL * CELL; };
   let scale = 1;
   if (need(1) > room * 0.92) { let a = 0, b = 1; for (let i = 0; i < 14; i++) { const m = (a + b) / 2; if (need(m) > room * 0.92) b = m; else a = m; } scale = a; }
   const side = room > 1 << 20 ? 2048 : need(scale) < 200_000 ? 512 : 1024, GW = side / CELL, GH = Math.floor(room / side / CELL);
   for (let round = 0; ; round++) {
-    const out = lay(made, dense, scale, GW, GH);
-    if (out) return write(made, out, side, scale);
+    const out = lay(made, dense, scale, GW, GH, rooms);
+    if (out) return write(made, out, side, scale, rooms);
     if (round > 40) throw new Error("kit.light: too many small surfaces for one sheet; use fewer or larger pieces");
     scale *= 0.95;
   }
 }
 
 interface Laid { at: Float32Array; ku: Float32Array; kv: Float32Array; /** where each place of the thing begins, in cells */ x: number[]; y: number[]; /** size in cells, for things that stand at several places */ w: number; h: number; ox: Float32Array; oy: Float32Array; /** each chart's cells */ cw: Int32Array; ch: Int32Array }
+const NOTHING: Charts = { n: 0, of: new Int32Array(0), uv: new Float32Array(0), size: new Float32Array(0), frame: new Float32Array(0), list: new Uint32Array(0), start: new Uint32Array(1) };
 type Made = { t: Thing; p: Float32Array; nrm: Float32Array; charts: Charts };
-function lay(made: Made[], dense: Float32Array[], scale: number, GW: number, GH: number): { laid: Laid[]; h: number } | null {
+function lay(made: Made[], dense: Float32Array[], scale: number, GW: number, GH: number, rooms: Room[]): { laid: Laid[]; h: number } | null {
   const pieces: Piece[] = [], from: number[] = [], laid: Laid[] = [];
   for (const [i, { t, charts: c }] of made.entries()) {
     const l: Laid = { at: new Float32Array(c.uv.length), ku: new Float32Array(c.n), kv: new Float32Array(c.n), x: [], y: [], w: 0, h: 0, ox: new Float32Array(c.n), oy: new Float32Array(c.n), cw: new Int32Array(c.n), ch: new Int32Array(c.n) }, own: Piece[] = [];
@@ -313,6 +371,12 @@ function lay(made: Made[], dense: Float32Array[], scale: number, GW: number, GH:
       own.push({ w: s.cw, h: s.ch, mask: maskOf(l.at, c.list, c.start[k], c.start[k + 1], s.cw, s.ch) });
     }
     from.push(pieces.length); laid.push(l);
+    if (t.knots) {
+      const cells = Math.ceil(t.knots.n / 16), w = Math.min(GW, Math.ceil(Math.sqrt(cells)));
+      l.w = w; l.h = Math.ceil(cells / w);
+      for (let k = 0; k < t.at.length; k++) pieces.push({ w: l.w, h: l.h, mask: null });
+      continue;
+    }
     if (t.at.length === 1) { pieces.push(...own); continue; }
     // the same sheet for every place it stands at
     let cells = 0, wide = 1; for (const o of own) { cells += o.w * o.h; wide = Math.max(wide, o.w); }
@@ -322,11 +386,14 @@ function lay(made: Made[], dense: Float32Array[], scale: number, GW: number, GH:
     l.w = best.w; l.h = best.h; for (let k = 0; k < c.n; k++) { l.ox[k] = best.x[k]; l.oy[k] = best.y[k]; }
     for (let k = 0; k < t.at.length; k++) pieces.push({ w: best.w, h: best.h, mask: null });
   }
+  const last = pieces.length;
+  for (const q of rooms) pieces.push({ w: q.w, h: q.h, mask: null });
   const r = pack(pieces, GW, GH);
   if (!r) return null;
+  rooms.forEach((q, i) => { q.x = r.x[last + i]; q.y = r.y[last + i]; });
   for (const [i, { t, charts: c }] of made.entries()) {
     const l = laid[i], f = from[i];
-    if (t.at.length === 1) { for (let k = 0; k < c.n; k++) { l.ox[k] = r.x[f + k]; l.oy[k] = r.y[f + k]; } l.x.push(0); l.y.push(0); }
+    if (t.at.length === 1 && !t.knots) { for (let k = 0; k < c.n; k++) { l.ox[k] = r.x[f + k]; l.oy[k] = r.y[f + k]; } l.x.push(0); l.y.push(0); }
     else for (let k = 0; k < t.at.length; k++) { l.x.push(r.x[f + k]); l.y.push(r.y[f + k]); }
     for (let k = 0; k < c.n; k++) for (let q = c.start[k]; q < c.start[k + 1]; q++) for (let j = c.list[q] * 6, e = j + 6; j < e; j += 2) { l.at[j] += l.ox[k] * CELL; l.at[j + 1] += l.oy[k] * CELL; }
   }
@@ -341,13 +408,40 @@ const packed = (x: number, y: number, z: number) => {
 };
 const half16 = (x: number, y: number) => (Math.max(0, Math.min(65535, Math.round(x * 16))) | (Math.max(0, Math.min(65535, Math.round(y * 16))) << 16)) >>> 0;
 
-function write(made: Made[], { laid, h }: { laid: Laid[]; h: number }, W: number, scale: number): Surface {
+/** Parts of a record's fifth number, see trace.ts. */
+const TRI = 0x1fffffff, FREE = 0x20000000, LOOSE = 0x40000000, BACK = 0x80000000;
+
+function write(made: Made[], { laid, h }: { laid: Laid[]; h: number }, W: number, scale: number, rooms: Room[]): Surface {
   // (even in cells, so that the sheet has a half size, and a multiple of 64 texels high)
   const H = Math.ceil((h * CELL) / 64) * 64, map = texels(W, H), GW = W / CELL, cell = new Int32Array(GW * (H / CELL)).fill(-1), spot = new Float32Array(W * H * 4), bits = new Uint32Array(spot.buffer), kind = new Uint32Array(W * H * 2).fill(0xffffffff);
-  const solid = made.reduce((a, { t }) => a + t.n * t.at.length, 0), backs = made.reduce((a, { t }) => a + (t.both ? t.n * t.at.length : 0), 0), records = new Uint32Array((solid + backs) * 6), charts = made.reduce((a, { t, charts: c }) => a + c.n * t.at.length, 0), frames = new Float32Array(charts * 8);
+  const solid = made.reduce((a, { t }) => a + t.n * t.at.length, 0), backs = made.reduce((a, { t }) => a + (t.both ? t.n * t.at.length : 0), 0), records = new Uint32Array((solid + backs + rooms.length) * 6), charts = made.reduce((a, { t, charts: c }) => a + (t.knots ? 1 : c.n) * t.at.length, 0) + rooms.length, frames = new Float32Array(charts * 8);
   let chart = 0, back = solid, before = 0;
-  const own = new Float32Array(3);
+  const own = new Float32Array(3), byte = (x: number) => Math.round(Math.sqrt(Math.min(0.95, Math.max(0, x))) * 255), small_ = (x: number) => Math.max(0, Math.min(255, Math.round((Math.log2(Math.max(1e-6, x)) + 16) * 8)));
   for (const [i, { t, p, nrm, charts: c }] of made.entries()) {
+    if (t.knots) {
+      const l = laid[i], q = t.knots, inverse = t.at[0].clone().invert(), M = new THREE.Matrix4(), NM = new THREE.Matrix3(), v = new THREE.Vector3(), about = (t.lamp ? layerOf(t.lamp) + 1 : 0) | (t.both ? 256 : 0);
+      for (let k = 0; k < t.at.length; k++) {
+        const x0 = l.x[k] * CELL, y0 = l.y[k] * CELL, size = q.edge * Math.cbrt(Math.abs(M.multiplyMatrices(t.at[k], inverse).determinant())); NM.getNormalMatrix(M);
+        frames[chart * 8 + 3] = size;
+        for (let s = 0; s < (t.both ? 2 : 1); s++) for (let j = 0; j < t.n; j++) {
+          const front = t.base + k * t.n + j, r = (s ? back + j : front) * 6;
+          for (let a = 0; a < 3; a++) { const [x, y] = placed(q.of[(s * t.n + j) * 3 + (s && a ? 3 - a : a)], l.w); records[r + a] = half16(x0 + x, y0 + y); }
+          records[r + 3] = chart; records[r + 4] = front | LOOSE | (s ? BACK : 0); records[r + 5] = about | (t.both ? (s ? front : back + j) << 9 : 0);
+        }
+        for (let j = 0; j < q.n; j++) {
+          const [x, y] = placed(j, l.w), to = (y0 + y) * W + x0 + x, side = q.tri[j] >= t.n ? 1 : 0, tq = q.tri[j] - side * t.n, c = q.which[j], corner = t.swap !== (side === 1) && c ? 3 - c : c;
+          v.fromArray(q.p, j * 3).applyMatrix4(M); spot[to * 4] = v.x; spot[to * 4 + 1] = v.y; spot[to * 4 + 2] = v.z;
+          v.fromArray(q.nrm, j * 3).applyMatrix3(NM); bits[to * 4 + 3] = packed(v.x, v.y, v.z);
+          t.own(tq, corner === 1 ? 1 : 0, corner === 2 ? 1 : 0, own, k);
+          kind[to * 2] = side ? back + tq : t.base + k * t.n + tq; kind[to * 2 + 1] = (byte(own[0]) | (byte(own[1]) << 8) | (byte(own[2]) << 16) | (small_(size) << 24)) >>> 0;
+        }
+        chart++; if (t.both) back += t.n;
+      }
+      const g = t.shape!, face = (s: number) => { const a = new Float32Array(t.n * 6); for (let j = 0; j < t.n * 3; j++) { const o = t.swap !== (s === 1), c = o && j % 3 ? (j % 3 === 1 ? j + 1 : j - 1) : j, [x, y] = placed(q.of[s * t.n * 3 + c], l.w); a[j * 2] = x + 0.5; a[j * 2 + 1] = y + 0.5; } if (t.at.length === 1) for (let j = 0; j < a.length; j += 2) { a[j] += l.x[0] * CELL; a[j + 1] += l.y[0] * CELL; } return new THREE.BufferAttribute(a, 2); };
+      g.setAttribute("lightUv", face(0)); if (t.both) g.setAttribute("lightBack", face(1));
+      if (t.at.length > 1) { const a = new Float32Array(t.at.length * 2); for (let k = 0; k < t.at.length; k++) { a[k * 2] = l.x[k] * CELL; a[k * 2 + 1] = l.y[k] * CELL; } g.setAttribute("lightAt", new THREE.InstancedBufferAttribute(a, 2)); }
+      continue;
+    }
     const l = laid[i], many = t.at.length > 1, first = many ? { x: l.x[0] * CELL, y: l.y[0] * CELL } : { x: 0, y: 0 };
     const local = many ? l.at.map((v, j) => v + (j & 1 ? first.y : first.x)) : l.at;
     for (let k = 0; k < c.n; k++) raster(local, c.list, c.start[k], c.start[k + 1], map, before);
@@ -389,8 +483,7 @@ function write(made: Made[], { laid, h }: { laid: Laid[]; h: number }, W: number
           kind[to * 2] = side ? back + tq : t.base + k * t.n + tq;
           // (the weights belong to the corners as they were turned)
           const turned = t.swap !== (side === 1); t.own(tq, turned ? b2 : b1, turned ? b1 : b2, own, k);
-          const s = frames[(chart + c.of[tri]) * 8 + 3], byte = (x: number) => Math.round(Math.sqrt(Math.min(0.95, Math.max(0, x))) * 255);
-          kind[to * 2 + 1] = (byte(own[0]) | (byte(own[1]) << 8) | (byte(own[2]) << 16) | (Math.max(0, Math.min(255, Math.round((Math.log2(Math.max(1e-6, s)) + 16) * 8))) << 24)) >>> 0;
+          kind[to * 2 + 1] = (byte(own[0]) | (byte(own[1]) << 8) | (byte(own[2]) << 16) | (small_(frames[(chart + c.of[tri]) * 8 + 3]) << 24)) >>> 0;
         }
       };
       if (many) area(0, 0, l.w * CELL, l.h * CELL); else for (let q = 0; q < c.n; q++) area(l.ox[q] * CELL, l.oy[q] * CELL, l.cw[q] * CELL, l.ch[q] * CELL, q);
@@ -403,6 +496,15 @@ function write(made: Made[], { laid, h }: { laid: Laid[]; h: number }, W: number
     g.setAttribute("lightUv", face(0)); if (t.both) g.setAttribute("lightBack", face(1));
     if (many) { const a = new Float32Array(t.at.length * 2); for (let k = 0; k < t.at.length; k++) { a[k * 2] = l.x[k] * CELL; a[k * 2 + 1] = l.y[k] * CELL; } g.setAttribute("lightAt", new THREE.InstancedBufferAttribute(a, 2)); }
   }
+  // places for moving things: six ways to look from each, four texels for each way
+  for (const q of rooms) {
+    const r = back++, size = Math.min(...q.apart) * 0.1;
+    records[r * 6 + 3] = chart; records[r * 6 + 4] = (FREE | LOOSE) >>> 0; frames[chart++ * 8 + 3] = size;
+    for (let j = 0; j < q.n * 6; j++) {
+      const at = Math.floor(j / 6), way = j % 6, s = way & 1 ? -1 : 1, a = way >> 1, X = q.low[0] + (at % q.count[0]) * q.apart[0], Y = q.low[1] + (Math.floor(at / q.count[0]) % q.count[1]) * q.apart[1], Z = q.low[2] + Math.floor(at / (q.count[0] * q.count[1])) * q.apart[2], n = packed(a === 0 ? s : 0, a === 1 ? s : 0, a === 2 ? s : 0);
+      for (let k = 0; k < 4; k++) { const o = (q.y * CELL + Math.floor(j / (q.w * 2)) * 2 + (k >> 1)) * W + q.x * CELL + (j % (q.w * 2)) * 2 + (k & 1); spot[o * 4] = X; spot[o * 4 + 1] = Y; spot[o * 4 + 2] = Z; bits[o * 4 + 3] = n; kind[o * 2] = r; kind[o * 2 + 1] = (small_(size) << 24) >>> 0; }
+    }
+  }
   // a cell belongs to the chart of whatever texel is in it
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const r = kind[(y * W + x) * 2]; if (r !== 0xffffffff) cell[((y / CELL) | 0) * GW + ((x / CELL) | 0)] = records[r * 6 + 3]; }
   // for the lamps of half size: which of the four small texels around a texel are of the same chart
@@ -412,8 +514,9 @@ function write(made: Made[], { laid, h }: { laid: Laid[]; h: number }, W: number
     const o = (y * W + x) * 2, r = kind[o];
     if (r === 0xffffffff) continue;
     const c = records[r * 6 + 3], x0 = (x + 1) >> 1, y0 = (y + 1) >> 1;
-    let ok = 0;
-    for (let k = 0; k < 4; k++) { const a = x0 + (k & 1) - 1, b = y0 + (k >> 1) - 1; if (a >= 0 && b >= 0 && a < HW && b < HH && small[b * HW + a] === c) ok |= 1 << k; }
+    // (corners and places have nothing to do with their neighbours: only the one they are in)
+    let ok = records[r * 6 + 4] & LOOSE ? 1 << ((x & 1 ? 0 : 1) + (y & 1 ? 0 : 2)) : 0;
+    if (!ok) for (let k = 0; k < 4; k++) { const a = x0 + (k & 1) - 1, b = y0 + (k >> 1) - 1; if (a >= 0 && b >= 0 && a < HW && b < HH && small[b * HW + a] === c) ok |= 1 << k; }
     kind[o] = (r | (ok << 24)) >>> 0;
   }
   return { w: W, h: H, scale, charts, records, frames, spot, kind, cell };
@@ -477,7 +580,7 @@ class Gpu {
   private readonly cost = { coarse: 0.00012, fine: 0.00003 }; private readonly clocks: { set: GPUQuerySet; to: GPUBuffer; read: GPUBuffer; busy: boolean }[] = []; private readonly timed: boolean; private waiting = 0;
 
   private readonly light: Light; private readonly renderer: THREE.WebGPURenderer;
-  constructor(light: Light, renderer: THREE.WebGPURenderer, tables: { geo: Float32Array<ArrayBuffer>; idx: Uint32Array<ArrayBuffer>; spot: Float32Array<ArrayBuffer>; kind: Uint32Array<ArrayBuffer> }, fail: (e: Error) => void) {
+  constructor(light: Light, renderer: THREE.WebGPURenderer, tables: Tables, tint: THREE.Scene, fail: (e: Error) => void) {
     this.light = light; this.renderer = renderer;
     const d = (this.device = (renderer.backend as any).device as GPUDevice), { w, h, full, low } = light.plan, N = w * h, U = { STORAGE: 128, DST: 8, SRC: 4, UNIFORM: 64 };
     renderer.initTexture(light.texture);
@@ -486,7 +589,8 @@ class Gpu {
     buffer("full", N * full * 4, U.STORAGE | U.SRC); buffer("low", Math.max(16, (N / 4) * low * 4), U.STORAGE | U.SRC); buffer("seen", N * 4, U.STORAGE | U.SRC);
     buffer("a", N * 8 * 1.25, U.STORAGE); buffer("b", N * 8 * 1.25, U.STORAGE);
     buffer("work", 32, U.UNIFORM | U.DST); buffer("show", 32 + MOST * 16, U.UNIFORM | U.DST);
-    light.stats.bytes += N * 8;
+    light.stats.bytes += N * 8; light.stats.peak = light.stats.bytes;
+    this.behind = N;
     const P = light.work.paths, turns = Math.ceil(P / RAYS);
     let turn = 0, seq = 0;
     const add = (list: Step["list"], rays: number, blend: number, sure = false) => { this.steps.push({ list, rays, turn, seq, blend, sure }); turn++; seq += rays; };
@@ -496,10 +600,19 @@ class Gpu {
     // what the coarse ones found counts as a few rays, and the first look at each lamp is at its middle
     for (let i = 0; i < turns; i++) add("fine", RAYS, RAYS / (seq + RAYS + 4), i === 0);
     this.timed = d.features.has("timestamp-query");
-    void this.compile().then(() => (this.up = true), (e) => { if (!this.gone) fail(e instanceof Error ? e : new Error(String(e))); });
+    const pic = tint.children.length ? this.colours(tint) : null;
+    void this.compile(pic).then(() => (this.up = true), (e) => { if (!this.gone) fail(e instanceof Error ? e : new Error(String(e))); });
   }
 
-  private async compile() {
+  /** A picture of all colours that are code, each where it lies on the sheet. */
+  private colours(tint: THREE.Scene): THREE.RenderTarget {
+    const { w, h } = this.light.plan, r = this.renderer, was = r.getRenderTarget(), pic = new THREE.RenderTarget(w, h, { type: THREE.HalfFloatType, colorSpace: THREE.NoColorSpace, depthBuffer: false, magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter });
+    r.setRenderTarget(pic); r.setClearColor(0x000000, 0);
+    try { r.clear(true, false, false); r.render(tint, new THREE.OrthographicCamera()); } finally { r.setRenderTarget(was); }
+    return pic;
+  }
+
+  private async compile(pic: THREE.RenderTarget | null) {
     const d = this.device, B = this.buffers, b = (binding: number, type: GPUBufferBindingType): GPUBindGroupLayoutEntry => ({ binding, visibility: 4, buffer: { type } });
     const lt = d.createBindGroupLayout({ entries: [b(0, "uniform"), b(1, "read-only-storage"), b(2, "read-only-storage"), b(3, "read-only-storage"), b(4, "read-only-storage"), b(5, "storage"), b(6, "storage"), b(7, "storage")] });
     const lm = d.createBindGroupLayout({ entries: [b(0, "uniform"), b(1, "read-only-storage"), b(2, "read-only-storage"), b(3, "read-only-storage"), b(4, "storage"), b(5, "storage"), b(6, "storage"), b(7, "read-only-storage"), b(8, "storage"), { binding: 9, visibility: 4, storageTexture: { access: "write-only", format: "rgba16float" } }] });
@@ -512,6 +625,19 @@ class Gpu {
     const [mt, mm] = await Promise.all([code("tracer", tracer(this.light.plan)), code("mixer", mixer(this.light.plan))]);
     const pt = d.createPipelineLayout({ bindGroupLayouts: [lt] }), pm = d.createPipelineLayout({ bindGroupLayouts: [lm] });
     await Promise.all([["gather", mt, pt], ...["lend", "lows", "blended", "straight", "clean", "handed", "kept"].map((n) => [n, mm, pm])].map(async ([n, module, layout]) => { this.pipes[n as string] = await d.createComputePipelineAsync({ layout: layout as GPUPipelineLayout, compute: { module: module as GPUShaderModule, entryPoint: n as string } }); }));
+    if (pic) {
+      const lc = d.createBindGroupLayout({ entries: [{ binding: 0, visibility: 4, texture: { sampleType: "unfilterable-float" } }, b(1, "storage")] }), p = await d.createComputePipelineAsync({ layout: d.createPipelineLayout({ bindGroupLayouts: [lc] }), compute: { module: await code("tinter", tinter(this.light.plan)), entryPoint: "tint" } });
+      if (this.gone) return;
+      const e = d.createCommandEncoder(), q = e.beginComputePass(); q.setPipeline(p); q.setBindGroup(0, bind(lc, [((this.renderer.backend as any).get(pic.texture).texture as GPUTexture).createView(), B.kind])); q.dispatchWorkgroups(Math.ceil(this.light.plan.w / 8), Math.ceil(this.light.plan.h / 8)); q.end(); d.queue.submit([e.finish()]);
+      pic.dispose();
+    }
+    this.slim = () => {
+      // from now on only lamps are mixed: what led there can go
+      const small = (n: number) => d.createBuffer({ size: Math.max(16, n), usage: 128 }), c = small(this.light.plan.low ? this.light.plan.w * this.light.plan.h * 2 : 0), x = small(16), y = small(16);
+      this.mixes = [[x, c], [c, y]].map(([from, to]) => bind(lm, [B.show, B.idx, x, B.kind, B.full, B.low, B.seen, from, to, view])); this.behind = 0;
+      for (const n of ["geo", "spot", "a", "b", "work"]) { this.light.stats.bytes -= B[n].size; B[n].destroy(); delete B[n]; }
+      Object.assign(B, { a: c, b: x, work: y }); this.light.stats.bytes += c.size + 32; this.light.stats.after = this.light.stats.bytes;
+    };
     if (this.timed) for (let i = 0; i < 4; i++) this.clocks.push({ set: d.createQuerySet({ type: "timestamp", count: 2 }), to: d.createBuffer({ size: 16, usage: 512 | 4 }), read: d.createBuffer({ size: 16, usage: 1 | 8 }), busy: false });
   }
 
@@ -542,7 +668,7 @@ class Gpu {
     if (this.clean && this.step) this.show(s.list === "coarse" ? 24 : 16 + s.seq);
     light.stats.busy = performance.now() - t0;
   }
-  private mixing = 1.5;
+  private mixing = 1.5; private behind = 0; private slim: (() => void) | null = null;
 
   private gather(s: Step, first: number, n: number, clock: Gpu["clocks"][number] | undefined, each: number) {
     const d = this.device, u = new ArrayBuffer(32), i = new Uint32Array(u), f = new Float32Array(u);
@@ -553,7 +679,7 @@ class Gpu {
     if (clock) { e.resolveQuerySet(clock.set, 0, 2, clock.to, 0); e.copyBufferToBuffer(clock.to, 0, clock.read, 0, 16); clock.busy = true; }
     d.queue.submit([e.finish()]);
     // (a small piece says little: beginning and ending take a good part of a millisecond by themselves)
-    const learn = (ms: number) => { if (!(ms > 0) || this.gone) return; this.light.stats.gpu += ms; if (n < 8192 && ms < 3) return; const k = (Math.max(ms * 0.3, ms - 0.4) / n) * (RAYS / s.rays); this.cost[s.list] += (k - this.cost[s.list]) * (k > this.cost[s.list] ? 0.6 : 0.3); };
+    const learn = (ms: number) => { if (!(ms > 0) || this.gone) return; this.light.stats.gpu += ms; const was = this.cost[s.list], k = (Math.max(ms * 0.3, ms - 0.4) / n) * (RAYS / s.rays); if (n < 8192 && ms < 3) { if (k < was) this.cost[s.list] = was * 0.75; return; } this.cost[s.list] += (Math.min(k, was * 3) - was) * (k > was ? 0.6 : 0.3); };
     if (clock) clock.read.mapAsync(1).then(() => { const t = new BigUint64Array(clock.read.getMappedRange().slice(0)); clock.read.unmap(); clock.busy = false; learn(Number(t[1] - t[0]) / 1e6); }, () => { /* it is going away */ });
     else if (!this.timed && !this.waiting) {
       // no clock on this GPU: from handing it over until it is done, which counts whatever else was waiting there too
@@ -580,7 +706,7 @@ class Gpu {
   }
   private run(name: string, side: number, o: { full?: number; low?: number; w?: number[]; step?: number; noise?: number; layer?: number }) {
     const d = this.device, { fine, n } = this.light.work.lists, u = new ArrayBuffer(32 + MOST * 16), i = new Uint32Array(u), f = new Float32Array(u);
-    i.set([n, fine, o.full ?? 0, o.low ?? 0, o.step ?? 1]); f[5] = o.noise ?? 0; i[6] = Math.max(0, o.layer ?? 0); f.set(o.w ?? [], 8);
+    i.set([n, fine, o.full ?? 0, o.low ?? 0, o.step ?? 1]); f[5] = o.noise ?? 0; i[6] = Math.max(0, o.layer ?? 0); i[7] = this.behind; f.set(o.w ?? [], 8);
     d.queue.writeBuffer(this.buffers.show, 0, u);
     const e = d.createCommandEncoder(), p = e.beginComputePass();
     p.setPipeline(this.pipes[name]); p.setBindGroup(0, this.mixes[side]);
@@ -595,6 +721,7 @@ class Gpu {
     for (let k = 0; k < Math.max(1, Math.floor(budget / 4)) && this.tidy < light.plan.full; k++) this.mixed([1, 1, 1, this.tidy++], [], 4 / Math.sqrt(light.work.paths), 2, this.tidy - 1);
     if (this.tidy < light.plan.full) { if (stale) this.show(light.work.paths); return; }
     this.show(0); light.ready = 1;
+    if (this.tidy === light.plan.full) { this.slim?.(); this.tidy++; }
   }
 
   async settled() { await this.device.queue.onSubmittedWorkDone(); }

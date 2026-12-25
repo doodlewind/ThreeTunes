@@ -125,12 +125,13 @@ export default function ({ THREE, kit }) {
     pin: (g) => { rect(g, -2, -4, 4, 4); rect(g, -3.5, 0, 7, 1.2); rect(g, -0.6, 1, 1.2, 4); },
     shuffle: (g) => { g.lineWidth = 1.4; for (const k of [1, -1]) { g.beginPath(); g.moveTo(-6.5, 3 * k); g.bezierCurveTo(-1, 3 * k, -1.5, -3 * k, 3, -3 * k); g.stroke(); poly(g, [3, -3 * k - 2.6], [7, -3 * k], [3, -3 * k + 2.6]); } },
     repeat: (g) => { g.lineWidth = 1.4; g.beginPath(); g.moveTo(2, -3); g.lineTo(-3.4, -3); g.arc(-3.4, 0, 3, -Math.PI / 2, Math.PI / 2, true); g.lineTo(3.4, 3); g.arc(3.4, 0, 3, Math.PI / 2, -0.2, true); g.stroke(); poly(g, [1, -5.8], [5, -3], [1, -0.2]); },
-    // ThreeTunes' mark (tools/icon.ts): a record, the triangle that ends on its edge, the path of light in it
+    // ThreeTunes' mark (tools/icon.ts): a record, the triangle that ends on its edge, the path of light in it (a line:
+    // it is never filled). The angles are ThreeRT's; test/mark.test.ts holds them to engine/brand/mark.ts.
     mark: (g) => {
-      const at = (deg, r) => [r * Math.cos(deg * Math.PI / 180), -r * Math.sin(deg * Math.PI / 180)];
-      g.lineWidth = 0.9; g.beginPath(); g.arc(0, 0, 6.6, 0, 7); g.stroke();
-      g.lineJoin = "round"; g.beginPath(); for (const a of [13.9, 133.9, 253.9]) g.lineTo(...at(a, 6.2)); g.closePath(); g.stroke();
-      poly(g, at(73.9, 3.3), at(193.9, 3.3), at(313.9, 3.3));
+      const triangle = (angles, r) => { g.beginPath(); for (const a of angles) g.lineTo(r * Math.cos(a * Math.PI / 180), -r * Math.sin(a * Math.PI / 180)); g.closePath(); g.stroke(); };
+      g.lineJoin = "round"; g.lineWidth = 0.9; g.beginPath(); g.arc(0, 0, 6.6, 0, 7); g.stroke();
+      triangle([13.9, 133.9, 253.9], 6.2);
+      g.lineWidth = 1; triangle([73.9, 193.9, 313.9], 3.2);
     },
   };
   const sign = (g, name, x, y, ink, light = null, k = 1) => { for (const [c, d] of light ? [[light, T], [ink, 0]] : [[ink, 0]]) { g.save(); g.translate(S(x), S(y + d)); g.scale(k, k); g.fillStyle = g.strokeStyle = c; SIGN[name](g); g.restore(); } };

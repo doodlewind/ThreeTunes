@@ -1,14 +1,16 @@
 // Draws the app's icon, macos/icon.png:   node tools/icon.ts [--size 1024] [--out file.png]
 // The web page's is the same, smaller:             node tools/icon.ts --size 256 --out web/art/icon.png
-// ThreeRT's mark as a record. The mark is three.js's triangle and the closed path of light inside it, which bounces
-// three times (engine/site/brand/mark.svg). Around such a triangle go two circles: one through its corners, the edge of
-// the record, and one through the three bounces, the edge of the label of a single. So nothing is put on top of
-// anything: the path of light is the label, and where it bounces it goes on into the grooves.
+// ThreeRT's mark as a record that turns. The mark (engine/brand/mark.ts) is three.js's triangle and the closed path of
+// light inside it, which bounces three times. Around such a triangle go two circles: one through its corners, the edge
+// of the record, and one through the three bounces, the edge of the label of a single. So nothing is put on top of
+// anything. And when the mark moves, its bounces slide along the edges and the path leaves afterimages, as at the end
+// of threert.dev: here it has just come round, and what is left of the turn still hangs over the grooves.
 // Grooves reflect like a fan of narrow mirrors that lean towards or away from the middle, so a lamp becomes a streak
 // across them; that is computed here, ray by ray. The rest is arithmetic too: no pictures, no fonts.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
+import { COLOR, inscribed, lightAxis, MARK, middle, pathOf, turning, type Point, type Triangle } from "../engine/brand/mark.ts";
 
 const argv = process.argv.slice(2), opt = (n: string, d: string) => { const i = argv.indexOf("--" + n); return i < 0 ? d : argv[i + 1]; };
 const SIZE = +opt("size", "1024"), OUT = opt("out", join(import.meta.dirname, "../macos/icon.png")), GRID = +opt("grid", "4");
@@ -22,24 +24,28 @@ const noise = (i: number) => { const s = Math.sin(i * 127.1 + 311.7) * 43758.545
 const wave = (x: number) => { const i = Math.floor(x), f = x - i; return noise(i) + (noise(i + 1) - noise(i)) * f * f * (3 - 2 * f); };
 const film = (c: V): V => c.map((v) => { const x = Math.max(0, v) * 1.05; return (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14); }) as V;
 
-// ---- The mark, about its middle, its corners at 1 (engine/site/brand/mark.svg: the same angles and colours, the lines a little heavier)
-const RAD = Math.PI / 180, TILT = 13.9, LINE = 0.0575;
-const corners = (from: number, r: number) => [0, 120, 240].map((a): P => [r * Math.cos((from + a) * RAD), r * Math.sin((from + a) * RAD)]);
-const MESH = corners(TILT, 1), PATH = corners(TILT + 60, 0.5);
-const BONE = rgb("#ECE8E1"), EMBER = ["#FF6A13", "#FFB454", "#FFEBC4"].map(rgb);
-/** How far from the triangle's line; below 0 inside it. */
+// ---- The mark, about its middle, its corners at 1, y upwards
+const RAD = Math.PI / 180, [MX, MY] = middle(MARK.mesh), R = Math.hypot(MARK.mesh[0][0] - MX, MARK.mesh[0][1] - MY);
+const here = ([x, y]: Point): P => [(x - MX) / R, (MY - y) / R], shape = (t: Triangle) => t.map(here);
+const LINE = 2.7 / 2 / R, RAY = 2.9 / 2 / R, THIN = 0.85 / 2 / R; // the mesh, the path, an afterimage
+const MESH = shape(MARK.mesh), REST = shape(pathOf(MARK.mesh));
+// Near the end of the turn: the path has all but come to rest.
+const TURN = turning(0.8, { ghosts: 16, lag: 0.03 }), PATH = shape(inscribed(MARK.mesh, TURN.u)), TRAIL = TURN.ghosts.map((g) => ({ line: shape(inscribed(MARK.mesh, g.u)), k: g.opacity }));
+const BONE = rgb(COLOR.bone), EMBER = [COLOR.ember, COLOR.tungsten, COLOR.filament].map(rgb);
+/** How far from the triangle's line. */
 const from = (x: number, y: number, T: P[]) => {
-  let near = 9, side = 0;
-  T.forEach(([ax, ay], i) => { const [bx, by] = T[(i + 1) % 3], dx = bx - ax, dy = by - ay, t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)); near = Math.min(near, Math.hypot(x - ax - dx * t, y - ay - dy * t)); side += Math.sign(dx * (y - ay) - dy * (x - ax)); });
-  return side === 3 ? -near : near;
+  let near = 9;
+  T.forEach(([ax, ay], i) => { const [bx, by] = T[(i + 1) % 3], dx = bx - ax, dy = by - ay, t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)); near = Math.min(near, Math.hypot(x - ax - dx * t, y - ay - dy * t)); });
+  return near;
 };
 /** The light of the path: from one bounce to the next it goes from ember to white. */
-const light = (x: number, y: number): V => { const t = clamp(((x + 0.485) * 0.624 + (y + 0.12) * 0.6) / (0.624 ** 2 + 0.6 ** 2)); return t < 0.5 ? mix(EMBER[0], EMBER[1], t * 2) : mix(EMBER[1], EMBER[2], t * 2 - 1); };
+const [FROM, TO] = lightAxis(MARK.mesh).map(here), ALONG = [TO[0] - FROM[0], TO[1] - FROM[1]];
+const light = (x: number, y: number): V => { const t = clamp(((x - FROM[0]) * ALONG[0] + (y - FROM[1]) * ALONG[1]) / (ALONG[0] ** 2 + ALONG[1] ** 2)); return t < 0.5 ? mix(EMBER[0], EMBER[1], t * 2) : mix(EMBER[1], EMBER[2], t * 2 - 1); };
 
 // ---- The record: three tunes, smooth bands between them
-const LABEL = 0.5 + LINE + 0.02, EDGE = 1 + LINE + 0.025, TUNES = [[0.6, 0.735], [0.755, 0.885], [0.905, EDGE - 0.03]];
+const LABEL = 0.5 + RAY + 0.02, EDGE = 1 + LINE + 0.025, TUNES = [[0.6, 0.735], [0.755, 0.885], [0.905, EDGE - 0.03]];
 // A lamp beyond each bounce, in the colour the path has there: how far around, its colour, its power.
-const LAMPS = ([[60, "#ffe9c6", 7.2], [180, "#ff6a13", 13.5], [300, "#ffae4a", 8.4]] as const).map(([a, c, power]) => ({ around: (TILT + a) * RAD, color: rgb(c), power }));
+const LAMPS = ([["#ff6a13", 8.8], ["#ffe9c6", 4.6], ["#ffae4a", 5.4]] as const).map(([c, power], i) => ({ around: Math.atan2(REST[i][1], REST[i][0]), color: rgb(c), power }));
 const room = (d: V): V => {
   let c: V = mix([0.045, 0.042, 0.039], [0.13, 0.125, 0.12], clamp(d[2])); const up = Math.asin(Math.max(-1, Math.min(1, d[2]))) / RAD, around = Math.atan2(d[1], d[0]);
   for (const l of LAMPS) { const a = Math.abs(Math.atan2(Math.sin(around - l.around), Math.cos(around - l.around))) / RAD, k = (1 - step(1.5, 8, a * Math.cos(up * RAD))) * (1 - step(32, 44, Math.abs(up - 45))); if (k > 0) c = add(c, l.color, k * l.power); }
@@ -61,13 +67,15 @@ function vinyl(x: number, y: number, r: number, d: V): V {
 function picture(u: number, v: number): V {
   const x = u / 0.8, y = v / 0.8, r = Math.hypot(x, y);
   if (r > EDGE) return times(rgb("#f1eadd"), 0.62 + 0.38 * step(1, 1.3, Math.hypot(x, y + 0.07))); // the table, darker under the record
-  if (r < 0.045) return [0.004, 0.004, 0.004];
+  if (r < 0.05) return times(BONE, 0.02 + 0.16 * step(0.034, 0.042, r) * (1 - step(0.042, 0.05, r))); // the hole, and its edge
   let c: V = r < LABEL ? [0.006, 0.0055, 0.005] : film(vinyl(x, y, r, unit([u * 0.3, v * 0.3, -1])));
-  const path = from(x, y, PATH), mesh = Math.abs(from(x, y, MESH)), lit = light(x, y);
-  c = add(c, mix(lit, EMBER[1], 0.5), 0.1 * Math.exp(-((Math.max(0, path) / 0.12) ** 1.3)));
-  c = times(c, 1 - 0.45 * (1 - step(LINE, LINE + 0.05, mesh)));
-  c = mix(c, BONE, 1 - step(LINE - 0.006, LINE + 0.004, mesh));
-  return mix(c, lit, 1 - step(LINE - 0.006, LINE + 0.004, path));
+  const path = from(x, y, PATH), mesh = from(x, y, MESH), lit = light(x, y), cover = (d: number, line: number) => 1 - step(line - 0.006, line + 0.004, d);
+  // the glow stays by the line: inside the path is the record, not light
+  c = add(c, mix(lit, EMBER[1], 0.4), 0.42 * Math.exp(-Math.max(0, path - RAY) / 0.012));
+  for (const g of TRAIL) c = mix(c, lit, g.k * cover(from(x, y, g.line), THIN));
+  c = times(c, 1 - 0.45 * (1 - step(LINE, LINE + 0.04, mesh)));
+  c = mix(c, BONE, cover(mesh, LINE));
+  return mix(c, lit, cover(path, RAY));
 }
 
 // Apple's shape for icons: 824 of 1024, corners that begin gently, and a soft shadow below.

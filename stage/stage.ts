@@ -242,7 +242,7 @@ export class Stage {
     finally { r.setRenderTarget(was); for (const x of off) { x.o.visible = x.visible; x.o.frustumCulled = x.culled; } }
     await Promise.race([Promise.all(jobs), new Promise((f) => setTimeout(f, 9000))]);
     // its light as far as one can look at it
-    await this.bake(play, 3, 0.07, 12);
+    await this.bake(play, 3, 0.07, 24);
   }
   /** Works on a theme's light until it is ready, or at least `enough` (0…1), for `seconds` at most; `ms`: of the GPU at a time. */
   async bake(play: Play, seconds = 60, enough = 1, ms = 40) {

@@ -52,8 +52,8 @@ let heard: { n: number; table: Analysis } | null = null;
 /** What is shown stays until the next is ready. */
 async function show(m: Show) {
   const n = (turn = m.n), c = { t: m.t, at: performance.now(), playing: m.playing };
-  // The theme of another song has nothing to do with this one's time and words: it waits where it is. (A player goes along.)
-  if (now && !now.player && (now.song.title !== m.song.title || now.song.artist !== m.song.artist)) { clock = { t: time(), at: c.at, playing: false }; coming = c; }
+  // The theme of another song has nothing to do with this one's time and words: it goes on by its own. (A player goes along.)
+  if (now && !now.player && (now.song.title !== m.song.title || now.song.artist !== m.song.artist)) coming = c;
   else { clock = c; coming = null; }
   let next: Play | null = null;
   try {
@@ -79,6 +79,7 @@ async function show(m: Show) {
 let clock = { t: 0, at: 0, playing: false };
 /** The time of the song whose theme is not ready yet, while another song's is on the stage. */
 let coming: typeof clock | null = null;
+const playing = () => (coming ?? clock).playing;
 const time = (c = clock, m = now) => { const t = c.t + (c.playing ? (performance.now() - c.at) / 1000 : 0), d = m?.clock ? Infinity : m?.song.duration || Infinity; return Math.max(0, Math.min(d, t)); };
 /** Until when it draws although nothing plays: what was moving comes to rest, then the page does. */
 let until = 0, asked = false, last = performance.now(), told = 0;
@@ -94,11 +95,11 @@ function frame() {
     stage.fade += (1 - stage.fade) * (1 - Math.exp(-dt / 0.25));
     try {
       const held = p.held?.name === "seek" ? p.held.value : null, t = held === null ? time() : p.clock ? p.clock.from(held * p.song.duration) : held * p.song.duration;
-      stage.frame(t, dt, clock.playing);
+      stage.frame(t, dt, playing());
     } catch (e) { console.warn("theme stopped:", why(e)); stage.close(); looks = ""; say({ op: "stopped", n: now?.n, error: why(e) }); }
     if (t0 - told > 130) { told = t0; shape.tell(); }
   }
-  if (clock.playing || t0 < until || p?.held || p?.kit.baking) { asked = true; requestAnimationFrame(frame); }
+  if (playing() || t0 < until || p?.held || p?.kit.baking) { asked = true; requestAnimationFrame(frame); }
 }
 
 // ---- The list of a player, and the hand

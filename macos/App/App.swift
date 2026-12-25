@@ -122,6 +122,14 @@ final class Program: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDe
         w.makeKeyAndOrderFront(nil)
         NSApp.activate()
     }
+    private var heading: String {
+        switch model.page {
+        case .songs: "Songs"
+        case .next: "Up Next"
+        case .players: "Players"
+        case .collection(let id): model.shelf.collections.first { $0.id == id }?.name ?? "Themes"
+        }
+    }
     private func create(_ name: String) -> NSWindow {
         let w: NSWindow
         if name == "settings" {
@@ -144,7 +152,8 @@ final class Program: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDe
             c.sceneBridgingOptions = .all
             w = NSWindow(contentViewController: c)
             w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-            w.title = name == "library" ? "Songs" : "Make a Theme"
+            // (from then on the page that shows says what it is called)
+            w.title = name == "library" ? heading : "Make a Theme"
             w.toolbarStyle = .unified
             w.setContentSize(name == "library" ? NSSize(width: 1160, height: 680) : NSSize(width: 500, height: 520))
             if name == "library" { w.contentMinSize = NSSize(width: 860, height: 460) }

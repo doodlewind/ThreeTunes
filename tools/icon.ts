@@ -10,7 +10,8 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
-import { COLOR, inscribed, lightAxis, MARK, middle, pathOf, turning, type Point, type Triangle } from "../engine/brand/mark.ts";
+import { still } from "../engine/brand/draw.ts";
+import { COLOR, inscribed, lightAxis, MARK, middle, pathOf, type Point, type Triangle } from "../engine/brand/mark.ts";
 
 const argv = process.argv.slice(2), opt = (n: string, d: string) => { const i = argv.indexOf("--" + n); return i < 0 ? d : argv[i + 1]; };
 const SIZE = +opt("size", "1024"), OUT = opt("out", join(import.meta.dirname, "../macos/icon.png")), GRID = +opt("grid", "4");
@@ -29,8 +30,8 @@ const RAD = Math.PI / 180, [MX, MY] = middle(MARK.mesh), R = Math.hypot(MARK.mes
 const here = ([x, y]: Point): P => [(x - MX) / R, (MY - y) / R], shape = (t: Triangle) => t.map(here);
 const LINE = 2.7 / 2 / R, RAY = 2.9 / 2 / R, THIN = 0.85 / 2 / R; // the mesh, the path, an afterimage
 const MESH = shape(MARK.mesh), REST = shape(pathOf(MARK.mesh));
-// Near the end of the turn: the path has all but come to rest.
-const TURN = turning(0.8, { ghosts: 16, lag: 0.03 }), PATH = shape(inscribed(MARK.mesh, TURN.u)), TRAIL = TURN.ghosts.map((g) => ({ line: shape(inscribed(MARK.mesh, g.u)), k: g.opacity }));
+// Near the end of its turn, as ThreeRT draws it in a picture that cannot move.
+const TURN = still(), PATH = shape(inscribed(MARK.mesh, TURN.u)), TRAIL = TURN.ghosts.map((g) => ({ line: shape(inscribed(MARK.mesh, g.u)), k: g.opacity }));
 const BONE = rgb(COLOR.bone), EMBER = [COLOR.ember, COLOR.tungsten, COLOR.filament].map(rgb);
 /** How far from the triangle's line. */
 const from = (x: number, y: number, T: P[]) => {

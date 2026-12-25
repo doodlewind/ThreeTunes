@@ -25,7 +25,7 @@ final class Program: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDe
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = menus()
         do {
-            let resources = Files.resources, contract = try Contract(at: resources.appendingPathComponent("widget.host.json"))
+            let resources = Files.resources, contract = try Contract(at: resources.appendingPathComponent("stage.host.json"))
             launch = Page.Launch(title: appName, content: PageContent(resources.appendingPathComponent("app", isDirectory: true)) { Files.shared.addressed($0) }, scripts: resources.appendingPathComponent("page", isDirectory: true), contract: contract, host: ["messages": true], diagnostic: Hooks.testing)
             widget = Widget(name: appName, contract: contract, keep: Files.shared.support.appendingPathComponent("place.json"), size: CGSize(width: 960, height: 540), scale: 0.8)
             core = try Core()

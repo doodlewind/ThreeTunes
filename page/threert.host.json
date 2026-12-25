@@ -1,0 +1,19 @@
+{
+  "$schema": "https://raw.githubusercontent.com/meshy-dev/ThreeRT/main/contracts/schema/threert-host-1.json",
+  "format": "threert-host/1",
+  "id": "threetunes-stage",
+  "about": "The window the stage is shown in: nothing but the scene, held and moved by what is drawn. Songs do not see it; theirs is ../threert.host.json.",
+  "platform": "macos",
+  "form": "embedded",
+  "display": { "logicalViewports": [[960, 540]] },
+  "renderers": ["webgpu"],
+  "capabilities": [
+    "input.pointer",
+    "display.clear",
+    "frame.demand",
+    "widget.shape",
+    "widget.move",
+    "widget.scale",
+    "widget.level"
+  ]
+}

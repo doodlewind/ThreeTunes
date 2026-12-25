@@ -8,6 +8,8 @@ import { fromName, isrcOf, readFacts, type Source } from "../songs/file.ts";
 import { match, MATCHING, readMatching, Themes, type Wanted } from "../songs/match.ts";
 import { readSettings } from "../core/settings.ts";
 import { compare, packPrint, print, STEP, unpackPrint } from "../songs/print.ts";
+import { validateHost } from "../engine/contracts/host.ts";
+import { resolve } from "../engine/contracts/resolve.ts";
 
 const root = join(import.meta.dirname, ".."), json = (p: string) => JSON.parse(readFileSync(join(root, p), "utf8"));
 
@@ -26,6 +28,14 @@ test("the examples and the players are what the format says", () => {
       if (isSong(r.manifest)) { const t = readTimes(json(`${folder}/${id}/${r.manifest.song.times}`)); assert.ok(t.lines.length && t.parts.length); }
     }
   }
+});
+test("the window the stage is in does what the stage needs, and a theme cannot close it", () => {
+  const h = json("page/threert.host.json"), r = resolve(json("page/threert.json"), h);
+  assert.deepEqual(validateHost(h), []);
+  assert.ok(r.ok);
+  // (only a "widget" can be closed by its page)
+  assert.equal(h.form, "embedded");
+  assert.deepEqual(h.capabilities.filter((id: string) => /menu|drop|near|storage|audio|html/.test(id)), []);
 });
 test("a project that cannot be used says why", () => {
   const good = json("themes/yoru/threert.json"), wrong = (o: object) => { const r = readProject({ ...good, ...o }); return r.ok ? [] : r.problems; };

@@ -73,7 +73,9 @@ const parts: Record<string, () => Promise<Player>> = {
     await r.until("rest", (s) => s.frames === 0 && s.busyMs < 3, 12);
     await r.press("shuffle"); await r.until("shuffle", (s) => s.now.shuffle);
     await r.press("mute"); await r.until("mute", (s) => s.now.muted);
-    r.do({ type: "strip", on: true }); await r.wait(400); await r.picture("strip");
+    // No songs yet: Next shows what they can wear.
+    await r.press("next"); const t = await r.until("a theme to look at", (s) => s.now.kind === "try" && !!s.now.theme, 8); await r.shows(t.now.theme!);
+    r.do({ type: "strip", on: true }); await r.wait(400); await r.picture("strip"); await r.picture("widget", "tour");
     return r;
   },
   // Songs, and the theme one of them has.

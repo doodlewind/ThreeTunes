@@ -5,7 +5,7 @@
   "build": 1,
   "entry": "main.ts",
   "hosts": [
-    "macos-widget"
+    "threetunes-stage"
   ],
   "viewport": {
     "fixed": [

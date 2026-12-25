@@ -41,7 +41,7 @@ const done = macApp({
   out, work: at("work"), name: manifest.name, id: manifest.id, version: manifest.version, build: manifest.build, draft: quick && !has("--release"), library: quick ? lib : library(), icon: join(root, "macos/icon.png"),
   sources: readdirSync(join(root, "macos/App"), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".swift")).map((f) => join(root, "macos/App", f)),
   frameworks: ["AVFoundation", "CryptoKit", "MediaPlayer", "SwiftUI"],
-  resources: { app: page.out, page: at("page"), core: at("core"), licenses: at("licenses"), themes: join(root, "themes"), players: join(root, "players"), assets: join(root, "assets"), "widget.host.json": join(engine, "hosts/macos-widget/threert.host.json") },
+  resources: { app: page.out, page: at("page"), core: at("core"), licenses: at("licenses"), themes: join(root, "themes"), players: join(root, "players"), assets: join(root, "assets"), "stage.host.json": join(root, "page/threert.host.json") },
   identity: release ? who : undefined,
   plist: {
     LSApplicationCategoryType: "public.app-category.music",

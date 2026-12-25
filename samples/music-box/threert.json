@@ -1,0 +1,22 @@
+{
+  "name": "Cylinder and Comb",
+  "description": "A brass cylinder turns toward a steel comb, and every note adds one more pin. When the music ends, the whole song is standing on it.",
+  "version": "1.0",
+  "license": "MIT",
+  "entry": "theme.js",
+  "hosts": ["song-player"],
+  "requires": ["song.clock"],
+  "enhances": ["song.words", "song.sound"],
+  "song": {
+    "format": 1,
+    "title": "Paper Lighthouse",
+    "artist": "Nora Vale",
+    "duration": 40,
+    "bpm": 95.5,
+    "times": "times.json",
+    "best": 13.19,
+    "colors": ["#c9953b", "#4a2c0e", "#262c33", "#efe6d0"],
+    "box": [8, 40, 952, 504]
+  },
+  "poster": "poster.png"
+}

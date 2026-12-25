@@ -7,7 +7,7 @@ import { join } from "node:path";
 const args = process.argv.slice(2), say = (o) => process.stdout.write(JSON.stringify(o) + "\n");
 if (args[0] === "--version") { console.log("0.0.1 (stand-in)"); process.exit(0); }
 if (args[0] === "auth") { console.log('{"loggedIn":true}'); process.exit(0); }
-const theme = readFileSync(join(import.meta.dirname, "../trial.js"), "utf8");
+const theme = readFileSync(join(import.meta.dirname, "../../../samples/music-box/theme.js"), "utf8");
 let turn = 0;
 createInterface({ input: process.stdin }).on("line", async (line) => {
   const parts = JSON.parse(line).message.content, asked = parts.filter((p) => p.type === "text").map((p) => p.text).join("\n"), n = ++turn;

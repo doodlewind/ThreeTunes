@@ -146,6 +146,8 @@ While you work on it, add the folder on your Mac in the player (Add Themes → F
 
 **Add Themes → From GitHub** takes `owner/repo`, an address copied from the browser, or `github:owner/repo/folder@version`. The player loads the files of one commit, checks each theme, and names what it had to leave out. When there is a newer version, a dot appears beside the collection; nothing changes until you ask for it.
 
+To try it, add `github.com/doodlewind/ThreeTunes/tree/main/samples/music-box`: one theme that does not come with the player, for a song of our own.
+
 Themes are programs by strangers, so they are kept in a small room: the page they run in has no network, no files, no songs, and no way to the rest of the app. It is told the time, the words and the loudness, and can answer with play, pause and seek. A theme that fails or brings the app down is put aside, and the player takes over.
 
 ## A player

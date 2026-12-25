@@ -35,7 +35,7 @@ test("the examples load, name themselves and carry a picture and the times of th
     assert.ok(e.best < e.duration && m.song.box, id);
     assert.ok(at.length >= 4 && at.every((x) => x.t > 0 && x.t < e.duration), id);
   }
-  loadTheme(read("tools/fixtures/trial.js"));
+  loadTheme(read("samples/music-box/theme.js"));
   assert.ok(calm({ song: DEMO, sections: partsOf(DEMO.lines, DEMO.duration) }) > 0);
 });
 

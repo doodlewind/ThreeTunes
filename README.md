@@ -78,7 +78,7 @@ npm run web -- --serve 8788               # the web page
 | `stage/` | draws themes and players: their tools (`kit.ts`), light, type, sound analysis, timing |
 | `make/` | how an agent makes a theme: facts, research on the web, trial, pictures, criticism, repair |
 | `assets/guide.md`, `assets/players.md` | the manuals for writing a theme and a player; the agent gets the first |
-| `tools/icon.ts` | draws the app's icon |
+| `tools/icon.ts` | draws the app's icon, with Blender |
 | `tools/macos.ts` | builds the app; `--release` signs and notarizes it and makes the disk image (`SIGN_IDENTITY`, `NOTARY_PROFILE`) |
 | `engine/` | ThreeRT, as a submodule |
 | `web/` | the web page |

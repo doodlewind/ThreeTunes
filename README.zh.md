@@ -78,7 +78,7 @@ npm run web -- --serve 8788               # 网页
 | `stage/` | 画主题和播放器：工具（`kit.ts`）、光、文字、声音分析、时间 |
 | `make/` | agent 怎样做一个主题：资料、上网调研、试跑、截图、挑毛病、修改 |
 | `assets/guide.md`、`assets/players.md` | 写主题和写播放器的手册，agent 拿到的是第一本 |
-| `tools/icon.ts` | 画应用图标 |
+| `tools/icon.ts` | 用 Blender 画应用图标 |
 | `tools/macos.ts` | 构建应用；`--release` 会签名、公证并做成磁盘映像（`SIGN_IDENTITY`、`NOTARY_PROFILE`） |
 | `engine/` | ThreeRT，作为子模块 |
 | `web/` | 网页 |

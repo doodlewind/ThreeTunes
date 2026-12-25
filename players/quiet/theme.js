@@ -125,8 +125,13 @@ export default function ({ THREE, kit }) {
     pin: (g) => { rect(g, -2, -4, 4, 4); rect(g, -3.5, 0, 7, 1.2); rect(g, -0.6, 1, 1.2, 4); },
     shuffle: (g) => { g.lineWidth = 1.4; for (const k of [1, -1]) { g.beginPath(); g.moveTo(-6.5, 3 * k); g.bezierCurveTo(-1, 3 * k, -1.5, -3 * k, 3, -3 * k); g.stroke(); poly(g, [3, -3 * k - 2.6], [7, -3 * k], [3, -3 * k + 2.6]); } },
     repeat: (g) => { g.lineWidth = 1.4; g.beginPath(); g.moveTo(2, -3); g.lineTo(-3.4, -3); g.arc(-3.4, 0, 3, -Math.PI / 2, Math.PI / 2, true); g.lineTo(3.4, 3); g.arc(3.4, 0, 3, Math.PI / 2, -0.2, true); g.stroke(); poly(g, [1, -5.8], [5, -3], [1, -0.2]); },
-    // ThreeTunes' mark: a record with three tunes
-    record: (g) => { g.lineWidth = 0.9; for (const r of [2.9, 4.5, 6.1]) { g.beginPath(); g.arc(0, 0, r, 0, 7); g.stroke(); } g.beginPath(); g.arc(0, 0, 1.5, 0, 7); g.fill(); },
+    // ThreeTunes' mark (tools/icon.ts): a record, the triangle that ends on its edge, the path of light in it
+    mark: (g) => {
+      const at = (deg, r) => [r * Math.cos(deg * Math.PI / 180), -r * Math.sin(deg * Math.PI / 180)];
+      g.lineWidth = 0.9; g.beginPath(); g.arc(0, 0, 6.6, 0, 7); g.stroke();
+      g.lineJoin = "round"; g.beginPath(); for (const a of [13.9, 133.9, 253.9]) g.lineTo(...at(a, 6.2)); g.closePath(); g.stroke();
+      poly(g, at(73.9, 3.3), at(193.9, 3.3), at(313.9, 3.3));
+    },
   };
   const sign = (g, name, x, y, ink, light = null, k = 1) => { for (const [c, d] of light ? [[light, T], [ink, 0]] : [[ink, 0]]) { g.save(); g.translate(S(x), S(y + d)); g.scale(k, k); g.fillStyle = g.strokeStyle = c; SIGN[name](g); g.restore(); } };
   const EMBOSS = "rgba(255,255,255,0.8)", INKS = [INK, "#0b4c78", "#12293f"];
@@ -192,7 +197,7 @@ const clockFace = (g, text, x, y, fill) => { // "0415"; from a hundred minutes o
     main(g) {
       const { w, h } = WIN.main;
       body(g, w, h, 21, "ThreeTunes", [66, 200, 28]);
-      sign(g, "record", 17, 11, INK, EMBOSS, 0.9);
+      sign(g, "mark", 17, 11, INK, EMBOSS, 0.95);
       glass(g, 10, 25, 340, 74, 5);
       slab(g, 15, 30, 64, 64, 2, "#020810"); // where the cover lies
       clockFace(g, "8888", CLOCK.x, CLOCK.y, "rgba(120,215,250,0.06)");

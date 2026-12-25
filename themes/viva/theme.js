@@ -2614,7 +2614,7 @@ export default function ({ THREE, TSL, kit }) {
   const rows4 = [0, 1, 2, 3].map(() => V4(1, 1, 0, -1)), sung = V4(-9, -9, 0, 0);
 
   // ---- the words, drawn in the sand with a stick
-  const EM = 112, STRIP = { w: 2048, h: 160 }, FACE = '"Didot", "Bodoni 72", "Hiragino Mincho ProN", "Songti SC", "Songti TC", "Orgel Mincho", serif';
+  const EM = 112, STRIP = { w: 2048, h: 160 }, FACE = '"Didot", "Bodoni 72", "Hiragino Mincho ProN", "Songti SC", "Songti TC", "ThreeTunes Mincho", serif';
   let written = [];
   const breakAt = (c) => {
     let best = 0, cost = Infinity;

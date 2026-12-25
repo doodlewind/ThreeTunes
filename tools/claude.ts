@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { MakeError, type Look, type Part, type Session } from "../make/maker.ts";
 
 export function claude(system: string, o: { model?: string; effort?: string } = {}): Session & { close(): void; used: { output: number; turns: number; looks: string[] } } {
-  const p = spawn("claude", ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch,WebFetch", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence", "--permission-prompts", "none", "--model", o.model ?? "opus", "--effort", o.effort ?? "medium", "--system-prompt", system], { cwd: mkdtempSync(join(tmpdir(), "orgel-")), stdio: ["pipe", "pipe", "pipe"] });
+  const p = spawn("claude", ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch,WebFetch", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence", "--permission-prompts", "none", "--model", o.model ?? "opus", "--effort", o.effort ?? "medium", "--system-prompt", system], { cwd: mkdtempSync(join(tmpdir(), "threetunes-")), stdio: ["pipe", "pipe", "pipe"] });
   let text = "", err = "", turn: { onText(s: string): void; onLook?(l: Look): void; ok(s: string): void; no(e: Error): void } | null = null;
   const used = { output: 0, turns: 0, looks: [] as string[] };
   p.stderr.on("data", (d) => (err += d));

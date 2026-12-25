@@ -7,19 +7,19 @@ import { withHelpers } from "./wgsl.ts";
 
 /** What a font name in a theme means here. The first family that exists is used. */
 export const FONTS: Record<string, string> = {
-  mincho: '"Hiragino Mincho ProN", "Songti SC", "Orgel Mincho", "Yu Mincho", "Noto Serif CJK JP", serif',
-  gothic: '"Hiragino Sans", "PingFang SC", "Orgel Gothic", "Yu Gothic", "Noto Sans CJK JP", sans-serif',
-  round: '"Hiragino Maru Gothic ProN", "Yuanti SC", "Orgel Round", "Noto Sans CJK JP", sans-serif',
-  hand: '"Klee", "HanziPen SC", "Orgel Hand", "Hiragino Mincho ProN", serif',
-  brush: '"Kaiti SC", "YuKyokasho", "Orgel Hand", "Hiragino Mincho ProN", serif',
-  poster: '"Toppan Bunkyu Midashi Gothic", "Hiragino Sans", "Orgel Poster", "Yu Gothic", sans-serif',
-  headline: '"Toppan Bunkyu Midashi Mincho", "Hiragino Mincho ProN", "Orgel Mincho", serif',
-  didot: 'Didot, "Bodoni 72", "Hiragino Mincho ProN", "Orgel Mincho", serif',
-  futura: 'Futura, "Avenir Next", "Hiragino Sans", "Orgel Gothic", sans-serif',
-  condensed: '"DIN Condensed", "Avenir Next Condensed", "Hiragino Sans", "Orgel Gothic", sans-serif',
-  typewriter: '"American Typewriter", "Courier New", "Klee", "Orgel Hand", monospace',
-  tahoma: 'Tahoma, Verdana, "PingFang SC", "Hiragino Sans", "Orgel Gothic", sans-serif',
-  mono: 'Menlo, "SF Mono", "Hiragino Sans", "Orgel Gothic", monospace',
+  mincho: '"Hiragino Mincho ProN", "Songti SC", "ThreeTunes Mincho", "Yu Mincho", "Noto Serif CJK JP", serif',
+  gothic: '"Hiragino Sans", "PingFang SC", "ThreeTunes Gothic", "Yu Gothic", "Noto Sans CJK JP", sans-serif',
+  round: '"Hiragino Maru Gothic ProN", "Yuanti SC", "ThreeTunes Round", "Noto Sans CJK JP", sans-serif',
+  hand: '"Klee", "HanziPen SC", "ThreeTunes Hand", "Hiragino Mincho ProN", serif',
+  brush: '"Kaiti SC", "YuKyokasho", "ThreeTunes Hand", "Hiragino Mincho ProN", serif',
+  poster: '"Toppan Bunkyu Midashi Gothic", "Hiragino Sans", "ThreeTunes Poster", "Yu Gothic", sans-serif',
+  headline: '"Toppan Bunkyu Midashi Mincho", "Hiragino Mincho ProN", "ThreeTunes Mincho", serif',
+  didot: 'Didot, "Bodoni 72", "Hiragino Mincho ProN", "ThreeTunes Mincho", serif',
+  futura: 'Futura, "Avenir Next", "Hiragino Sans", "ThreeTunes Gothic", sans-serif',
+  condensed: '"DIN Condensed", "Avenir Next Condensed", "Hiragino Sans", "ThreeTunes Gothic", sans-serif',
+  typewriter: '"American Typewriter", "Courier New", "Klee", "ThreeTunes Hand", monospace',
+  tahoma: 'Tahoma, Verdana, "PingFang SC", "Hiragino Sans", "ThreeTunes Gothic", sans-serif',
+  mono: 'Menlo, "SF Mono", "Hiragino Sans", "ThreeTunes Gothic", monospace',
 };
 
 export interface TextOptions {
@@ -218,7 +218,7 @@ export function makeText(text: string, options: TextOptions, density: number): T
   }
   mesh.material = material;
   mesh.frustumCulled = false;
-  (mesh as any).isOrgelText = true;
+  (mesh as any).isKitText = true;
 
   const build = (value: string) => {
     texture?.dispose(); geometry?.dispose();

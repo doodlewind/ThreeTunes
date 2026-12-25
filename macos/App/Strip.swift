@@ -73,7 +73,7 @@ struct StripView: View {
             HStack(spacing: 14) {
                 button("backward.fill", "Previous") { model.act("prev") }
                 button(n.playing ? "pause.fill" : "play.fill", n.playing ? "Pause" : "Play") { model.act("toggle") }
-                button("forward.fill", n.kind == "try" ? "Back to the list" : "Next") { model.act("next") }
+                button("forward.fill", n.kind == "try" && !model.queue.items.isEmpty ? "Back to the list" : "Next") { model.act("next") }
                 Divider().frame(height: 14)
                 button(n.muted || n.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill", n.muted ? "Sound On" : "Mute") { model.act("order", ["order": "mute"]) }
                 Slider(value: Binding(get: { n.muted ? 0 : n.volume }, set: { model.act("volume", ["value": $0]) }), in: 0...1) { if !$0 { model.act("volume", ["value": model.now.volume, "done": true]) } }.controlSize(.mini).frame(width: 72).accessibilityLabel("Volume")

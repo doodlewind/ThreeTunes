@@ -31,6 +31,17 @@ test("an empty app plays its own tune in the classic player and asks for songs",
   await act("toggle"); assert.equal(h.told.now.playing, true);
 });
 
+test("without songs, next and previous walk through the themes with the app's own tune, and round again", async () => {
+  const { h, act } = await start(), all = h.told.shelf.themes.map((t: any) => t.id);
+  assert.ok(all.length > 10);
+  await act("toggle"); await act("next");
+  assert.equal(h.told.now.kind, "try"); assert.equal(h.told.now.theme, all[0]); assert.equal(h.shown.player, false); assert.ok(h.player.playing); assert.equal(h.player.path, "app:assets/tune.m4a");
+  await act("next"); assert.equal(h.told.now.theme, all[1]);
+  await act("prev"); await act("prev"); assert.equal(h.told.now.kind, "tune"); assert.equal(h.shown.player, true);
+  await act("prev"); assert.equal(h.told.now.theme, all.at(-1));
+  await act("next"); assert.equal(h.told.now.kind, "tune");
+});
+
 test("songs come from folders; one that has a theme wears it, one that has none stays with the player", async () => {
   const { h, act } = await start((h) => { songs(h); tidy(h); });
   assert.equal(h.told.songs.length, 3);

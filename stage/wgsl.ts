@@ -79,7 +79,7 @@ export function compile(code: string, kinds: Record<string, Kind>, textures: str
   const inputs = ["p: vec2f", "uv: vec2f", ...uniforms.map((u) => `a_${u.name}: ${u.kind}`), ...pics.flatMap((n) => [`t_${n}: texture_2d<f32>`, `s_${n}: sampler`])];
   const call = `paint(${pics.length ? pics.map((n) => `t_${n}, s_${n}`).join(", ") + ", " : ""}p, uv)`;
   // Screen colours in, linear light out: the layers are blended in linear light.
-  const source = `fn orgelPaint(${inputs.join(", ")}) -> vec4f {
+  const source = `fn kitPaint(${inputs.join(", ")}) -> vec4f {
 ${uniforms.map((u) => `  u_${u.name} = a_${u.name};`).join("\n")}
   let c = ${call};
   let s = max(c.rgb, vec3f(0.0));

@@ -1,8 +1,10 @@
-# Orgel
+<img src="web/art/icon.png" width="112" alt="">
+
+# ThreeTunes
 
 [English](README.md)
 
-一个跟着歌变样子的桌面播放器。
+**唱片有两面，这是第三面。** ThreeTunes 是一个跟着歌变样子的桌面播放器，画面用 three.js 画成。
 
 平时它是一台二十年前那种带皮肤的经典播放器。放到某首有专属主题的歌，整个播放器就变成那首歌的样子：一座画架、一块天空、一条雨后的夜路。放到没有主题的歌，播放器会问你要不要做一个，由你 Mac 上已有的编程 agent 来做。
 
@@ -12,7 +14,9 @@
 
 这是一个 Mac 应用，需要 Apple 芯片和 macOS 14 以上。现在还没有可下载的版本，可以[自己构建](#开发)。
 
-**歌由你自己准备。** MP3、FLAC、M4A、WAV 等文件都行：拖到播放器上，或者指定一个文件夹，每次启动会自动看里面有没有新歌。文件留在原处不动，旁边有同名的 `.lrc` 会一起用。
+**先随便看看。** 一首歌都没有时，它放自己的一首小曲子。按 Next，会依次走一遍十五个示例主题。
+
+**歌由你自己准备。** MP3、FLAC、M4A、WAV 等文件都行：拖到播放器上，或者指定一个文件夹，每次启动会自动看里面有没有新歌。文件留在原处不动，旁边有同名的 `.lrc` 会一起用。应用不附带任何录音。
 
 **选播放器。** 自带三台：*Silver Quartet*、*Deep Lagoon*、*Hot Mercury*。每台都有列表、歌词、十段均衡器和可视化。
 
@@ -47,9 +51,9 @@
 需要 Node 24、Xcode 16 以上和 [Rust](https://rustup.rs)。
 
 ```sh
-git submodule update --init   # engine/：没有改动过的 ThreeRT
+git clone --recurse-submodules https://github.com/doodlewind/ThreeTunes && cd ThreeTunes
 npm install
-npm run app                   # 构建 .build/Orgel.app 并打开
+npm run app                   # 构建 .build/ThreeTunes.app 并打开
 npm run app -- --quick        # 再构建一次，只要几秒
 npm test && npm run check
 npm run try                   # 用脚本把真正的应用用一遍，并给窗口拍照
@@ -74,10 +78,13 @@ npm run web -- --serve 8788               # 网页
 | `stage/` | 画主题和播放器：工具（`kit.ts`）、光、文字、声音分析、时间 |
 | `make/` | agent 怎样做一个主题：资料、上网调研、试跑、截图、挑毛病、修改 |
 | `assets/guide.md`、`assets/players.md` | 写主题和写播放器的手册，agent 拿到的是第一本 |
+| `tools/icon.ts` | 画应用图标 |
 | `tools/macos.ts` | 构建应用；`--release` 会签名、公证并做成磁盘映像（`SIGN_IDENTITY`、`NOTARY_PROFILE`） |
 | `engine/` | ThreeRT，作为子模块 |
 | `web/` | 网页 |
 
-仓库里没有任何歌曲的录音、歌词和封面。播放器和主题里的画都是原创的。Orgel 与歌曲的作者，以及 Anthropic、OpenAI、Google、Apple 都没有关系。
+仓库里没有任何歌曲的录音、歌词和封面。播放器和主题里的画都是原创的。ThreeTunes 与歌曲的作者，以及 Anthropic、OpenAI、Google、Apple 都没有关系。
 
-MIT
+## 许可
+
+[MIT](LICENSE)，示例主题和播放器也在内。网页用的字体子集遵循 [SIL Open Font License](web/fonts/OFL.txt)。`engine/` 是 ThreeRT，许可见其自身仓库。

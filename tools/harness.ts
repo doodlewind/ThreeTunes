@@ -56,7 +56,7 @@ const ready = (async () => {
   return { shots, cut, errors: [...new Set(errors)], notes: [...notes], ms: ms / Math.max(1, frames), gpu };
 };
 
-/** What a player gets beside the song: a list, and the sleeve of Orgel's tune. */
+/** What a player gets beside the song: a list, and the sleeve of ThreeTunes' tune. */
 const forPlayer = async (deck: Record<string, any> | null) => (deck ? { deck: Object.assign(new Deck(), deck), cover: await createImageBitmap(sleeve()), memo: {} } : {});
 
 /** The whole stage at one moment on nothing, as the web page shows it before (or without) the live one. */

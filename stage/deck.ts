@@ -50,9 +50,9 @@ export function between(from: [number, number], to: [number, number], x: number,
   return Math.hypot(x - from[0] - dx * c, y - from[1] - dy * c) > reach ? null : c;
 }
 
-/** Orgel's own list, for showing a player to someone who has not brought songs. No real songs in it. */
+/** ThreeTunes' own list, for showing a player to someone who has not brought songs. No real songs in it. */
 export const DEMO_LIST: Track[] = ([
-  ["夜明けの便り", "Orgel", 55, true], ["Window Seat", "The Late Ferry", 214], ["青い自転車", "みなと写真館", 247, true], ["Paper Lighthouse", "Nora Vale", 189],
+  ["夜明けの便り", "ThreeTunes", 55, true], ["Window Seat", "The Late Ferry", 214], ["青い自転車", "みなと写真館", 247, true], ["Paper Lighthouse", "Nora Vale", 189],
   ["屋上の温度", "午前三時の会", 263], ["Slow Elevator", "Kite & Harbour", 231], ["雨のち、地下鉄", "みなと写真館", 278], ["Second Cup", "Nora Vale", 176],
   ["遠い街の天気", "白線", 302, true], ["Postcards from the Moon", "The Late Ferry", 245], ["鍵のかからない部屋", "午前三時の会", 219], ["Last Tram Home", "Kite & Harbour", 254],
 ] as [string, string, number, boolean?][]).map(([title, artist, duration, themed], i) => ({ id: "demo" + i, title, artist, album: "", duration, themed: !!themed }));

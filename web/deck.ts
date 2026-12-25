@@ -1,4 +1,4 @@
-// The list the players on the web page show: Orgel's tune, the songs whose themes are on the page, and the reader's.
+// The list the players on the web page show: ThreeTunes' tune, the songs whose themes are on the page, and the reader's.
 import type { Entry } from "../stage/demo.ts";
 import { DEMO } from "../stage/demo.ts";
 import type { Deck, Offer, Track } from "../stage/deck.ts";

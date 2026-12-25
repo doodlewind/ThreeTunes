@@ -1,4 +1,4 @@
-// A film of Orgel, with its own tune and words: a player, then the song changes and the theme with it, and so on.
+// A film of ThreeTunes, with its own tune and words: a player, then the song changes and the theme with it, and so on.
 //   node tools/reel.ts <out.mp4> [id:from:seconds …]      names in themes/ and players/; needs ffmpeg
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";

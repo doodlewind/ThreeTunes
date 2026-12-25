@@ -666,7 +666,7 @@ export default function ({ THREE, TSL: T, kit }) {
   const START = 3.50;
 
   // ---- the words: drawn once a line, a strip for each row; and the names on the roof's rim
-  const EM = 90, STRIP = { w: 1600, h: 128 }, FONT = '"Hiragino Mincho ProN", "Songti TC", "Songti SC", "Orgel Mincho", serif'; let written = [];
+  const EM = 90, STRIP = { w: 1600, h: 128 }, FONT = '"Hiragino Mincho ProN", "Songti TC", "Songti SC", "ThreeTunes Mincho", serif'; let written = [];
   const words = [0, 1].map((slot) => { const s = kit.canvas(STRIP.w, STRIP.h * 2, (g, w, h) => {
     g.fillStyle = "#000"; g.fillRect(0, 0, w, h); g.textAlign = "left"; g.textBaseline = "alphabetic"; g.lineJoin = "round"; g.globalCompositeOperation = "lighter";
     const o = written[slot]; if (o) o.rows.forEach((r, k) => { g.font = `600 ${r.px}px ${FONT}`; r.xs.forEach((x, i) => { const c = o.chars[r.a + i]; if (!c.trim()) return; const X = w / 2 + x, Y = (k + 0.5) * STRIP.h + r.px * 0.36; for (const [wide, tone] of [[7, 130], [4, 125]]) { g.lineWidth = wide; g.strokeStyle = `rgb(0,${tone},0)`; g.strokeText(c, X, Y); } g.lineWidth = 1.3; g.strokeStyle = g.fillStyle = "rgb(255,0,0)"; g.strokeText(c, X, Y); g.fillText(c, X, Y); }); });

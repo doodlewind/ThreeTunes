@@ -1,4 +1,4 @@
-// The sleeve of Orgel's own tune, drawn here, so that players have a cover to show without anyone else's picture.
+// The sleeve of ThreeTunes' own tune, drawn here, so that players have a cover to show without anyone else's picture.
 import { canvasOf } from "./type.ts";
 
 export function sleeve(n = 640): HTMLCanvasElement {

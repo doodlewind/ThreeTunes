@@ -1,4 +1,4 @@
-// The song that comes with Orgel: a small tune for a music box, written for it (tools/tune.ts plays it into
+// The song that comes with ThreeTunes: a small tune for a music box, written for it (tools/tune.ts plays it into
 // assets/tune.m4a). Tune and words are our own, so every theme can be shown without anyone else's recording.
 import { timeLines, type Section, type Song } from "./song.ts";
 
@@ -8,7 +8,7 @@ export const BARS = 21;
 export const WORDS = ["夜の終わりに君を待つ", "青い窓に星が降る", "言葉にできない想いを", "小さな紙に描いてみた", "走り出した風の中で", "声がまだ聞こえている", "遠い海を渡って", "朝が君に届くように"];
 
 export const DEMO: Song = {
-  id: "demo", title: "夜明けの便り", artist: "Orgel", album: "", duration: Math.round(BARS * BAR * 100) / 100,
+  id: "demo", title: "夜明けの便り", artist: "ThreeTunes", album: "", duration: Math.round(BARS * BAR * 100) / 100,
   lines: timeLines(WORDS.map((text, i) => ({ text, start: (2 + i * 2) * BAR + 0.02, end: (2 + i * 2) * BAR + BAR * 1.55 })), BARS * BAR),
 };
 

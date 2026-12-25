@@ -352,7 +352,7 @@ export default function ({ THREE, TSL: T, kit }) {
   })();
 
   // ---- the words, let into the stone. Every line of the song (or eight at a time) is drawn once, each row in a strip of its own; the floor's shader lays a strip down in perspective
-  const STRIP = { w: 1792, h: 224, em: 150, n: 16 }, asian = lines.map((l) => l.text).join(""), kana = /[ぁ-んァ-ヶ]/.test(asian), SANS = kana ? '"Hiragino Sans", "Orgel Gothic", "PingFang SC", "Noto Sans CJK JP", sans-serif' : '"PingFang SC", "PingFang TC", "Hiragino Sans GB", "Hiragino Sans", "Orgel Gothic", "Noto Sans CJK SC", sans-serif';
+  const STRIP = { w: 1792, h: 224, em: 150, n: 16 }, asian = lines.map((l) => l.text).join(""), kana = /[ぁ-んァ-ヶ]/.test(asian), SANS = kana ? '"Hiragino Sans", "ThreeTunes Gothic", "PingFang SC", "Noto Sans CJK JP", sans-serif' : '"PingFang SC", "PingFang TC", "Hiragino Sans GB", "Hiragino Sans", "ThreeTunes Gothic", "Noto Sans CJK SC", sans-serif';
   const breakAt = (c) => {
     let best = 0, cost = Infinity;
     for (let i = 2; i < c.length - 1; i++) {

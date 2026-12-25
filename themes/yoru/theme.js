@@ -92,7 +92,7 @@ export default function ({ THREE, kit }) {
 
   // ---- the words, set in road paint: two sheets, one for the line that comes and one for the line that goes
   const SHEET = { w: 2048, h: 640, wide: 7.5, near: 0.50, span: 3.4 }, ROOM = 6.95, ONE = [1.72], TWO = [2.72, 1.22];
-  const FONT = '"Hiragino Sans", "PingFang SC", "Orgel Gothic", "Yu Gothic", "Noto Sans CJK JP", sans-serif';
+  const FONT = '"Hiragino Sans", "PingFang SC", "ThreeTunes Gothic", "Yu Gothic", "Noto Sans CJK JP", sans-serif';
   const X = SHEET.w / SHEET.wide, Y = SHEET.h / SHEET.span;
   /** how much longer than wide a letter must be painted here to look upright from where we stand */
   const stretch = (s) => { const a = spot(s, 0), b = spot(s + 0.1, 0), l = spot(s, -0.5), r = spot(s, 0.5); return Math.hypot(r[0] - l[0], r[1] - l[1]) / HALF / (Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.1); };

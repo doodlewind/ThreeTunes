@@ -323,7 +323,7 @@ export class Kit {
   /** @internal */ after(m: Moment) { for (const f of this.tick) f(m); for (const t of this.texts) if (t.visible) t.update(); }
   /** @internal */ dispose() {
     for (const t of this.texts) t.dispose();
-    for (const s of this.layers) s.traverse((o: any) => { if (o.isOrgelText) return; o.geometry?.dispose?.(); for (const m of [o.material].flat()) { if (!m) continue; m.map?.dispose?.(); m.dispose?.(); } });
+    for (const s of this.layers) s.traverse((o: any) => { if (o.isKitText) return; o.geometry?.dispose?.(); for (const m of [o.material].flat()) { if (!m) continue; m.map?.dispose?.(); m.dispose?.(); } });
     for (const x of this.trash) x.dispose();
     this.texts.clear(); this.trash.clear(); this.layers.length = 0; this.sheets.length = 0; this.lights.length = 0; this.tick.length = 0;
   }

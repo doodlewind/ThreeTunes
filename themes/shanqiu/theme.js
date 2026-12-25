@@ -281,7 +281,7 @@ export default function ({ THREE, TSL, kit }) {
 
   // ---- the words. A line is drawn once, and how deep a knife goes in every stroke is measured: a groove is as deep as it is wide
   const PAGE = { w: 1408, h: 352, per: 168, mid: 9.50, rows: [0.47, -0.47], one: 0.0 }, STEEP = Math.hypot(1, APRON.up);
-  const zh = !/[ぁ-んァ-ヶ]/.test(lines.map((l) => l.text).join("")), SERIF = zh ? '"Songti SC", "Songti TC", "Hiragino Mincho ProN", "Noto Serif CJK SC", serif' : '"Hiragino Mincho ProN", "Songti SC", "Orgel Mincho", "Noto Serif CJK JP", serif', HEAVY = zh ? 900 : 600;
+  const zh = !/[ぁ-んァ-ヶ]/.test(lines.map((l) => l.text).join("")), SERIF = zh ? '"Songti SC", "Songti TC", "Hiragino Mincho ProN", "Noto Serif CJK SC", serif' : '"Hiragino Mincho ProN", "Songti SC", "ThreeTunes Mincho", "Noto Serif CJK JP", serif', HEAVY = zh ? 900 : 600;
   const breakAt = (c) => {
     let best = 0, cost = Infinity; const whole = new Set([0]); if (typeof Intl !== "undefined" && Intl.Segmenter) { let n = 0; for (const w of new Intl.Segmenter(zh ? "zh" : "ja", { granularity: "word" }).segment(c.join(""))) whole.add(n += [...w.segment].length); }      // rather not in the middle of a word
     for (let i = 2; i < c.length - 1; i++) {

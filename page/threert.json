@@ -1,6 +1,6 @@
 {
   "name": "Stage",
-  "id": "com.doodlewind.orgel.stage",
+  "id": "com.doodlewind.threetunes.stage",
   "version": "1.0.0",
   "build": 1,
   "entry": "main.ts",

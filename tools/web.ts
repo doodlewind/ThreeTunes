@@ -41,29 +41,29 @@ if (arg("shots")) {
   const dir = arg("shots")!, server = serve(0), url = `http://localhost:${(server.address() as any).port}/`; mkdirSync(dir, { recursive: true });
   const browser = await chromium.launch({ channel: "chrome", headless: true, args: ["--enable-unsafe-webgpu", "--use-angle=metal", "--autoplay-policy=no-user-gesture-required"] }), wrong: string[] = [];
   const watch = (p: Page) => { p.on("pageerror", (e) => wrong.push(String(e))); p.on("console", (m) => { if (m.type() === "error" || /WGSL|TSL/.test(m.text())) wrong.push(m.text()); }); };
-  const live = (p: Page) => p.waitForFunction("globalThis.orgel?.live && orgel.frames > 30", null, { timeout: 30000 });
+  const live = (p: Page) => p.waitForFunction("globalThis.tunes?.live && tunes.frames > 30", null, { timeout: 30000 });
   const page = async (hash = "", o: Parameters<typeof browser.newPage>[0] = {}) => { const p = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, ...o }); watch(p); await p.goto(url + hash); return p; };
   const shot = (p: Page, name: string) => p.screenshot({ path: join(dir, name + ".png") });
   // every place, in two pages
   const tour = async (odd: number) => {
     const p = await page(); await live(p);
-    for (let i = odd; i < places; i += 2) { await p.evaluate(([i]) => (globalThis as any).orgel.goto(i, i % 4 < 2 ? 0.35 : 0.8, false), [i]); await p.waitForTimeout(700); await live(p); await p.waitForTimeout(2300); await shot(p, String(i)); }
+    for (let i = odd; i < places; i += 2) { await p.evaluate(([i]) => (globalThis as any).tunes.goto(i, i % 4 < 2 ? 0.35 : 0.8, false), [i]); await p.waitForTimeout(700); await live(p); await p.waitForTimeout(2300); await shot(p, String(i)); }
   };
   // the page follows the hand, the song goes on by itself, with and without sound
   const time = async () => {
-    const p = await page(), t = () => p.evaluate("orgel.t") as Promise<number>; await live(p);
-    await p.evaluate("orgel.goto(1, 0.2, false)"); await p.waitForTimeout(3500); const a = await t(); await p.waitForTimeout(1000); const b = await t(); if (Math.abs(b - a - 1) > 0.15) wrong.push(`1 s took ${(b - a).toFixed(2)} s`);
+    const p = await page(), t = () => p.evaluate("tunes.t") as Promise<number>; await live(p);
+    await p.evaluate("tunes.goto(1, 0.2, false)"); await p.waitForTimeout(3500); const a = await t(); await p.waitForTimeout(1000); const b = await t(); if (Math.abs(b - a - 1) > 0.15) wrong.push(`1 s took ${(b - a).toFixed(2)} s`);
     await p.mouse.move(700, 300); await p.mouse.wheel(0, 500); await p.waitForTimeout(2600); const c = await t(); if (c < b + 20) wrong.push(`scrolled 500 px: ${b} → ${c}`);
     await p.click("#sound"); await p.waitForTimeout(900); const d = await t(); await p.waitForTimeout(1000); const e = await t(); if (Math.abs(e - d - 1) > 0.15) wrong.push(`with sound, 1 s took ${(e - d).toFixed(2)} s`);
   };
   // the players: another one by its tile, Next on it leads to the first theme, Make one on the last place to how it is made
   const hands = async () => {
     const p = await page(); await live(p);
-    const to = async (id: string) => { try { await p.waitForFunction((id) => { const o = (globalThis as any).orgel; return o.shown === id && o.live; }, id, { timeout: 9000 }); await p.waitForTimeout(900); } catch { wrong.push(`did not get to ${id}`); } };
-    const press = async (name: string) => { const at = await p.evaluate((n) => (globalThis as any).orgel.control(n), name) as [number, number] | null; if (at) await p.mouse.click(at[0], at[1]); else wrong.push(`no ${name} on it`); };
-    for (const [k, l] of players.entries()) { await p.click(`#tiles li:nth-child(${k + 1}) button`); await to("player"); await p.waitForFunction((id) => (globalThis as any).orgel.face === id, l.id); await p.waitForTimeout(1500); await shot(p, "player-" + l.id); }
+    const to = async (id: string) => { try { await p.waitForFunction((id) => { const o = (globalThis as any).tunes; return o.shown === id && o.live; }, id, { timeout: 9000 }); await p.waitForTimeout(900); } catch { wrong.push(`did not get to ${id}`); } };
+    const press = async (name: string) => { const at = await p.evaluate((n) => (globalThis as any).tunes.control(n), name) as [number, number] | null; if (at) await p.mouse.click(at[0], at[1]); else wrong.push(`no ${name} on it`); };
+    for (const [k, l] of players.entries()) { await p.click(`#tiles li:nth-child(${k + 1}) button`); await to("player"); await p.waitForFunction((id) => (globalThis as any).tunes.face === id, l.id); await p.waitForTimeout(1500); await shot(p, "player-" + l.id); }
     await press("next"); await to(index[0].id);
-    await p.evaluate("orgel.goto(orgel.count - 1, 0.1, false)"); await to("yours"); await press("offer"); await p.waitForTimeout(1500);
+    await p.evaluate("tunes.goto(tunes.count - 1, 0.1, false)"); await to("yours"); await press("offer"); await p.waitForTimeout(1500);
     if (!(await p.evaluate("Math.abs(document.getElementById('making').getBoundingClientRect().top) < 200"))) wrong.push("Make one led nowhere");
   };
   const rest = async () => {
@@ -99,7 +99,7 @@ async function pictures() {
   }
   // for the README and links
   await p.setViewportSize({ width: 1280, height: 720 });
-  await p.setContent(`<style>*{margin:0}body{width:1280px;height:720px;background:${sweep(["#7d8f9a"])};position:relative;overflow:hidden;font-family:system-ui,sans-serif;color:#1d1d1f}b{position:absolute;left:64px;top:56px;font-size:64px;font-weight:600;line-height:1;letter-spacing:-.02em}u{position:absolute;left:67px;top:134px;font-size:24px;line-height:1.4;color:#1d1d1fb0;text-decoration:none}</style>${thing("mercury", 474, 6, 800)}${thing("yumetourou", 30, 250, 800)}<b>Orgel</b><u>A music player that<br>changes with the song</u>`);
+  await p.setContent(`<style>*{margin:0}body{width:1280px;height:720px;background:${sweep(["#7d8f9a"])};position:relative;overflow:hidden;font-family:system-ui,sans-serif;color:#1d1d1f}b{position:absolute;left:64px;top:56px;font-size:64px;font-weight:600;line-height:1;letter-spacing:-.02em}u{position:absolute;left:67px;top:134px;font-size:24px;line-height:1.4;color:#1d1d1fb0;text-decoration:none}</style>${thing("mercury", 474, 6, 800)}${thing("yumetourou", 30, 250, 800)}<b>ThreeTunes</b><u>A music player that<br>changes with the song</u>`);
   await p.waitForTimeout(300); writeFileSync(at("docs/poster.jpg"), await p.screenshot({ type: "jpeg", quality: 90 }));
   await chrome.close();
 }

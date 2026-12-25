@@ -95,7 +95,7 @@ export class Play {
     if (!play && !buttons?.some((b) => b.do === "play")) out.push("no play button is registered with kit.controls");
     if (!seek) out.push("no progress line is registered with kit.controls");
     for (const l of this.kit.layers) l.traverseVisible((o: any) => {
-      if (!o.isOrgelText || o.alpha < 0.25) return;
+      if (!o.isKitText || o.alpha < 0.25) return;
       const seen = o.chars.filter((c: any) => c.alpha > 0.35 && c.c.trim());
       if (!seen.length) return;
       let off = 0;

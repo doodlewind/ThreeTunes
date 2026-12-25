@@ -361,7 +361,7 @@ export default function ({ THREE, kit }) {
   // a text nobody sees, at a quarter of the size, says where each letter goes
   const ruler = kit.text(front, " ", { font: "hand", size: WORDS.size / 4, weight: 600, spacing: 0.05, max: WORDS.max / 4, lineHeight: 1.36 });
   ruler.visible = false;
-  const HAND = '"Klee", "HanziPen SC", "Orgel Hand", "Hiragino Mincho ProN", serif', N = 12;
+  const HAND = '"Klee", "HanziPen SC", "ThreeTunes Hand", "Hiragino Mincho ProN", serif', N = 12;
   let page = { chars: [], half: [190, 30], k: 1 };
   const strokes = (g, k) => { for (const c of page.chars) { g.save(); g.translate((WORDS.w / 2 + c.x) * k, (WORDS.h / 2 - c.y) * k); g.rotate(c.rot); g.font = `600 ${c.size * k}px ${HAND}`; g.lineWidth = 2.9 * k * page.k; g.fillText(c.c, 0, c.size * k * 0.37); g.strokeText(c.c, 0, c.size * k * 0.37); g.restore(); } };
   const pen = (g, w, h) => { g.fillStyle = "#000"; g.fillRect(0, 0, w, h); g.textAlign = "center"; g.textBaseline = "alphabetic"; g.lineJoin = g.lineCap = "round"; g.fillStyle = g.strokeStyle = "#f00"; };

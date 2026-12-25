@@ -1,6 +1,6 @@
 # Players
 
-Orgel is a music player. While a song plays that has a theme of its own, the theme is shown (`guide.md`). For every other song, and when nothing plays, there is the **player**: one of the folders in `players/`, chosen by the listener. It has to do everything a player does, for any song, and it is also where a listener finds out that this song could have a theme.
+ThreeTunes is a music player. While a song plays that has a theme of its own, the theme is shown (`guide.md`). For every other song, and when nothing plays, there is the **player**: one of the folders in `players/`, chosen by the listener. It has to do everything a player does, for any song, and it is also where a listener finds out that this song could have a theme.
 
 A player is written like a theme, with the same `{ THREE, TSL, kit }`, the same WGSL rules, budget and moment `m`; read `guide.md` for those (its section "What makes a theme good" is about themes, not about this). The differences:
 

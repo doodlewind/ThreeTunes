@@ -22,7 +22,7 @@ export const STATES = [
   { t: 0, playing: false, song: "none", list: 0, deck: { at: -1, offer: { text: "Nothing to play yet", action: "Add songs", progress: null } } },
   { t: 71, playing: true, song: "wordless", list: 1, deck: { at: 0, list: [{ id: "x", title: "夜の終わりに君を待つ、とても長い名前の歌 (Remastered Special Edition)", artist: "午前三時の会 feat. The Late Ferry", album: "", duration: 278, themed: false }], offer: { text: "A theme is made by Claude Code, Codex or Antigravity; none is on this Mac", action: "How", progress: null } }, hover: "rows", row: 0 },
 ];
-const out = opt("out", "/tmp/orgel-players")!, pick = opt("states")?.split(",").map(Number) ?? STATES.map((_, i) => i), table = [...readFileSync(join(root, "assets/tune.table"))];
+const out = opt("out", "/tmp/threetunes-players")!, pick = opt("states")?.split(",").map(Number) ?? STATES.map((_, i) => i), table = [...readFileSync(join(root, "assets/tune.table"))];
 mkdirSync(out, { recursive: true });
 const chrome = await open({ dpr: +opt("dpr", "1.5")! }), page = await chrome.page();
 let failed = 0;

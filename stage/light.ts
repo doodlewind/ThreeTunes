@@ -180,7 +180,7 @@ export class Light {
     if (!r) throw new Error(`light.on: there is no room ${room}`);
     const arriving = T.wgslFn(ARRIVING), look = (n: any) => T.varying(arriving({ sheet: T.texture(this.texture), smp: T.sampler(this.texture), p: T.positionWorld, n, low: T.vec3(...r.low), apart: T.vec3(...r.apart), count: T.vec3(...r.count), at: T.vec3(r.x * CELL, r.y * CELL, r.w * 2), size: T.vec2(w, h) }));
     const done = new Map<any, THREE.Material>(), one = (src: any) => { if (!usable(src)) return src; let m = done.get(src); if (!m) { const n = T.normalWorldGeometry; done.set(src, (m = this.lit(src, src.side === THREE.DoubleSide ? T.select(T.frontFacing, look(n), look(n.negate())) : look(src.side === THREE.BackSide ? n.negate() : n), null))); } return m; };
-    thing.traverse((o: any) => { if (!o.isMesh || o.isOrgelText || this.moving.has(o)) return; this.moving.add(o); o.userData.moves = true; if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals(); o.material = Array.isArray(o.material) ? o.material.map(one) : one(o.material); });
+    thing.traverse((o: any) => { if (!o.isMesh || o.isKitText || this.moving.has(o)) return; this.moving.add(o); o.userData.moves = true; if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals(); o.material = Array.isArray(o.material) ? o.material.map(one) : one(o.material); });
     return thing;
   }
 
@@ -243,7 +243,7 @@ function collect(layer: THREE.Scene, groups: Group[]): Thing[] {
   let base = 0;
   layer.traverse((o: any) => {
     const lamp = groups.find((g) => "mesh" in g.lamp && g.lamp.mesh === o) ?? null;
-    if (!o.isMesh || o.isSkinnedMesh || o.isBatchedMesh || o.isOrgelText || o.geometry?.isInstancedBufferGeometry || !still(o)) return;
+    if (!o.isMesh || o.isSkinnedMesh || o.isBatchedMesh || o.isKitText || o.geometry?.isInstancedBufferGeometry || !still(o)) return;
     const mats: any[] = Array.isArray(o.material) ? o.material : [o.material];
     if (!mats.some(usable) || !o.geometry?.attributes.position) return;
     const src = o.geometry as THREE.BufferGeometry, g = (src.index ? src.toNonIndexed() : src.clone()) as THREE.BufferGeometry, n = Math.floor(g.attributes.position.count / 3);

@@ -12,7 +12,7 @@ import { folderOf } from "./themes.ts";
 const argv = process.argv.slice(2), FLAGS = ["--each", "--own", "--table"];
 const opt = (n: string, d?: string) => { const i = argv.indexOf("--" + n); return i < 0 ? d : argv[i + 1]; };
 const names = argv.filter((a, i) => !a.startsWith("--") && !(argv[i - 1]?.startsWith("--") && !FLAGS.includes(argv[i - 1])));
-const out = opt("out", "/tmp/orgel-shots")!, own = argv.includes("--own");
+const out = opt("out", "/tmp/threetunes-shots")!, own = argv.includes("--own");
 const image = (f?: string) => (f && existsSync(f) ? `data:image/jpeg;base64,${readFileSync(f).toString("base64")}` : null);
 mkdirSync(out, { recursive: true });
 const chrome = await open({ dpr: +opt("dpr", "1.5")! }), queue = [...names];

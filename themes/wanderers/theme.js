@@ -473,7 +473,7 @@ export default function ({ THREE, kit }) {
 
   // ---- the words: two strips that lie on the near side of the road, one for the line now, one for the line before
   const STRIP = { half: 56 * DEG, r0: 0.392, r1: 0.496, w: 1200, h: 136 }, LATIN = lines.filter((l) => /[A-Za-z]/.test(l.text)).length * 2 > lines.length;
-  const face = (px) => `${LATIN ? "italic 600" : "600"} ${px}px Baskerville, "Hoefler Text", "Hiragino Mincho ProN", "Songti SC", "Orgel Mincho", "Noto Serif CJK JP", serif`;
+  const face = (px) => `${LATIN ? "italic 600" : "600"} ${px}px Baskerville, "Hoefler Text", "Hiragino Mincho ProN", "Songti SC", "ThreeTunes Mincho", "Noto Serif CJK JP", serif`;
   // A line is set once, and written a few characters a frame while the other strip shows the line before it.
   const wides = new Map(), scratch = { g: null }, wideOf = (c) => { let v = wides.get(c); if (v === undefined) { scratch.g.font = face(100); wides.set(c, v = scratch.g.measureText(c).width / 100); } return v; };
   const set = (l) => {
@@ -517,7 +517,7 @@ export default function ({ THREE, kit }) {
 
   // ---- title and artist, scratched into the frozen earth of the front edge
   const EDGE = { half: 0.5, w: 720, h: 40 };
-  const serif = 'Baskerville, "Hiragino Mincho ProN", "Songti SC", "Orgel Mincho", serif', split = { x: 0, k: 1, note: "" }, CLOCK = 150;
+  const serif = 'Baskerville, "Hiragino Mincho ProN", "Songti SC", "ThreeTunes Mincho", serif', split = { x: 0, k: 1, note: "" }, CLOCK = 150;
   const carve = (g, s, x, px, st) => { g.font = `${st} ${px}px ${serif}`; for (const c of s) { g.fillText(c, x, 27); x += g.measureText(c).width + px * 0.05; } return x; };
   const sign = kit.canvas(EDGE.w, EDGE.h, (g, w, h) => {
     g.fillStyle = "#000"; g.fillRect(0, 0, w, h); g.fillStyle = "#fff"; g.textBaseline = "alphabetic"; g.textAlign = "left";

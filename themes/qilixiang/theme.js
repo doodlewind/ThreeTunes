@@ -398,7 +398,7 @@ const FIELD = `
   fn patchy(w: vec2f) -> f32 { return blur1(vec2f(w.x * .17, w.y * .06) + 60.0) * .72 + blur1(vec2f(w.x * .55, w.y * .17) + 3.0) * .28; }`;
 
 // ---- the words, in a schoolboy's hand: two sheets, for the line being sung and for the next
-const HAND = '"HanziPen TC", "HanziPen SC", "Klee", "Kaiti TC", "Orgel Hand", "Hiragino Mincho ProN", cursive';
+const HAND = '"HanziPen TC", "HanziPen SC", "Klee", "Kaiti TC", "ThreeTunes Hand", "Hiragino Mincho ProN", cursive';
 const PAGE = { w: 2048, h: 400, wide: 11.4, span: 3.9 }, PX = PAGE.w / PAGE.wide, PY = PAGE.h / PAGE.span, ROOM = 8.55;
 const words = [0, 1].map(() => {
   const s = { line: null, marks: [], rows: 1 };

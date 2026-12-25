@@ -20,7 +20,7 @@ const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as 
 const make = (tag: string, text = "", name = "") => { const e = document.createElement(tag); e.textContent = text; if (name) e.className = name; return e; };
 const still0 = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** Orgel's tune plays round and round; the theme is wherever the reader is in its song. */
+/** ThreeTunes' tune plays round and round; the theme is wherever the reader is in its song. */
 class Hand extends Warp { t = 0; constructor() { super([]); } override to() { return this.t; } }
 interface Look { id: string; /** where it lies: themes/<id> or players/<id> */ file: string; about: { name: string; note: string; palette: string[] }; box: Entry["box"] }
 interface Place { id: string; title: string; artist: string; song: Song; hand: Hand; look: Look | null; offer: Offer | null }
@@ -100,7 +100,7 @@ function say() {
   for (const e of document.querySelectorAll<HTMLElement>("[data-l]")) e.replaceChildren(...((t as any)[e.dataset.l!] as [string, string][]).map(([a, b]) => { const d = make("div"); d.append(make("dt", a), make("dd", b)); return d; }));
   $("sound").textContent = sound ? t.mute : t.sound;
   const link = (name: string, href: string, label: string) => { const a = make("a", label, name) as HTMLAnchorElement; a.href = href; return a; };
-  const both = () => { const d = make("div", "", "do"); d.append(link("go", "https://github.com/doodlewind/orgel/releases/latest/download/Orgel.dmg", t.get)); return d; };
+  const both = () => { const d = make("div", "", "do"); d.append(link("go", "https://github.com/doodlewind/ThreeTunes/releases/latest/download/ThreeTunes.dmg", t.get)); return d; };
   if (i === 0) text.replaceChildren(make("h1", t.h), make("p", t.p, "note"), both(), make("p", t.first(about.name), "fine"));
   else if (p.id === "yours") text.replaceChildren(make("h2", t.yoursName), make("p", t.yoursNote, "note"), both());
   else { const s = make("p", "", "song"); s.append(make("b", p.title), p.artist); text.replaceChildren(s, make("h2", about.name), make("p", about.note, "note")); }
@@ -142,7 +142,7 @@ canvas.addEventListener("pointerleave", () => { hand.inside = false; });
 // ---- frames
 let last = performance.now(), seen = true, ready = false;
 new IntersectionObserver((l) => { seen = l.at(-1)!.isIntersecting; last = performance.now(); }).observe(show);
-const facts = ((globalThis as any).orgel = { frames: 0, count: COUNT, goto, get shown() { return places[shown]?.id; }, get live() { return live; }, get t() { return places[shown]?.hand.t; }, get playing() { return playing; }, get face() { return face.id; }, control: (name: string) => { const c = stage?.play?.kit.controls_, b = name === "play" && c?.play ? c.play : c?.buttons?.find((b) => (b.name ?? b.do) === name), r = canvas.getBoundingClientRect(); return b ? [r.left + ((b.x + 480) / 960) * r.width, r.top + ((270 - b.y) / 540) * r.height] : null; } });
+const facts = ((globalThis as any).tunes = { frames: 0, count: COUNT, goto, get shown() { return places[shown]?.id; }, get live() { return live; }, get t() { return places[shown]?.hand.t; }, get playing() { return playing; }, get face() { return face.id; }, control: (name: string) => { const c = stage?.play?.kit.controls_, b = name === "play" && c?.play ? c.play : c?.buttons?.find((b) => (b.name ?? b.do) === name), r = canvas.getBoundingClientRect(); return b ? [r.left + ((b.x + 480) / 960) * r.width, r.top + ((270 - b.y) / 540) * r.height] : null; } });
 function frame(now: number) {
   requestAnimationFrame(frame);
   if (!seen || document.hidden) { last = now; return; }

@@ -59,7 +59,7 @@ for (let i = 0; i < N; i++) { L[i] += a[i] * 0.9; R[i] += b[i] * 0.9; peak = Mat
 const pcm = Buffer.alloc(44 + N * 4);
 pcm.write("RIFF", 0); pcm.writeUInt32LE(36 + N * 4, 4); pcm.write("WAVEfmt ", 8); pcm.writeUInt32LE(16, 16); pcm.writeUInt16LE(1, 20); pcm.writeUInt16LE(2, 22); pcm.writeUInt32LE(RATE, 24); pcm.writeUInt32LE(RATE * 4, 28); pcm.writeUInt16LE(4, 32); pcm.writeUInt16LE(16, 34); pcm.write("data", 36); pcm.writeUInt32LE(N * 4, 40);
 for (let i = 0; i < N; i++) { const g = (0.86 / peak) * Math.min(1, (N - i) / (RATE * 0.4)); L[i] *= g; R[i] *= g; pcm.writeInt16LE(Math.round(Math.tanh(L[i]) * 32767), 44 + i * 4); pcm.writeInt16LE(Math.round(Math.tanh(R[i]) * 32767), 46 + i * 4); }
-const root = join(import.meta.dirname, ".."), wav = join(mkdtempSync(join(tmpdir(), "orgel-")), "tune.wav");
+const root = join(import.meta.dirname, ".."), wav = join(mkdtempSync(join(tmpdir(), "threetunes-")), "tune.wav");
 writeFileSync(wav, pcm);
 execFileSync("afconvert", ["-f", "m4af", "-d", "aac", "-b", "112000", "-q", "127", wav, join(root, "assets/tune.m4a")]);
 const table = await analyse([L, R], RATE, DEMO.lines);

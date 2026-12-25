@@ -3,7 +3,7 @@
 //   export const about = { name: "…", note: "…", palette: ["#…", …] };
 //   export default function ({ THREE, TSL, kit }) { …; return { frame(m) { … } }; }
 //
-// It gets three.js and the kit and nothing else. The check below is not a jail for hostile code (Orgel only runs
+// It gets three.js and the kit and nothing else. The check below is not a jail for hostile code (ThreeTunes only runs
 // themes it ships and themes made here, for this person); it keeps a made theme inside its job: no page, no network,
 // no timers, no reaching for the app's own services.
 import type { ThemeFn } from "./kit.ts";

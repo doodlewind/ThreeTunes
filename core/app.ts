@@ -403,8 +403,8 @@ export class App {
     switch (o) {
       case "play": return this.act("toggle");
       case "stop": this.wants = false; s.pause(); return s.seek(0);
-      case "prev": if (this.aside) return this.back(); if (this.time() > 4) return s.seek(0); return this.take(this.queue.prev(d.shuffle));
-      case "next": return this.aside ? this.back() : this.take(this.queue.next(d.shuffle, d.repeat));
+      case "prev": if (!this.queue.items.length) return this.tour(-1); if (this.aside) return this.back(); if (this.time() > 4) return s.seek(0); return this.take(this.queue.prev(d.shuffle));
+      case "next": if (!this.queue.items.length) return this.tour(1); return this.aside ? this.back() : this.take(this.queue.next(d.shuffle, d.repeat));
       case "shuffle": d.shuffle = !d.shuffle; return this.keepDeck();
       case "repeat": d.repeat = NEXT[d.repeat]; return this.keepDeck();
       case "mute": d.muted = !d.muted; s.volume(this.level); return this.keepDeck();
@@ -414,6 +414,12 @@ export class App {
       case "offer": return this.accept();
       case "pin": case "size": case "close": return this.host.tell("widget", o);
     }
+  }
+  /** Who has no songs yet can still walk through the themes: our own tune, then each of them, and round again. */
+  private tour(by: 1 | -1) {
+    const l = this.shelf.themes.filter((t) => !this.broken.has(t.id)), a = this.aside, i = (a?.kind === "try" ? l.findIndex((t) => t.id === a.theme.id) : -1) + by, theme = l[i === -2 ? l.length - 1 : i];
+    if (!theme && !a) return;
+    this.aside = theme ? { kind: "try", theme } : null; void this.start(this.clock.playing); this.tell("queue");
   }
   /** From a theme that was only tried back to the list. */
   private back() { this.aside = null; void this.start(this.clock.playing && !!this.queue.item); this.tell("queue"); }

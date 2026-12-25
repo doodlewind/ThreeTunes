@@ -1,8 +1,10 @@
-# Orgel
+<img src="web/art/icon.png" width="112" alt="">
+
+# ThreeTunes
 
 [中文](README.zh.md)
 
-A music player for the desktop that changes with the song.
+**Every record has two sides. This is the third.** ThreeTunes is a music player for the desktop that changes with the song, drawn in three.js.
 
 Most songs play in a classic skinned player, the kind people had twenty years ago. When a song comes on that has a theme of its own, the whole player turns into that theme: an easel, a slab of sky, a wet road at night. When a song has none, the player offers to have one made, by the coding agent that is already on your Mac.
 
@@ -12,7 +14,9 @@ Most songs play in a classic skinned player, the kind people had twenty years ag
 
 It is an app for Macs with Apple silicon and macOS 14 or newer. There is no release to download yet; [build it](#development) from here.
 
-**Bring your songs.** MP3, FLAC, M4A, WAV and other files you have: drop them on the player, or name a folder that is looked through at every start. They stay where they are. An `.lrc` with the same name comes along.
+**Look around first.** Without any songs, it plays a tune of its own. Press Next, and it walks through the fifteen example themes.
+
+**Bring your songs.** MP3, FLAC, M4A, WAV and other files you have: drop them on the player, or name a folder that is looked through at every start. They stay where they are. An `.lrc` with the same name comes along. No recordings come with the app.
 
 **Choose a player.** Three come with it: *Silver Quartet*, *Deep Lagoon* and *Hot Mercury*. Each has a list, lyrics, a ten-band equaliser and a visualiser.
 
@@ -47,9 +51,9 @@ The app consists of three parts. The windows and everything that touches the Mac
 You need Node 24, Xcode 16 or newer, and [Rust](https://rustup.rs).
 
 ```sh
-git submodule update --init   # engine/: ThreeRT, unchanged
+git clone --recurse-submodules https://github.com/doodlewind/ThreeTunes && cd ThreeTunes
 npm install
-npm run app                   # builds .build/Orgel.app and opens it
+npm run app                   # builds .build/ThreeTunes.app and opens it
 npm run app -- --quick        # again, in a few seconds
 npm test && npm run check
 npm run try                   # the built app, used by script, with pictures of its windows
@@ -74,10 +78,13 @@ npm run web -- --serve 8788               # the web page
 | `stage/` | draws themes and players: their tools (`kit.ts`), light, type, sound analysis, timing |
 | `make/` | how an agent makes a theme: facts, research on the web, trial, pictures, criticism, repair |
 | `assets/guide.md`, `assets/players.md` | the manuals for writing a theme and a player; the agent gets the first |
+| `tools/icon.ts` | draws the app's icon |
 | `tools/macos.ts` | builds the app; `--release` signs and notarizes it and makes the disk image (`SIGN_IDENTITY`, `NOTARY_PROFILE`) |
 | `engine/` | ThreeRT, as a submodule |
 | `web/` | the web page |
 
-There are no recordings, lyrics or covers of any song in this repository. The players and the pictures in the themes are original. Orgel has no connection with the songs' authors or with Anthropic, OpenAI, Google or Apple.
+There are no recordings, lyrics or covers of any song in this repository. The players and the pictures in the themes are original. ThreeTunes has no connection with the songs' authors or with Anthropic, OpenAI, Google or Apple.
 
-MIT
+## License
+
+[MIT](LICENSE), the example themes and players included. The font subsets of the web page are under the [SIL Open Font License](web/fonts/OFL.txt). `engine/` is ThreeRT, with licences of its own.

@@ -5,7 +5,7 @@ import type { Match } from "../songs/match.ts";
 
 export const NAME: string = app.name;
 export const T = {
-  nothing: "Nothing to play yet", addSongs: "Add songs", ownTune: `This is ${NAME}'s own tune`,
+  nothing: "Nothing to play yet", addSongs: "Add songs", ownTune: "Our own tune. Next shows what songs can wear",
   noTheme: "This song has no theme of its own yet", makeOne: "Make one", hasTheme: (n: string) => `“${n}” is made for this song`, putOn: "Put it on",
   noAgent: "A theme is made by Claude Code, Codex or Antigravity; none is on this Mac", signIn: (n: string) => `Sign in to ${n} to make a theme for this song`, how: "How",
   forOther: (t: string, s: string) => `“${t}”: ${s}`, watch: "Watch", failed: "The theme did not work out", why: "Why", finished: (t: string) => `“${t}” has a theme of its own now`,

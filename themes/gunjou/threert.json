@@ -16,6 +16,13 @@
     },
     "duration": 248,
     "bpm": 136,
+    "recordings": [
+      {
+        "duration": 248.44,
+        "audio": ["flac-md5:11d26ee0a51fd255abbed375b4723236"],
+        "print": "song.print"
+      }
+    ],
     "times": "times.json",
     "best": 228.5,
     "box": [103, 12, 911, 524],

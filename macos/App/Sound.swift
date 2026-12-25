@@ -58,15 +58,17 @@ final class Sound {
         player.stop()
         if joined != format { join(format) }
         from = min(max(0, t), max(0, whole - 0.05))
-        // The tune that goes round under a longer song: as many turns as the song needs.
-        var at = from, pieces: [(AVAudioFramePosition, AVAudioFrameCount)] = []
-        while at < whole - 0.01, length > 0.1 {
-            let start = at.truncatingRemainder(dividingBy: length), n = min(length - start, whole - at)
-            pieces.append((AVAudioFramePosition(start * format.sampleRate), AVAudioFrameCount(max(1, n * format.sampleRate))))
+        // The tune that goes round under a longer song: as many turns as the song needs. (In frames: seconds that do not
+        // quite add up to a turn leave a rest too small to add, and that never ends.)
+        let end = loop.map { AVAudioFramePosition($0 * format.sampleRate) } ?? file.length
+        var at = AVAudioFramePosition(from * format.sampleRate), pieces: [(AVAudioFramePosition, AVAudioFrameCount)] = []
+        while at < end, file.length > 0 {
+            let start = at % file.length, n = min(file.length - start, end - at)
+            pieces.append((start, AVAudioFrameCount(n)))
             at += n
         }
         for (i, p) in pieces.enumerated() {
-            player.scheduleSegment(file, startingFrame: p.0, frameCount: min(p.1, AVAudioFrameCount(max(1, file.length - p.0))), at: nil, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            player.scheduleSegment(file, startingFrame: p.0, frameCount: p.1, at: nil, completionCallbackType: .dataPlayedBack) { [weak self] _ in
                 guard i == pieces.count - 1 else { return }
                 DispatchQueue.main.async { MainActor.assumeIsolated { self?.ended(mine) } }
             }

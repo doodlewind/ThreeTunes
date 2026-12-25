@@ -151,20 +151,24 @@ function apart(p: Float32Array, list: Uint32Array, first: number, end: number, o
   }
   const s = (GRID - 1) / Math.max(x1 - x0, y1 - y0, 1e-9), w = Math.min(GRID, Math.ceil((x1 - x0) * s) + 1), h = Math.min(GRID, Math.ceil((y1 - y0) * s) + 1);
   grid.fill(0, 0, w * h);
+  const cells = new Int32Array(w * h);
   let kept = first;
+  // (plain numbers: the engine of the app takes ten times as long for small arrays and for Math.max(...them))
   for (let k = first; k < end; k++) {
-    const t = list[k], i = t * 9, X = [0, 0, 0], Y = [0, 0, 0];
-    for (let j = 0; j < 3; j++) { X[j] = (p[i + j * 3] * ux + p[i + j * 3 + 1] * uy + p[i + j * 3 + 2] * uz - x0) * s; Y[j] = (p[i + j * 3] * vx + p[i + j * 3 + 1] * vy + p[i + j * 3 + 2] * vz - y0) * s; }
-    const cells: number[] = [], det = (X[1] - X[0]) * (Y[2] - Y[0]) - (X[2] - X[0]) * (Y[1] - Y[0]);
-    let taken = false;
-    for (let y = Math.max(0, Math.ceil(Math.min(...Y))); y <= Math.min(h - 1, Math.max(...Y)) && !taken; y++) for (let x = Math.max(0, Math.ceil(Math.min(...X))); x <= Math.min(w - 1, Math.max(...X)); x++) {
-      const b1 = ((x - X[0]) * (Y[2] - Y[0]) - (X[2] - X[0]) * (y - Y[0])) / det, b2 = ((X[1] - X[0]) * (y - Y[0]) - (x - X[0]) * (Y[1] - Y[0])) / det;
+    const t = list[k], i = t * 9;
+    const xa = (p[i] * ux + p[i + 1] * uy + p[i + 2] * uz - x0) * s, xb = (p[i + 3] * ux + p[i + 4] * uy + p[i + 5] * uz - x0) * s, xc = (p[i + 6] * ux + p[i + 7] * uy + p[i + 8] * uz - x0) * s;
+    const ya = (p[i] * vx + p[i + 1] * vy + p[i + 2] * vz - y0) * s, yb = (p[i + 3] * vx + p[i + 4] * vy + p[i + 5] * vz - y0) * s, yc = (p[i + 6] * vx + p[i + 7] * vy + p[i + 8] * vz - y0) * s;
+    const ex = xb - xa, ey = yb - ya, fx = xc - xa, fy = yc - ya, det = ex * fy - fx * ey;
+    const left = Math.max(0, Math.ceil(Math.min(xa, xb, xc))), right = Math.min(w - 1, Math.max(xa, xb, xc)), low = Math.max(0, Math.ceil(Math.min(ya, yb, yc))), high = Math.min(h - 1, Math.max(ya, yb, yc));
+    let taken = false, m = 0;
+    for (let y = low; y <= high && !taken; y++) for (let x = left; x <= right; x++) {
+      const b1 = ((x - xa) * fy - fx * (y - ya)) / det, b2 = (ex * (y - ya) - (x - xa) * ey) / det;
       if (!(b1 > 1e-3 && b2 > 1e-3 && b1 + b2 < 0.999)) continue;
       if (grid[y * w + x]) { taken = true; break; }
-      cells.push(y * w + x);
+      cells[m++] = y * w + x;
     }
     if (taken) { of[t] = -1; continue; }
-    for (const g of cells) grid[g] = 1;
+    for (let q = 0; q < m; q++) grid[cells[q]] = 1;
     list[kept++] = t;
   }
   return kept;

@@ -1,5 +1,5 @@
 // The built app (tools/macos.ts) used by script, part by part, each with a folder and songs of its own; nothing is heard:
-//   node tools/try.ts [first songs matching collection windows …] [--out /tmp/player-try] [--app <.app>] [--wait 600]
+//   node tools/try.ts [first songs themes matching collection windows …] [--out /tmp/player-try] [--app <.app>] [--wait 600]
 // It opens windows, so it runs while nobody uses the Mac and closes everything when they come back. Behind the lock screen
 // it runs too: there the windows are drawn from a copy of the app without the glass, which cannot be drawn there.
 import assert from "node:assert/strict";
@@ -99,6 +99,17 @@ const parts: Record<string, () => Promise<Player>> = {
     const again = new Player("songs", data), s = await again.up();
     assert.equal(s.songs.length, 3); assert.equal(s.now.title, "Window Seat"); assert.equal(s.now.playing, false);
     return again;
+  },
+  // Every theme that comes with it, one after the other, with sound: none may hold the app up.
+  async themes() {
+    const r = new Player("themes"), s = await r.up(), took: [number, string][] = [];
+    for (const id of s.shelf.collections.find((c) => c.kind === "examples")!.themes) {
+      const t = Date.now(); r.act("try", { theme: id }); await r.shows(id, 25);
+      took.push([(Date.now() - t) / 1000, id.split("/")[1]]);
+      await r.until(`${id} is heard`, (s) => s.now.playing && s.loud > 0.001, 5);
+    }
+    console.log("  s until it is there: " + took.sort((a, b) => b[0] - a[0]).map(([s, id]) => `${id} ${s.toFixed(1)}`).join(", "));
+    return r;
   },
   // Which song gets which theme: by itself, by rules, by hand.
   async matching() {

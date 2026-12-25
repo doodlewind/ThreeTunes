@@ -47,20 +47,26 @@ let own: HTMLCanvasElement | null = null;
 // ---- The theme
 
 let turn = 0, now: Show | null = null, loaded: { piece: string; theme: Loaded } | null = null, looks = "";
+/** What the song was found to have after it had begun (its table): also for a theme that is not on the stage yet. */
+let heard: { n: number; table: Analysis } | null = null;
 /** What is shown stays until the next is ready. */
 async function show(m: Show) {
-  const n = (turn = m.n);
+  const n = (turn = m.n), c = { t: m.t, at: performance.now(), playing: m.playing };
+  // The theme of another song has nothing to do with this one's time and words: it waits where it is. (A player goes along.)
+  if (now && !now.player && (now.song.title !== m.song.title || now.song.artist !== m.song.artist)) { clock = { t: time(), at: c.at, playing: false }; coming = c; }
+  else { clock = c; coming = null; }
   let next: Play | null = null;
   try {
     const [theme, table, cover] = await Promise.all([loaded?.piece === m.piece ? loaded.theme : fetch(m.source).then((r) => { if (!r.ok) throw new Error("the theme's file is missing"); return r.text(); }).then(loadTheme), m.table ? tableOf(m.table).catch(gone) : null, m.cover ? coverOf(m.cover).catch(gone) : m.sleeve ? (own ??= sleeve()) : null]);
     if (n !== turn) return;
     loaded = { piece: m.piece, theme };
-    clock = { t: m.t, at: performance.now(), playing: m.playing };
     next = stage.make(theme.fn, m.song, table, { cover, clock: m.clock ? new Warp(m.clock) : null, ...(m.player ? { deck, memo: m.memo ?? {} } : {}) });
-    await stage.warm(next, time());
+    await stage.warm(next, time(coming ?? clock, m));
     if (n !== turn) return next.dispose();
     if (looks !== m.piece) stage.fade = 0; // the same player with another song does not come in anew
     looks = m.piece; now = m;
+    if (coming) { clock = coming; coming = null; }
+    if (heard?.n === n) next.meter.table = heard.table;
     stage.put(next);
     if (m.player) toView();
     say({ op: "shown", n, ok: true });
@@ -71,7 +77,9 @@ async function show(m: Show) {
 // ---- The time, and when to draw
 
 let clock = { t: 0, at: 0, playing: false };
-const time = () => { const t = clock.t + (clock.playing ? (performance.now() - clock.at) / 1000 : 0), d = now?.clock ? Infinity : now?.song.duration || Infinity; return Math.max(0, Math.min(d, t)); };
+/** The time of the song whose theme is not ready yet, while another song's is on the stage. */
+let coming: typeof clock | null = null;
+const time = (c = clock, m = now) => { const t = c.t + (c.playing ? (performance.now() - c.at) / 1000 : 0), d = m?.clock ? Infinity : m?.song.duration || Infinity; return Math.max(0, Math.min(d, t)); };
 /** Until when it draws although nothing plays: what was moving comes to rest, then the page does. */
 let until = 0, asked = false, last = performance.now(), told = 0;
 function wake(seconds = 4) { until = Math.max(until, performance.now() + seconds * 1000); if (!asked) { asked = true; last = performance.now(); requestAnimationFrame(frame); } }
@@ -127,8 +135,8 @@ rt.host.onMessage((m: any) => {
   switch (m.op) {
     case "show": return void show(m);
     case "deck": { const moved = m.deck.at !== deck.at || m.deck.list.length !== deck.list.length; Object.assign(deck, m.deck); deck.touch(); if (moved) toView(); return wake(2); }
-    case "clock": clock = { t: m.t, at: performance.now(), playing: m.playing }; return wake();
-    case "table": { const p = stage.play, n = turn; return void tableOf(m.table).then((t) => { if (n === turn && stage.play === p && p && t) p.meter.table = t; wake(2); }, gone); }
+    case "clock": { const c = { t: m.t, at: performance.now(), playing: m.playing }; if (coming) coming = c; else clock = c; return wake(); }
+    case "table": { const n = turn; return void tableOf(m.table).then((table) => { if (n !== turn || !table) return; heard = { n, table }; if (now?.n === n && stage.play) stage.play.meter.table = table; wake(2); }, gone); }
     case "try": return void trial(m).then((t) => t.try(m.source, m.times)).then((tried) => say({ op: "tried", n: m.n, tried }));
     case "portrait": return void trial(m).then((t) => t.portrait(m.source, m.t)).then((portrait) => say({ op: "portrait", n: m.n, portrait }), () => say({ op: "portrait", n: m.n, portrait: null }));
     case "untry": return void trials.get(m.n)?.then((t) => { trials.delete(m.n); t.dispose(); });
